@@ -40,6 +40,12 @@ async function chooseView(page, mode) {
   assert.equal(await button.getAttribute("aria-pressed"), "true");
 }
 
+async function openTools(page) {
+  const tools = page.locator("#terrain-tools");
+  if (!await tools.isVisible()) await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await tools.waitFor();
+}
+
 async function verifySample(page, { elevation, coverage, level, coordinates }) {
   assert.equal(await page.locator("#sample-height").innerText(), elevation);
   assert.equal(await page.locator("#sample-status").innerText(), coverage);
@@ -68,7 +74,7 @@ async function markerPixel(page, section = false) {
   });
   const image = await page.locator(section ? "#profile" : "#map-panel").screenshot({
     scale: "css",
-    style: "#map-overlay { visibility: hidden !important; }",
+    style: "#map-overlay, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
   });
   return page.evaluate(async ({ png, x, y }) => {
     const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
@@ -111,15 +117,20 @@ try {
   });
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
+  assert.deepEqual(await page.locator("#map-panel").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
+  assert.equal(await page.evaluate(() => document.elementFromPoint(1170, 380).id), "map-overlay");
+  await openTools(page);
   const location = page.getByLabel("Location", { exact: true });
   const number = page.getByLabel("Water level in metres");
 
   for (const waterLevel of [300, -350]) {
+    await openTools(page);
     await number.fill(String(waterLevel));
     await number.press("Tab");
     const submerged = waterLevel > 0;
     for (const mode of ["Flat map", "Cross-section", "Globe", "Cross-section"]) {
       await chooseView(page, mode);
+      await openTools(page);
       await location.selectOption({ label: "Carolina shelf" });
       await settled(page);
       await verifySample(page, {
@@ -152,6 +163,7 @@ try {
 
   await chooseView(page, "Flat map");
   await page.getByLabel("Flat map projection").selectOption("equal-earth");
+  await openTools(page);
   await location.selectOption({ label: "Carolina shelf" });
   await settled(page);
   await verifySample(page, {
@@ -161,12 +173,26 @@ try {
   assert.ok(red > blue, "Equal Earth renders the same exposed location");
   if (screenshots) await page.screenshot({ path: `${screenshots}/equal-earth.png` });
 
+  await page.setViewportSize({ width: 680, height: 850 });
+  const toolbar = await page.locator(".view-tools").boundingBox();
+  const views = await page.getByRole("navigation", { name: "Terrain view" }).boundingBox();
+  assert.ok(toolbar.y + toolbar.height <= views.y, "tools and view switcher have separate rows at tablet width");
+
   await page.setViewportSize({ width: 390, height: 844 });
   await chooseView(page, "Globe");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.deepEqual(await page.locator("#map-panel").boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+  await openTools(page);
+  const panel = await page.locator("#terrain-tools").boundingBox();
+  assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= 390 && panel.y + panel.height <= 844);
+  await page.keyboard.press("Escape");
+  await page.locator("#terrain-tools").waitFor({ state: "hidden" });
   await chooseView(page, "Cross-section");
+  const profile = await page.locator("#profile").boundingBox();
+  const attribution = await page.locator(".map-info").boundingBox();
+  assert.ok(profile.y + profile.height <= attribution.y, "profile labels clear the legend and attribution");
   if (screenshots) await page.screenshot({ path: `${screenshots}/mobile-section.png`, fullPage: true });
-  console.log("Both flat projections and a narrow viewport render in the default browser.");
+  console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
   let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
@@ -180,6 +206,7 @@ try {
     assert.equal(await page.locator("#source").innerText(), "Test terrain");
     for (const mode of modes) {
       await chooseView(page, mode);
+      await openTools(page);
       for (const [label, dry] of [["Western Atlantic basin", !moved], ["Mid-Atlantic Ridge", moved]]) {
         await location.selectOption({ label });
         await settled(page);
@@ -195,6 +222,7 @@ try {
       const x = 62 + (longitude + 83.5) / 82.5 * (width - 81);
       await profile.click({ position: { x, y: height / 2 } });
       await settled(page);
+      await openTools(page);
       assert.equal(await page.locator("#sample-status").innerText(), "Exposed");
     }
   }

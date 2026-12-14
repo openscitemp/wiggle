@@ -1,6 +1,6 @@
 # Wiggle
 
-Explore present-day land and seafloor relief at different water levels. The flat map offers equirectangular and Equal Earth projections. The globe shows the same terrain on a sphere. Open **Cross-section** from either view to inspect the fixed Atlantic transect along 35° N. The water level and the geographic elevation values are shared between views.
+Explore present-day land and seafloor relief in a full-window viewer. Open **Tools** to adjust the water level or inspect a location. The flat map offers equirectangular and Equal Earth projections. The globe shows the same terrain on a sphere. Open **Cross-section** from either view to inspect the fixed Atlantic transect along 35° N. The water level and the geographic elevation values are shared between views.
 
 ## Run and verify
 

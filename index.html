@@ -6,114 +6,112 @@
   <meta name="theme-color" content="#101820">
   <meta name="description" content="Explore global land and seafloor terrain at different water levels.">
   <title>Wiggle · Earth relief</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>Wiggle</span>
+  <main id="stage" class="stage" aria-label="Earth visualization">
+    <div id="map-panel" class="map-panel">
+      <canvas id="terrain-map" aria-hidden="true"></canvas>
+      <canvas id="map-overlay" tabindex="0" aria-label="Terrain map. Click to inspect a location. Use arrow keys to move the view."></canvas>
     </div>
-    <nav class="views" aria-label="Terrain view">
-      <button type="button" data-view="flat" aria-pressed="true" disabled>Flat map</button>
-      <button type="button" data-view="globe" aria-pressed="false" disabled>Globe</button>
-      <button type="button" data-view="section" aria-pressed="false" disabled>Cross-section</button>
-    </nav>
-  </header>
+    <div id="section-panel" class="section-panel" hidden>
+      <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
+    </div>
+    <p id="loading" role="status">Loading global terrain…</p>
 
-  <main class="workspace">
-    <header class="workspace-title">
-      <h1>Earth relief</h1>
-      <p>Present-day terrain and bathymetry</p>
-    </header>
-
-    <div class="layout">
-      <section id="stage" class="stage" aria-label="Earth visualization">
-        <p class="view-description" id="view-description">World map</p>
-        <label id="projection-control" class="projection-control">
+    <header class="toolbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>Wiggle</h1>
+          <p class="view-description" id="view-description">World map</p>
+        </div>
+      </div>
+      <nav class="views" aria-label="Terrain view">
+        <button type="button" data-view="flat" aria-pressed="true" disabled>Flat map</button>
+        <button type="button" data-view="globe" aria-pressed="false" disabled>Globe</button>
+        <button type="button" data-view="section" aria-pressed="false" disabled>Cross-section</button>
+      </nav>
+      <div class="view-tools">
+        <label id="projection-control">
           <span class="sr-only">Flat map projection</span>
           <select id="projection" disabled>
             <option value="equirectangular">Equirectangular</option>
             <option value="equal-earth">Equal Earth</option>
           </select>
         </label>
-        <div id="map-panel" class="map-panel">
-          <canvas id="terrain-map" aria-hidden="true"></canvas>
-          <canvas id="map-overlay" tabindex="0" aria-label="Terrain map. Click to inspect a location. Use arrow keys to move the view."></canvas>
-          <p id="map-instructions" class="map-instructions" hidden>Drag to rotate</p>
-          <div id="zoom-controls" class="zoom-controls" aria-label="Map navigation">
-            <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-            <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-            <button type="button" id="reset-view" aria-label="Reset view" title="Reset view">↺</button>
+        <button id="tools-toggle" type="button" popovertarget="terrain-tools" disabled>Tools</button>
+      </div>
+    </header>
+
+    <aside id="terrain-tools" class="terrain-tools" popover aria-label="Water level and location tools">
+      <fieldset id="controls" disabled>
+        <section class="panel water-panel" aria-labelledby="water-title">
+          <div class="panel-heading">
+            <h2 id="water-title">Water level</h2>
+            <button type="button" id="water-reset" class="text-button">Reset</button>
           </div>
-        </div>
-        <div id="section-panel" class="section-panel" hidden>
-          <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
-        </div>
-        <p id="loading" role="status">Loading global terrain…</p>
-        <div class="stage-key" aria-hidden="true">
-          <span><i class="key-swatch key-water"></i> Water</span>
-          <span><i class="key-swatch key-terrain"></i> Terrain</span>
-          <span><i class="key-line"></i> <b id="line-key">Atlantic transect</b></span>
-        </div>
-      </section>
+          <div class="level-row">
+            <output id="current-level" for="water-range water-number">0 m</output>
+            <label class="level-input">
+              <span class="sr-only">Water level in metres</span>
+              <input id="water-number" type="number" inputmode="numeric" step="1" value="0" aria-describedby="water-datum">
+              <span aria-hidden="true">m</span>
+            </label>
+          </div>
+          <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
+          <label for="water-range" class="sr-only">Raise or lower water level</label>
+          <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
+          <div class="range-limits" aria-hidden="true">
+            <span id="water-min"></span>
+            <span id="water-max"></span>
+          </div>
+        </section>
 
-      <aside class="sidebar" aria-label="Terrain controls and inspection">
-        <fieldset id="controls" disabled>
-          <section class="panel water-panel" aria-labelledby="water-title">
-            <div class="panel-heading">
-              <h2 id="water-title">Water level</h2>
-              <button type="button" id="water-reset" class="text-button">Reset</button>
+        <section class="panel inspect-panel" aria-labelledby="inspect-title">
+          <h2 id="inspect-title">Inspect a location</h2>
+          <label for="place" class="sr-only">Location</label>
+          <select id="place">
+            <option value="">Selected point</option>
+          </select>
+          <dl class="readings">
+            <div>
+              <dt>Coordinates</dt>
+              <dd id="coordinates">—</dd>
             </div>
-            <div class="level-row">
-              <output id="current-level" for="water-range water-number">0 m</output>
-              <label class="level-input">
-                <span class="sr-only">Water level in metres</span>
-                <input id="water-number" type="number" inputmode="numeric" step="1" value="0" aria-describedby="water-datum">
-                <span aria-hidden="true">m</span>
-              </label>
+            <div>
+              <dt>Terrain elevation</dt>
+              <dd id="sample-height">—</dd>
             </div>
-            <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
-            <label for="water-range" class="sr-only">Raise or lower water level</label>
-            <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
-            <div class="range-limits" aria-hidden="true">
-              <span id="water-min"></span>
-              <span id="water-max"></span>
+            <div>
+              <dt>Water coverage</dt>
+              <dd id="sample-status">—</dd>
             </div>
-          </section>
+          </dl>
+          <p class="subtle" id="sample-clearance"></p>
+        </section>
+      </fieldset>
+      <p class="subtle model-note">Terrain below the selected level is shown as water.</p>
+    </aside>
 
-          <section class="panel inspect-panel" aria-labelledby="inspect-title">
-            <h2 id="inspect-title">Inspect a location</h2>
-            <label for="place" class="sr-only">Location</label>
-            <select id="place">
-              <option value="">Selected point</option>
-            </select>
-            <dl class="readings">
-              <div>
-                <dt>Coordinates</dt>
-                <dd id="coordinates">—</dd>
-              </div>
-              <div>
-                <dt>Terrain elevation</dt>
-                <dd id="sample-height">—</dd>
-              </div>
-              <div>
-                <dt>Water coverage</dt>
-                <dd id="sample-status">—</dd>
-              </div>
-            </dl>
-            <p class="subtle" id="sample-clearance"></p>
-          </section>
-        </fieldset>
-      </aside>
+    <div id="zoom-controls" class="zoom-controls" aria-label="Map navigation">
+      <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+      <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+      <button type="button" id="reset-view" aria-label="Reset view" title="Reset view">↺</button>
     </div>
 
-    <footer class="sources">
-      <a id="source" href="https://doi.org/10.25921/fd45-gt74">NOAA ETOPO 2022</a>
-      <span id="grid-details">Global relief · EGM2008</span>
-      <span class="model-note">Terrain below the selected level is shown as water.</span>
+    <footer class="map-info">
+      <div class="stage-key" aria-hidden="true">
+        <span><i class="key-swatch key-water"></i> Water</span>
+        <span><i class="key-swatch key-terrain"></i> Terrain</span>
+        <span><i class="key-line"></i> <b id="line-key">Atlantic transect</b></span>
+      </div>
+      <div class="sources">
+        <a id="source" href="https://doi.org/10.25921/fd45-gt74">NOAA ETOPO 2022</a>
+        <span id="grid-details">Global relief · EGM2008</span>
+      </div>
     </footer>
   </main>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>

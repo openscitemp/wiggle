@@ -86,12 +86,11 @@ function start(terrain) {
     byId("section-panel").hidden = !isSection;
     byId("zoom-controls").hidden = isSection;
     byId("projection-control").hidden = next !== "flat";
-    byId("map-instructions").hidden = next !== "globe";
     byId("line-key").textContent = isSection ? "Water level" : "Atlantic transect";
     byId("view-description").textContent = {
       flat: "World map",
-      globe: "Globe · Spherical relief",
-      section: "Atlantic cross-section · 35° N",
+      globe: "Spherical relief",
+      section: "Atlantic · 35° N",
     }[next];
     for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.view === next));
     redraw();
@@ -130,6 +129,7 @@ function start(terrain) {
   byId("grid-details").textContent = `Global · ${terrain.info.resolutionArcMinutes}′ grid · ${terrain.info.verticalDatum}`;
   byId("loading").hidden = true;
   byId("controls").disabled = false;
+  byId("tools-toggle").disabled = false;
   byId("projection").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
