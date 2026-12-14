@@ -194,6 +194,52 @@ try {
   if (screenshots) await page.screenshot({ path: `${screenshots}/mobile-section.png`, fullPage: true });
   console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
 
+  const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await touch.goto(url);
+  await touch.locator("#loading").waitFor({ state: "hidden" });
+  const input = await touch.context().newCDPSession(touch);
+  const gesture = (type, radius) => input.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" ? [] : [
+      { x: 195 - radius, y: 420, id: 1 },
+      { x: 195 + radius, y: 420, id: 2 },
+    ],
+  });
+  async function pinch(start, end) {
+    await gesture("touchStart", start);
+    for (let i = 1; i <= 8; i++) {
+      await gesture("touchMove", Math.round(start + (end - start) * i / 8));
+      await settled(touch);
+    }
+    await gesture("touchEnd", 0);
+  }
+  await pinch(30, 95);
+  await touch.waitForFunction(() => visualViewport.scale > 1.2, null, { timeout: 5000 });
+  await pinch(95, 25);
+  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
+
+  async function inspectAtProbe() {
+    await touch.touchscreen.tap(245, 422);
+    await settled(touch);
+    return touch.locator("#coordinates").textContent();
+  }
+  const fitted = await inspectAtProbe();
+  await touch.getByRole("button", { name: "Zoom in", exact: true }).tap();
+  assert.notEqual(await inspectAtProbe(), fitted);
+  await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
+  assert.equal(await inspectAtProbe(), fitted);
+  await openTools(touch);
+  const fontSizes = await touch.locator("#water-number, #place, #projection").evaluateAll(
+    (fields) => fields.map((field) => Number.parseFloat(getComputedStyle(field).fontSize)),
+  );
+  assert.ok(fontSizes.every((size) => size >= 16), "phone inputs and selects use at least 16px");
+  await touch.setViewportSize({ width: 320, height: 640 });
+  const brand = await touch.locator(".brand").boundingBox();
+  const viewTools = await touch.locator(".view-tools").boundingBox();
+  assert.ok(brand.x + brand.width <= viewTools.x, "the 16px projection selector fits on narrow phones");
+  await touch.close();
+  console.log("Touch pinch can zoom the page back out, and Fit restores the map zoom.");
+
   await page.setViewportSize({ width: 1360, height: 920 });
   let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
   await page.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: replacement.info }));

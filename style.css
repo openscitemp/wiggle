@@ -17,6 +17,7 @@
 body { margin: 0; overflow: hidden; }
 h1, h2, p, dl, dd { margin: 0; }
 button, input, select { font: inherit; }
+button { touch-action: manipulation; }
 button, select, input[type="range"] { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: default; }
 a { color: var(--accent); text-underline-offset: 0.2em; }
@@ -113,7 +114,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .map-panel canvas, .section-panel canvas { display: block; width: 100%; height: 100%; }
 .map-panel canvas { position: absolute; inset: 0; }
 .map-panel canvas:focus-visible, .section-panel canvas:focus-visible { outline-offset: -3px; }
-#map-overlay { touch-action: none; cursor: grab; }
+#map-overlay { touch-action: pinch-zoom; cursor: grab; }
 #map-overlay:active { cursor: grabbing; }
 #profile { cursor: crosshair; }
 
@@ -142,6 +143,9 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   background: #162532;
   font-size: 0.8rem;
 }
+
+/* Keep editable text large enough to avoid Safari's automatic focus zoom. */
+#projection, #water-number, #place { font-size: max(16px, 1rem); }
 
 .map-info {
   z-index: 1;
@@ -195,6 +199,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   line-height: 1;
   font-size: 1rem;
 }
+#reset-view { font-size: 0.8rem; }
 
 .terrain-tools {
   position: fixed;
@@ -269,7 +274,6 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   border: 1px solid #42545f;
   border-radius: 6px;
   background: #101a23;
-  font-size: 0.82rem;
 }
 .readings { margin: 13px 0 2px; font-variant-numeric: tabular-nums; }
 .readings div {
@@ -295,6 +299,11 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   .views { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
   .views button { padding-inline: 10px; }
   .view-tools { grid-area: 1 / 2; }
-  #projection, #tools-toggle { font-size: 0.75rem; padding-inline: 6px; }
+  #projection, #tools-toggle { padding-inline: 6px; }
+  #projection { max-width: 42vw; }
   .stage-key, .sources { gap: 4px 7px; }
+}
+
+@media (max-width: 350px) {
+  .brand-mark { display: none; }
 }
