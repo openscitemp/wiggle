@@ -49,7 +49,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
     const { point, widgets, view } = ui.getState();
     if (data.terrainSources.length === 0 || (view !== "section" && !widgets.includes("inspect"))) {
       cancelInspection();
-    } else if (!inspection || point.longitude !== inspection.point.longitude || point.latitude !== inspection.point.latitude) {
+    } else if (inspection?.point.longitude !== point.longitude || inspection?.point.latitude !== point.latitude) {
       cancelInspection();
       status.setState({ readingError: undefined });
       const pending: NonNullable<typeof inspection> = inspection = { point };

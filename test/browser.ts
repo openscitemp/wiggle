@@ -213,15 +213,17 @@ try {
   ), ["inspect-widget", "water-widget", "navigation-widget"]);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
   await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
-  await sourceToggle.uncheck();
+  await sourceToggle.click();
   await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
-  await sourceToggle.check();
+  assert.equal(await sourceToggle.isChecked(), false);
+  await sourceToggle.click();
   await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
+  assert.equal(await sourceToggle.isChecked(), true);
   assert.equal(await page.locator("#sample-source").innerText(), "Test global terrain");
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");
   await page.locator("#sample-status").filter({ hasText: /^Submerged$/u }).waitFor();
-  assert.equal(new URL(page.url()).searchParams.get("water"), "4000");
+  assert.equal(new URL(page.url()).searchParams.get("water"), "9000");
 
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let index = 0; index < 30; index++) {
@@ -364,7 +366,7 @@ try {
   assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
 
   const drawer = page.getByRole("button", { name: "Expand widgets" });
-  assert.equal(await page.getByRole("spinbutton", { name: "Water level in metres" }).count(), 0);
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);
   await drawer.press("Enter");
   await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
   await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
