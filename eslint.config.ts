@@ -1,4 +1,5 @@
 import eslint from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -6,6 +7,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
+  { files: ["src/**/*.tsx"], ...reactHooks.configs.flat.recommended },
   {
     languageOptions: {
       parserOptions: {
@@ -21,7 +23,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/src/views/**/*.ts", "**/src/ui/**/*.ts"],
+    files: ["**/src/views/**/*.ts", "**/src/ui/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
         paths: ["@fieldglass/wasm/full", "copc", "geotiff", "shpjs"].map(name => ({

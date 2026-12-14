@@ -66,6 +66,7 @@ interface VectorParticle {
 }
 
 export class FlatMapView {
+  private active = false;
   private readonly annotations: VectorSource;
   private readonly detail: WebGLTileLayer;
   private extent: Extent = WORLD;
@@ -90,6 +91,8 @@ export class FlatMapView {
     landmarks: GeoPoint[],
     select: (point: GeoPoint) => void,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
+    private readonly reportError: (error: unknown) => void,
+    private readonly refreshSources: () => void,
   ) {
     const { width, height } = terrain.info;
     const overview = new DataTileSource({
@@ -175,7 +178,7 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
-      this.requests.settled(() => void this.constrainZoom());
+      if (this.active) this.requests.settled(() => void this.constrainZoom());
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -241,6 +244,7 @@ export class FlatMapView {
       this.fields.set(layer.id, layer);
       if (continuingScalar) {
         const span = batch.max - batch.min || 1;
+        raster.setOpacity(layer.style?.opacity ?? 0.72);
         raster.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max });
         raster.getSource()?.clear();
       } else {
@@ -312,10 +316,16 @@ export class FlatMapView {
 
   private removeFieldArtifacts(id: string): void {
     const raster = this.fieldRasters.get(id);
-    if (raster) this.map.removeLayer(raster);
+    if (raster) {
+      this.map.removeLayer(raster);
+      raster.dispose();
+    }
     this.fieldRasters.delete(id);
     const features = this.fieldFeatures.get(id);
-    if (features) this.map.removeLayer(features);
+    if (features) {
+      this.map.removeLayer(features);
+      features.dispose();
+    }
     this.fieldFeatures.delete(id);
     this.vectorParticles.delete(id);
   }
@@ -353,7 +363,13 @@ export class FlatMapView {
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
     this.detailLimit(false, 0);
-    this.requests.settled(() => void this.constrainZoom());
+    if (this.active) this.requests.settled(() => void this.constrainZoom());
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (active) this.requests.settled(() => void this.constrainZoom());
+    else this.requests.moving();
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
@@ -364,6 +380,14 @@ export class FlatMapView {
       this.detail.updateStyleVariables({ water: waterLevel });
     }
     this.selection.getGeometry()?.setCoordinates(transform(coordinates(selection), GEOGRAPHIC, this.projection));
+  }
+
+  dispose(): void {
+    this.setActive(false);
+    cancelAnimationFrame(this.vectorFrame);
+    this.vectorCanvas.remove();
+    this.map.dispose();
+    this.map.getLayers().forEach(layer => layer.dispose());
   }
 
   private async constrainZoom(): Promise<void> {
@@ -383,7 +407,8 @@ export class FlatMapView {
     const request = this.requests.begin();
     try {
       const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
-      if (!match || !this.requests.isCurrent(request)) {
+      if (!this.requests.isCurrent(request)) return;
+      if (!match) {
         this.detailLimit(false, 0);
         return;
       }
@@ -401,7 +426,9 @@ export class FlatMapView {
         match.resolutionArcSeconds,
       );
     } catch (error) {
-      if (!request.signal.aborted) throw error;
+      if (this.requests.isCurrent(request)) this.reportError(error);
+    } finally {
+      if (this.requests.isCurrent(request)) this.refreshSources();
     }
   }
 

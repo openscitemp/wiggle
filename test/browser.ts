@@ -192,7 +192,7 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
+  await page.waitForFunction(() => Number.parseInt(document.querySelector("#loading-percent")?.textContent ?? "", 10) > 0);
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#loading")?.hidden === true
     && document.querySelector("#loading-percent")?.textContent === "100%");
@@ -202,7 +202,9 @@ try {
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
-  await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
+  const inspect = menu.getByRole("checkbox", { name: "Inspect a location", exact: true });
+  await inspect.press("Space");
+  assert.equal(await inspect.isChecked(), true);
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
   await page.keyboard.press("Escape");
@@ -210,14 +212,18 @@ try {
     widgets => widgets.map(widget => widget.id),
   ), ["inspect-widget", "water-widget", "navigation-widget"]);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
-  await sourceToggle.uncheck();
-  await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
-  await sourceToggle.check();
   await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
+  await sourceToggle.click();
+  await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
+  assert.equal(await sourceToggle.isChecked(), false);
+  await sourceToggle.click();
+  await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
+  assert.equal(await sourceToggle.isChecked(), true);
   assert.equal(await page.locator("#sample-source").innerText(), "Test global terrain");
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");
-  await page.locator("#sample-status").getByText("Submerged", { exact: true }).waitFor();
+  await page.locator("#sample-status").filter({ hasText: /^Submerged$/u }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("water"), "9000");
 
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let index = 0; index < 30; index++) {
@@ -244,14 +250,16 @@ try {
   await page.locator("#field-reading-row").waitFor({ state: "visible" });
   assert.match(await page.locator("#field-reading-name").innerText(), /720×360 overview/u);
   assert.match(await page.locator("#field-reading").innerText(), /K$/u);
+  await page.getByLabel("Opacity", { exact: true }).fill("0.45");
   await page.getByLabel("Visible", { exact: true }).uncheck();
   await page.locator("#field-reading-row").waitFor({ state: "hidden" });
   await page.getByLabel("Visible", { exact: true }).check();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   const timeControl = page.locator("#field-axes input[name=time]");
+  assert.equal(await page.getByLabel("Opacity", { exact: true }).inputValue(), "0.45");
   const firstTime = await timeControl.inputValue();
   await page.getByLabel("Animate time", { exact: true }).check();
-  await page.waitForTimeout(900);
+  await page.waitForFunction(initial => document.querySelector<HTMLInputElement>("#field-axes input[name=time]")?.value !== initial, firstTime);
   assert.notEqual(await timeControl.inputValue(), firstTime);
   const animation = await page.evaluate(durationMs => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
     const samples: number[] = [];
@@ -273,7 +281,9 @@ try {
     assert.ok(animation.p95Ms <= 33, `animated field p95 frame time was ${animation.p95Ms} ms`);
   }
   await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await timeControl.fill("1");
   await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  assert.equal(await timeControl.inputValue(), "1");
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.getByLabel("Contours", { exact: true }).check();
@@ -283,6 +293,7 @@ try {
   await page.locator("#field-status").getByText(/section/u).waitFor();
   await page.locator("#profile").waitFor({ state: "visible" });
   await chooseView(page, "Flat map");
+  assert.equal(await timeControl.inputValue(), "1");
   await page.locator("#field-file").setInputFiles([]);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/missing.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
@@ -293,6 +304,7 @@ try {
   assert.equal(await page.locator("#field-provenance").isHidden(), true);
   missingMetadata.resolve();
   await page.locator("#field-status").getByText(/Expected Zarr/u).waitFor();
+  assert.equal(await page.locator("#field-status").getAttribute("role"), "alert");
   await chooseView(page, "Flat map");
   assert.equal(await page.locator("#error").isHidden(), true);
   assert.match(await page.locator("#field-status").innerText(), /Expected Zarr/u);
@@ -337,6 +349,14 @@ try {
   await chooseView(page, "Flat map");
   await chooseView(page, "Globe");
 
+  await page.goBack();
+  await page.locator("#flat-map").waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("view"), false);
+  await page.goForward();
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.locator("#globe-surface canvas").count(), 1);
+  assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
@@ -345,9 +365,17 @@ try {
   assert.equal(dock?.width, 390);
   assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
 
+  const drawer = page.getByRole("button", { name: "Expand widgets" });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);
+  await drawer.press("Enter");
+  await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
+  await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
+
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
   expectedOfflineFailure = true;
   await page.context().setOffline(true);
