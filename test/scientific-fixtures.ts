@@ -11,7 +11,7 @@ export function scenarioForcingFixture(): Buffer {
     { name: "lat", dimensions: ["lat"], attributes: { axis: "Y", units: "degrees_north" }, values: [50, 51] },
     { name: "lon", dimensions: ["lon"], attributes: { axis: "X", units: "degrees_east" }, values: [0, 1] },
     { name: "temperature", dimensions: ["time", "lat", "lon"], attributes: { units: "C" }, values: Array<number>(8).fill(-10) },
-    { name: "precipitation", dimensions: ["time", "lat", "lon"], attributes: { units: "mm" }, values: Array<number>(8).fill(10) },
+    { name: "precipitation", dimensions: ["time", "lat", "lon"], attributes: { units: "mm/day" }, values: Array<number>(8).fill(10) },
     { name: "elevation", dimensions: ["lat", "lon"], attributes: { units: "m" }, values: [0, 0, 0, 0] },
     { name: "pressure", dimensions: ["lat", "lon"], attributes: { units: "hPa" }, values: Array<number>(4).fill(1013.25) },
     { name: "land_mask", dimensions: ["lat", "lon"], attributes: { units: "1" }, values: [1, 0, 1, 1] },

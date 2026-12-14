@@ -35,11 +35,12 @@ void test("WebAssembly SNOW-17 matches independently compiled NOAA Fortran fixtu
   for (const fixture of reference.cases) {
     const config = definition(fixture.latitude);
     const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+    const stepMs = fixture.hours * 3_600_000;
     for (let index = 0; index < reference.temperature.length; index++) {
-      const date = new Date(Date.parse(fixture.start) + index * 86_400_000).toISOString().replace(".000Z", "Z");
+      const date = new Date(Date.parse(fixture.start) + index * stepMs).toISOString().replace(".000Z", "Z");
       const result = await model.advance(forcing(config, [reference.temperature[index], reference.precipitation[index],
-        fixture.elevation, fixture.pressure, 1]), { date, hours: 24 }, new AbortController().signal);
-      assert.equal(result.date, new Date(Date.parse(date) + 86_400_000).toISOString().replace(".000Z", "Z"));
+        fixture.elevation, fixture.pressure, 1]), { date, hours: fixture.hours }, new AbortController().signal);
+      assert.equal(result.date, new Date(Date.parse(date) + stepMs).toISOString().replace(".000Z", "Z"));
       for (const [column, id] of ["swe", "depth", "runoff", "snowfall"].entries()) {
         const output = result.outputs[id];
         assert.ok(output.kind === "scalar");
@@ -103,6 +104,25 @@ void test("snow carryover keeps its committed timestep until reset, and cancelle
   const changed = await model.advance(snow, { ...step, hours: 3 }, signal);
   assert.equal(changed.date, "2026-01-01T03:00:00Z");
   assert.ok(changed.outputs.swe.kind === "scalar" && changed.outputs.swe.values[2] === 10);
+  model.close();
+});
+
+void test("snow precipitation rates integrate over the actual timestep without mutating shared forcing", async () => {
+  const config = definition(50);
+  const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+  const signal = new AbortController().signal;
+  const input = forcing(config, [-10, 10, 0, 1013.25, 1]);
+  input.precipitation.units = "mm/day";
+  const result = await model.advance(input, { date: "2026-01-01T00:00:00Z", hours: 3 }, signal);
+  assert.ok(result.outputs.swe.kind === "scalar" && result.outputs.swe.values[2] === 1.25);
+  assert.ok(result.outputs.snowfall.kind === "scalar" && result.outputs.snowfall.values[2] === 1.25);
+  assert.equal(input.precipitation.values[2], 10);
+  model.reset();
+  const daily = await model.advance(input, { date: "2026-01-01T00:00:00Z", hours: 24 }, signal);
+  assert.ok(daily.outputs.swe.kind === "scalar" && daily.outputs.swe.values[2] === 10);
+  input.precipitation.units = "mm/hour";
+  model.reset();
+  await assert.rejects(model.advance(input, { date: "2026-01-01T00:00:00Z", hours: 3 }, signal), /mm per step or mm\/day/u);
   model.close();
 });
 

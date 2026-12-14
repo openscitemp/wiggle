@@ -89,10 +89,11 @@ export class Snow17 implements ScenarioModel {
     const mask = this.mask.slice();
     for (const [name, units] of [["temperature", "C"], ["precipitation", "mm"], ["elevation", "m"], ["pressure", "hPa"], ["land_mask", "1"]]) {
       const input = inputs[name];
-      if (input?.units !== units || input.width !== this.definition.grid.width || input.height !== this.definition.grid.height
+      if (!input || input.units !== units && !(name === "precipitation" && input.units === "mm/day")
+        || input.width !== this.definition.grid.width || input.height !== this.definition.grid.height
         || input.values.length !== count || input.mask.length !== count
         || input.bounds.some((value, index) => value !== this.definition.grid.bounds[index])) {
-        throw new FieldError("invalid-metadata", `SNOW-17 ${name} forcing must share the scenario grid and declare ${units}.`);
+        throw new FieldError("invalid-metadata", `SNOW-17 ${name} forcing must share the scenario grid and declare ${name === "precipitation" ? "mm per step or mm/day" : units}.`);
       }
       for (let index = 0; index < count; index++) {
         if (input.mask[index] !== 1 || !Number.isFinite(input.values[index])) mask[index] = 0;
@@ -119,6 +120,10 @@ export class Snow17 implements ScenarioModel {
     try {
       const temperature = allocate(inputs.temperature.values);
       const precipitation = allocate(inputs.precipitation.values);
+      if (inputs.precipitation.units === "mm/day") {
+        const totals = new Float32Array(this.api.memory.buffer, precipitation, count);
+        for (let index = 0; index < count; index++) totals[index] *= step.hours / 24;
+      }
       const latitude = allocate(this.latitudes);
       const elevation = allocate(inputs.elevation.values);
       const pressure = allocate(inputs.pressure.values);
