@@ -5,7 +5,7 @@ import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldLayer } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -58,10 +58,25 @@ export class GlobeView {
     private readonly select: (point: GeoPoint) => void,
     private readonly track: LoadTracker,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
+    private readonly viewportChanged: (moving: boolean) => void = () => undefined,
   ) {
     this.marker = required(target, "#globe-marker");
     this.error = required(target, "#globe-error");
     this.minimumZoomResolution = terrain.overview.arcSeconds;
+  }
+
+  viewport(): FieldViewport | undefined {
+    if (!this.widget || !this.cesium || !this.ellipsoid) return undefined;
+    const rectangle = this.widget.camera.computeViewRectangle(this.ellipsoid);
+    if (!rectangle) return undefined;
+    const degrees = this.cesium.Math.toDegrees;
+    const bounds = splitBoundsAtAntimeridian(degrees(rectangle.west), degrees(rectangle.south),
+      degrees(rectangle.east), degrees(rectangle.north));
+    const { height, width } = this.widget.scene.canvas;
+    if (width < 1 || height < 1 || bounds.length === 0) return undefined;
+    return {
+      bounds, height, width,
+    };
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
@@ -333,12 +348,19 @@ export class GlobeView {
       scene.requestRender();
     });
     scene.postRender.addEventListener(() => this.placeMarker());
-    camera.moveStart.addEventListener(() => this.requests.moving());
-    camera.moveEnd.addEventListener(() => this.requests.settled(() => void this.constrainZoom()));
+    camera.moveStart.addEventListener(() => {
+      this.requests.moving();
+      this.viewportChanged(true);
+    });
+    camera.moveEnd.addEventListener(() => this.requests.settled(() => {
+      void this.constrainZoom();
+      this.viewportChanged(false);
+    }));
     await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
     for (const layer of this.fields.values()) this.setField(layer);
+    this.viewportChanged(false);
   }
 
   private async loadTile(rectangle: Cesium.Rectangle, signal: AbortSignal): Promise<Float32Array> {

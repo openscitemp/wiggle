@@ -6,6 +6,7 @@ import { CopcDataset, LasDataset } from "./points.ts";
 import {
   FieldError, MAX_LOCAL_FILE_BYTES, fieldBatchBytes, type FieldBatch, type FieldDataset, type FieldReadRequest,
   type FieldSource, type FieldVariable, type OpenFieldResult, type ScientificFieldService,
+  type FieldProbe, type FieldProbeRequest, type FieldSelection,
 } from "./protocols.ts";
 import { openByteSource } from "./sources.ts";
 
@@ -34,7 +35,7 @@ function atIndex(request: FieldReadRequest, axis: string, index: number): FieldR
   return { ...request, indices: { ...request.indices, [axis]: index } };
 }
 
-function timeAxis(dataset: FieldDataset, request: FieldReadRequest): FieldVariable["axes"][number] | undefined {
+function timeAxis(dataset: FieldDataset, request: FieldSelection): FieldVariable["axes"][number] | undefined {
   const variable = request.variableId === undefined ? dataset.metadata.variables[0]
     : dataset.metadata.variables.find(candidate => candidate.id === request.variableId);
   return variable?.axes.find(axis => axis.role === "time");
@@ -165,6 +166,29 @@ export class ScientificFieldManager implements ScientificFieldService {
       }
     }
     return result;
+  }
+
+  async probe(fieldId: number, request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
+    signal?.throwIfAborted();
+    if (!Number.isFinite(request.longitude) || !Number.isFinite(request.latitude)
+      || Math.abs(request.longitude) > 180 || Math.abs(request.latitude) > 90) {
+      throw new FieldError("invalid-request", "Inspection needs a finite geographic location.");
+    }
+    const dataset = this.datasets.get(fieldId);
+    if (!dataset) throw new FieldError("invalid-request", `Unknown open field: ${fieldId}.`);
+    if (!dataset.probe) throw new FieldError("unsupported", "This field does not expose native raster inspection.");
+    const axis = timeAxis(dataset, request);
+    const position = axis === undefined ? 0 : request.indices?.[axis.name] ?? 0;
+    if (axis && (!Number.isFinite(position) || position < 0 || position > axis.length - 1)) {
+      throw new FieldError("invalid-request", `Time position ${position} is outside dimension ${axis.name}.`);
+    }
+    if (!axis || Number.isInteger(position)) return dataset.probe(request, signal);
+    const first = await dataset.probe({ ...request, indices: { ...request.indices, [axis.name]: Math.floor(position) } }, signal);
+    const second = await dataset.probe({ ...request, indices: { ...request.indices, [axis.name]: Math.ceil(position) } }, signal);
+    signal?.throwIfAborted();
+    const fraction = position - Math.floor(position);
+    return { ...first, value: first.value === null || second.value === null ? null
+      : first.value * (1 - fraction) + second.value * fraction };
   }
 
   private async readExact(fieldId: number, dataset: FieldDataset, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch> {

@@ -3,8 +3,7 @@ import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
 import { connectData } from "./data/worker-client.ts";
 import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
-import { scalarAt } from "./fields/coordinates.ts";
-import type { FieldLayer, ScientificFieldService } from "./fields/protocols.ts";
+import type { FieldLayer, FieldProbe, ScientificFieldService } from "./fields/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
@@ -63,6 +62,7 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   let inspection: { point: GeoPoint; reading?: Reading } | undefined;
   let profileRequest: Promise<void> | undefined;
   let fieldLayer: FieldLayer | undefined;
+  let fieldInspection: { abort: AbortController; error?: string; key: string; point: GeoPoint; sample?: FieldProbe } | undefined;
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -80,9 +80,11 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     globe: { reached: false, resolutionArcSeconds: 0 },
   };
   const flat = new FlatMapView(required("flat-map"), terrain, landmarks, select,
-    (reached, resolutionArcSeconds) => setDetailLimit("flat", reached, resolutionArcSeconds));
+    (reached, resolutionArcSeconds) => setDetailLimit("flat", reached, resolutionArcSeconds),
+    moving => viewportChanged("flat", moving));
   const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
-    (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
+    (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds),
+    moving => viewportChanged("globe", moving));
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
   const scientific = new ScientificLayerController(fields, () => mode, layer => {
     fieldLayer = layer.batch ? layer : undefined;
@@ -90,7 +92,7 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     globe.setField(mode === "globe" && layer.batch?.kind !== "section" ? layer : { id: layer.id });
     section.setField(mode === "section" && layer.batch?.kind === "section" ? layer : { id: layer.id });
     renderFieldReading();
-  });
+  }, () => mode === "section" ? undefined : maps[mode].viewport());
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
   const refreshSources = mountSourceControls(required("source-controls"), terrain, () => {
@@ -109,6 +111,12 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   }
   landmarks.forEach((landmark, index) => place.add(new Option(landmark.name, String(index))));
   place.value = "0";
+
+  function viewportChanged(view: "flat" | "globe", moving: boolean): void {
+    if (mode !== view) return;
+    if (moving) scientific.cancel();
+    else void scientific.refresh();
+  }
 
   function setDetailLimit(view: "flat" | "globe", reached: boolean, resolutionArcSeconds: number): void {
     limits[view] = { reached, resolutionArcSeconds };
@@ -175,13 +183,32 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     const fieldReading = required<HTMLElement>("field-reading-row");
     const fieldBatch = fieldLayer?.batch;
     fieldReading.hidden = fieldBatch?.kind !== "scalar";
-    if (fieldBatch?.kind === "scalar") {
-      const value = scalarAt(fieldBatch, selection.longitude, selection.latitude);
-      required("field-reading-name").textContent =
-        `${fieldLayer?.metadata?.name ?? "Layer"} · ${fieldBatch.width}×${fieldBatch.height} overview`;
-      required("field-reading").textContent = value === undefined ? "No data at this location"
-        : `${value.toLocaleString("en", { maximumFractionDigits: 3 })}${fieldBatch.units ? ` ${fieldBatch.units}` : ""}`;
+    if (fieldBatch?.kind !== "scalar") {
+      fieldInspection?.abort.abort();
+      fieldInspection = undefined;
+      return;
     }
+    const key = scientific.selectionKey;
+    if (fieldInspection?.key !== key || fieldInspection.point !== selection) {
+      fieldInspection?.abort.abort();
+      const pending: NonNullable<typeof fieldInspection> = fieldInspection = {
+        abort: new AbortController(), key, point: selection,
+      };
+      void scientific.probe(selection, pending.abort.signal).then(sample => {
+        if (fieldInspection !== pending || pending.abort.signal.aborted) return;
+        pending.sample = sample;
+        renderFieldReading();
+      }).catch((error: unknown) => {
+        if (fieldInspection !== pending || pending.abort.signal.aborted) return;
+        pending.error = error instanceof Error ? error.message : String(error);
+        renderFieldReading();
+      });
+    }
+    required("field-reading-name").textContent = `${fieldLayer?.metadata?.name ?? "Layer"} · native grid`;
+    const sample = fieldInspection.sample;
+    required("field-reading").textContent = fieldInspection.error ?? (sample === undefined ? "Reading source…"
+      : sample.value === null ? "No data at this location"
+        : `${sample.value.toLocaleString("en", { maximumFractionDigits: 3 })}${sample.units ? ` ${sample.units}` : ""}`);
   }
 
   function redraw(): void {
@@ -200,10 +227,7 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     fieldLayer = undefined;
     renderFieldReading();
     renderDetailLimit();
-    const cleared = { id: "interactive-field" };
-    flat.setField(cleared);
-    globe.setField(cleared);
-    section.setField(cleared);
+    scientific.clear();
     if (next === "section" && (selection.latitude !== ATLANTIC.latitude
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) select(landmarks[0]);
     if (next === "section") {

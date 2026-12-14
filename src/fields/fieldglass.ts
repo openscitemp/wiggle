@@ -3,9 +3,11 @@ import { WORLD, type Bounds } from "../domain/geo.ts";
 import { contoursFromRaster } from "./contours.ts";
 import {
   FieldError, type FieldAxis, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest,
+  type FieldProbe, type FieldProbeRequest,
   type FieldTopology, type FieldVariable, type ScalarTile,
 } from "./protocols.ts";
 import { readBoundedResponse, type ByteSource } from "./sources.ts";
+import { ByteLruCache } from "./memory.ts";
 
 let initialization: Promise<unknown> | undefined;
 
@@ -98,6 +100,14 @@ function range(values: Float32Array, mask: Uint8Array): [number, number] {
   return min === Number.POSITIVE_INFINITY ? [0, 0] : [min, max];
 }
 
+function probe(handle: Handle, field: FieldHandle, request: FieldProbeRequest): FieldProbe {
+  const result = handle.probe(field, request.latitude, request.longitude);
+  return {
+    column: result?.i, row: result?.j, units: field.units() ?? undefined,
+    value: result?.value !== null && Number.isFinite(result?.value) ? result!.value : null,
+  };
+}
+
 export class FieldglassDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly variables: VariableInfo[];
@@ -135,6 +145,16 @@ export class FieldglassDataset implements FieldDataset {
 
   close(): void {
     this.handle.close();
+  }
+
+  async probe(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
+    await Promise.resolve();
+    signal?.throwIfAborted();
+    try {
+      const field = this.decode(this.variable(request.variableId), request);
+      try { return probe(this.handle, field, request); }
+      finally { field.close(); }
+    } catch (error) { fail(error); }
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
@@ -264,8 +284,10 @@ async function fetchObject(root: URL, key: string, signal?: AbortSignal): Promis
 
 export class ZarrDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
-  private handle: Handle;
+  private readonly handle: Handle;
   private readonly variables: VariableInfo[];
+  private readonly chunks = new ByteLruCache<string, Uint8Array | null>(32 * 1_024 * 1_024, undefined, 8192);
+  private readonly lifetime = new AbortController();
 
   private constructor(private readonly root: URL, private readonly objects: Map<string, Uint8Array | null>) {
     this.handle = openStore(this.objects);
@@ -301,8 +323,10 @@ export class ZarrDataset implements FieldDataset {
   }
 
   close(): void {
+    this.lifetime.abort();
     this.handle.close();
     this.objects.clear();
+    this.chunks.clear();
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
@@ -316,6 +340,18 @@ export class ZarrDataset implements FieldDataset {
     try {
       const variable = this.variable(request.variableId);
       const first = await this.window(variable, request, signal);
+      if (!first) {
+        if (request.kind === "contours" || request.contourLevels) {
+          return { generation, kind: "lines", positions: new Float32Array() };
+        }
+        const width = request.width ?? 512;
+        const height = request.height ?? 256;
+        checkDimensions(width, height);
+        const bounds = request.bounds ?? WORLD;
+        return { bounds, generation, height, kind: "scalar", mask: new Uint8Array(width * height), max: 0, min: 0,
+          topology: outputTopology(bounds, width, height), units: variable.units ?? undefined,
+          values: new Float32Array(width * height).fill(Number.NaN), width };
+      }
       try {
         if (request.kind === "contours" && request.contourLevels?.length) {
           const positions: number[] = [];
@@ -346,47 +382,47 @@ export class ZarrDataset implements FieldDataset {
     return variable;
   }
 
-  private reopen(): void {
-    this.handle.close();
-    this.handle = openStore(this.objects);
-  }
-
-  private async window(variable: VariableInfo, request: FieldReadRequest, signal?: AbortSignal): Promise<{ field: FieldHandle; handle: Handle }> {
+  private async window(variable: VariableInfo, request: FieldReadRequest, signal?: AbortSignal): Promise<{ field: FieldHandle; handle: Handle } | null> {
+    signal = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+    signal.throwIfAborted();
     let bytes = Array.from(this.objects.values()).reduce((sum, value) => sum + (value?.byteLength ?? 0), 0);
     for (const coordinate of this.handle.coordinateChunks(variable.index) ?? []) {
       if (this.objects.has(coordinate.key)) continue;
       const value = await fetchObject(this.root, coordinate.key, signal);
+      signal.throwIfAborted();
       bytes += value?.byteLength ?? 0;
       if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
       this.objects.set(coordinate.key, value);
     }
-    this.reopen();
+    const objects = new Map(this.objects);
     const [west, south, east, north] = request.bounds ?? WORLD;
     const window = {
       bounds: [south, north, west, east] as [number, number, number, number],
       sliceIndices: Array.from(sliceIndices(variable, request)), variable: variable.index,
       xDim: variable.defaultXDim, yDim: variable.defaultYDim,
     };
-    const chunks = this.handle.planWindow(window).chunks ?? [];
-    const transient: string[] = [];
+    const planner = openStore(objects);
+    let plan;
+    try { plan = planner.planWindow(window); }
+    finally { planner.close(); }
+    if (plan.ni === 0 || plan.nj === 0) return null;
+    const chunks = plan.chunks ?? [];
+    for (const chunk of chunks) {
+      if (objects.has(chunk.key)) continue;
+      const cached = this.chunks.get(chunk.key);
+      const value = cached === undefined ? await fetchObject(this.root, chunk.key, signal) : cached;
+      signal.throwIfAborted();
+      bytes += value?.byteLength ?? 0;
+      if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
+      objects.set(chunk.key, value);
+      this.chunks.set(chunk.key, value, value?.byteLength ?? 0);
+    }
+    const decodeHandle = openStore(objects);
     try {
-      for (const chunk of chunks) {
-        if (this.objects.has(chunk.key)) continue;
-        const value = await fetchObject(this.root, chunk.key, signal);
-        bytes += value?.byteLength ?? 0;
-        if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
-        this.objects.set(chunk.key, value);
-        transient.push(chunk.key);
-      }
-      const decodeHandle = openStore(this.objects);
-      try {
-        return { field: decodeHandle.decodeWindow(window, { dtype: "f32" }), handle: decodeHandle };
-      } catch (error) {
-        decodeHandle.close();
-        return fail(error);
-      }
-    } finally {
-      for (const key of transient) this.objects.delete(key);
+      return { field: decodeHandle.decodeWindow(window, { dtype: "f32" }), handle: decodeHandle };
+    } catch (error) {
+      decodeHandle.close();
+      return fail(error);
     }
   }
 

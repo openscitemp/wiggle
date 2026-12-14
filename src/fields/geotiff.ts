@@ -2,7 +2,7 @@ import { fromArrayBuffer, fromUrl, type GeoTIFF, type GeoTIFFImage } from "geoti
 import { contoursFromRaster } from "./contours.ts";
 import {
   FieldError, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest, type FieldSource,
-  type ScalarTile,
+  type ScalarTile, type FieldProbe, type FieldProbeRequest,
 } from "./protocols.ts";
 import { GeoTiffSampler } from "./geotiff-grid.ts";
 
@@ -31,6 +31,7 @@ function rasterRange(values: Float32Array, mask: Uint8Array): [number, number] {
 export class GeoTiffFieldDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly sampler: GeoTiffSampler;
+  private overviews: Promise<GeoTiffSampler[]> | undefined;
 
   private constructor(private readonly tiff: GeoTIFF, private readonly image: GeoTIFFImage, name: string) {
     this.sampler = new GeoTiffSampler(image);
@@ -65,6 +66,21 @@ export class GeoTiffFieldDataset implements FieldDataset {
     void this.tiff.close();
   }
 
+  async probe(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
+    signal?.throwIfAborted();
+    const [x, y] = this.sampler.mapper.pixelAt(request.longitude, request.latitude);
+    const column = this.image.pixelIsArea() ? Math.floor(x) : Math.round(x);
+    const row = this.image.pixelIsArea() ? Math.floor(y) : Math.round(y);
+    if (!Number.isFinite(column) || !Number.isFinite(row)
+      || column < 0 || row < 0 || column >= this.image.getWidth() || row >= this.image.getHeight()) return { value: null };
+    const values = await this.image.readRasters({
+      interleave: true, samples: [band(request.variableId, this.image.getSamplesPerPixel())], signal,
+      window: [column, row, column + 1, row + 1],
+    });
+    const value = Number(values[0]);
+    return { column, row, value: Number.isFinite(value) && value !== this.image.getGDALNoData() ? value : null };
+  }
+
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
     signal?.throwIfAborted();
     if (request.kind === "vector") {
@@ -84,7 +100,9 @@ export class GeoTiffFieldDataset implements FieldDataset {
     const bounds = request.bounds ?? this.sampler.mapper.bounds;
     const width = request.width ?? Math.min(this.image.getWidth(), 1024);
     const height = request.height ?? Math.min(this.image.getHeight(), 512);
-    const { values, mask } = await this.sampler.sampleBounds(bounds, width, height, sample, signal);
+    const sampler = await this.displaySampler(bounds, width, height);
+    signal?.throwIfAborted();
+    const { values, mask } = await sampler.sampleBounds(bounds, width, height, sample, signal);
     const [min, max] = rasterRange(values, mask);
     const [west, south, east, north] = bounds;
     return {
@@ -93,5 +111,28 @@ export class GeoTiffFieldDataset implements FieldDataset {
         (south - north) / Math.max(1, height - 1)], crs: "EPSG:4326", height, kind: "regular", width },
       values, width,
     };
+  }
+
+  private async displaySampler(bounds: ScalarTile["bounds"], width: number, height: number): Promise<GeoTiffSampler> {
+    const [west, south, east, north] = bounds;
+    const center = this.sampler.mapper.pixelAt((west + east) / 2, (south + north) / 2);
+    const next = this.sampler.mapper.pixelAt((west + east) / 2 + (east - west) / Math.max(1, width - 1),
+      (south + north) / 2 + (north - south) / Math.max(1, height - 1));
+    const target = Math.min(Math.abs(next[0] - center[0]), Math.abs(next[1] - center[1]));
+    this.overviews ??= (async () => {
+      const samplers = [this.sampler];
+      for (let index = 1, count = await this.tiff.getImageCount(); index < count; index++) {
+        const image = await this.tiff.getImage(index);
+        if ((Number(image.getFileDirectory().getValue("NewSubfileType")) & 1) === 0) continue;
+        samplers.push(new GeoTiffSampler(image, false, this.image));
+      }
+      return samplers.sort((a, b) => b.image.getWidth() - a.image.getWidth());
+    })();
+    let selected = this.sampler;
+    for (const sampler of await this.overviews) {
+      const reduction = Math.max(this.image.getWidth() / sampler.image.getWidth(), this.image.getHeight() / sampler.image.getHeight());
+      if (reduction <= target) selected = sampler;
+    }
+    return selected;
   }
 }

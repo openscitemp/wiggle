@@ -76,9 +76,16 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
       Math.max(...geographic.map(point => point[0])), Math.max(...geographic.map(point => point[1]))];
   }
 
-  static create(image: GeoTIFFImage): GeoTiffCoordinateMapper {
-    const projected = projection(image);
-    return new GeoTiffCoordinateMapper(image, transform(image), projected.crs,
+  static create(image: GeoTIFFImage, reference = image): GeoTiffCoordinateMapper {
+    const projected = projection(reference);
+    const matrix = transform(reference);
+    const sx = reference.getWidth() / image.getWidth();
+    const sy = reference.getHeight() / image.getHeight();
+    matrix[1] *= sx;
+    matrix[4] *= sx;
+    matrix[2] *= sy;
+    matrix[5] *= sy;
+    return new GeoTiffCoordinateMapper(image, matrix, projected.crs,
       projected.fromGeographic, projected.toGeographic);
   }
 
@@ -98,14 +105,19 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
 
 function validDimensions(width: number, height: number): void {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
-    || width * height > 16_777_216) throw new FieldError("invalid-request", "Invalid GeoTIFF output dimensions.");
+    || width * height > 4_194_304) throw new FieldError("invalid-request", "A GeoTIFF output may contain at most 4,194,304 cells.");
+}
+
+function atEdge(value: number, maximum: number): number {
+  // Projection roundoff must not mask a cell center on the native grid boundary.
+  return Math.abs(value) < 1e-7 ? 0 : Math.abs(value - maximum) < 1e-7 ? maximum : value;
 }
 
 export class GeoTiffSampler implements FieldSampler {
   readonly mapper: GeoTiffCoordinateMapper;
 
-  constructor(readonly image: GeoTIFFImage, private readonly zeroIsNoData = false) {
-    this.mapper = GeoTiffCoordinateMapper.create(image);
+  constructor(readonly image: GeoTIFFImage, private readonly zeroIsNoData = false, private readonly reference = image) {
+    this.mapper = GeoTiffCoordinateMapper.create(image, reference);
   }
 
   async sampleBounds(
@@ -125,7 +137,7 @@ export class GeoTiffSampler implements FieldSampler {
     const separable = this.mapper.axisAlignedGeographic;
     const columns = new Float64Array(separable ? width : width * height);
     const rows = new Float64Array(separable ? height : columns.length);
-    const half = this.image.pixelIsArea() ? 0.5 : 0;
+    const half = this.reference.pixelIsArea() ? 0.5 : 0;
     let left = Number.POSITIVE_INFINITY;
     let top = Number.POSITIVE_INFINITY;
     let right = Number.NEGATIVE_INFINITY;
@@ -165,10 +177,28 @@ export class GeoTiffSampler implements FieldSampler {
     const mask = new Uint8Array(values.length);
     if (![left, top, right, bottom].every(Number.isFinite)) return { height, mask, values, width };
     if (window[0] >= window[2] || window[1] >= window[3]) return { height, mask, values, width };
+    if ((window[2] - window[0]) * (window[3] - window[1]) > 4_194_304) {
+      const splitX = width > 1 && (height === 1 || right - left >= bottom - top);
+      const middle = Math.floor((splitX ? width : height) / 2);
+      for (const [start, end] of [[0, middle], [middle, splitX ? width : height]]) {
+        signal?.throwIfAborted();
+        const part = await this.sampleGrid(splitX ? longitudes.subarray(start, end) : longitudes,
+          splitX ? latitudes : latitudes.subarray(start, end), sample, signal);
+        for (let row = 0; row < part.height; row++) {
+          const target = splitX ? row * width + start : (row + start) * width;
+          values.set(part.values.subarray(row * part.width, (row + 1) * part.width), target);
+          mask.set(part.mask.subarray(row * part.width, (row + 1) * part.width), target);
+        }
+      }
+      return { height, mask, values, width };
+    }
+    if (this.image.getTileWidth() * this.image.getTileHeight() * this.image.getBytesPerPixel() > 64 * 1_024 * 1_024) {
+      throw new FieldError("size-limit", "A GeoTIFF decoded block exceeds the 64 MB transient block budget.");
+    }
     const raster = await this.image.readRasters({ window, samples: [sample], interleave: true, signal });
     if (Array.isArray(raster)) throw new FieldError("decode", "GeoTIFF interleaved raster decode failed.");
     const data = Float32Array.from(raster);
-    const noData = this.image.getGDALNoData();
+    const noData = this.reference.getGDALNoData();
     const rowWidth = (window[2] ?? 0) - (window[0] ?? 0);
     const read = (column: number, row: number): number => {
       const value = data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
@@ -176,13 +206,13 @@ export class GeoTiffSampler implements FieldSampler {
     };
     if (separable) {
       for (let row = 0; row < height; row++) {
-        const y = rows[row] ?? -1;
+        const y = atEdge(rows[row] ?? -1, imageHeight - 1);
         if (y < 0 || y > imageHeight - 1) continue;
         const sourceRow = Math.floor(y);
         const south = Math.min(imageHeight - 1, sourceRow + 1);
         const ry = y - sourceRow;
         for (let column = 0; column < width; column++) {
-          const x = columns[column] ?? -1;
+          const x = atEdge(columns[column] ?? -1, imageWidth - 1);
           if (x < 0 || x > imageWidth - 1) continue;
           const sourceColumn = Math.floor(x);
           const east = Math.min(imageWidth - 1, sourceColumn + 1);
@@ -206,8 +236,8 @@ export class GeoTiffSampler implements FieldSampler {
       return { height, mask, values, width };
     }
     for (let index = 0; index < values.length; index++) {
-      const x = columns[separable ? index % width : index] ?? -1;
-      const y = rows[separable ? Math.floor(index / width) : index] ?? -1;
+      const x = atEdge(columns[index] ?? -1, imageWidth - 1);
+      const y = atEdge(rows[index] ?? -1, imageHeight - 1);
       if (!Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > imageWidth - 1 || y > imageHeight - 1) continue;
       const value = bilinear(read, x, y, Math.min(imageWidth - 1, Math.floor(x) + 1),

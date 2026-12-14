@@ -29,6 +29,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends f2c libf2c2-dev emscripten
       - run: npm test
       - run: npm run test:sources
       - run: npm run test:browser

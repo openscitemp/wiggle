@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import initFieldglass from "@fieldglass/wasm/full";
-import { writeArrayBuffer } from "geotiff";
-import { beforeAll, test } from "vitest";
+import { fromArrayBuffer, writeArrayBuffer } from "geotiff";
+import { beforeAll, test, vi } from "vitest";
 import { advectVector, collocateStaggered, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
+import { viewportRequests } from "../src/fields/viewport.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
+import { GeoTiffSampler } from "../src/fields/geotiff-grid.ts";
 import { CopcDataset } from "../src/fields/points.ts";
 import { MAX_LOCAL_FILE_BYTES, type FieldReadRequest, type ScalarTile } from "../src/fields/protocols.ts";
 import { openByteSource, readBoundedResponse, type ByteSource } from "../src/fields/sources.ts";
 import { atmosphereOceanFixture, curvilinearVectorFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
+import { zarrObjects } from "./zarr-fixture.ts";
 
 const WKT = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH]]";
 const WEB_MERCATOR_WKT = "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]";
@@ -240,6 +243,81 @@ void test("generic scalar layers can be inspected without source-specific branch
   assert.equal(scalarAt(tile, 11, 0), undefined);
 });
 
+void test("viewport reads preserve display detail, split the date line and bound allocations", () => {
+  const [request] = viewportRequests({ bounds: [[-10, 30, 10, 40]], height: 900, width: 1600 });
+  assert.deepEqual(request, { bounds: [-10, 30, 10, 40], height: 900, width: 1600 });
+  const split = viewportRequests({ bounds: [[170, -10, 180, 10], [-180, -10, -160, 10]], height: 600, width: 1800 });
+  assert.deepEqual(split.map(part => part.width), [600, 1200]);
+  const [large] = viewportRequests({ bounds: [[-180, -90, 180, 90]], height: 8000, width: 16000 });
+  assert.ok((large.width ?? 0) * (large.height ?? 0) <= 4_194_304);
+  assert.throws(() => viewportRequests({ bounds: [[170, -10, -170, 10]], height: 600, width: 1800 }), /ordered/u);
+});
+
+void test("native GeoTIFF inspection retains a cell erased by overview sampling", async () => {
+  const values = new Float32Array(256 * 128);
+  values[64 * 256 + 128] = 12345;
+  const manager = new ScientificFieldManager();
+  const opened = await manager.open({ kind: "file", name: "native.tif", bytes: writeArrayBuffer(values, {
+    width: 256, height: 128, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, -128, 64, 0],
+  }) });
+  const overview = await manager.read(opened.fieldId, { bounds: [-127.5, -63.5, 127.5, 63.5], width: 2, height: 2 });
+  assert.ok(overview.kind === "scalar" && overview.values.every(value => value === 0));
+  assert.deepEqual(await manager.probe(opened.fieldId, { longitude: 0.5, latitude: -0.5 }), { column: 128, row: 64, value: 12345 });
+  assert.equal((await manager.probe(opened.fieldId, { longitude: 150, latitude: 0 })).value, null);
+  await assert.rejects(manager.probe(opened.fieldId, { longitude: Number.NaN, latitude: 0 }), /finite geographic/u);
+  await manager.close(opened.fieldId);
+});
+
+void test("large GeoTIFF sampling splits native decode windows and honors cancellation", async () => {
+  const width = 3000;
+  const height = 2000;
+  const tiff = await fromArrayBuffer(writeArrayBuffer(new Float32Array(width * height).fill(17), {
+    width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [0.01, 0.01, 0], ModelTiepoint: [0, 0, 0, 0, 20, 0],
+  }));
+  const image = await tiff.getImage();
+  const reads = vi.spyOn(image, "readRasters");
+  const sampler = new GeoTiffSampler(image);
+  const sampled = await sampler.sampleBounds([0.005, 0.005, 29.995, 19.995], 4, 4, 0);
+  assert.ok(sampled.values.every(value => value === 17));
+  assert.ok(reads.mock.calls.length > 1);
+  for (const [options] of reads.mock.calls) {
+    const window = options?.window;
+    assert.ok(window && (window[2] - window[0]) * (window[3] - window[1]) <= 4_194_304);
+  }
+  const abort = new AbortController();
+  abort.abort(new Error("cancelled native read"));
+  await assert.rejects(sampler.sampleBounds([0.005, 0.005, 29.995, 19.995], 4, 4, 0, abort.signal), /cancelled native/u);
+  await tiff.close();
+});
+
+void test("Zarr windows share bounded encoded chunks and isolate overlapping reads", async () => {
+  const requests: string[] = [];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(url => {
+    const key = new URL(url instanceof Request ? url.url : url).pathname.replace("/fixture.zarr/", "");
+    requests.push(key);
+    const body = zarrObjects.get(key);
+    return Promise.resolve(new Response(body ? Uint8Array.from(body) : null, { status: body ? 200 : 404 }));
+  });
+  try {
+    const dataset = await openField({ kind: "url", url: "https://example.test/fixture.zarr/" });
+    const variableId = dataset.metadata.variables.find(variable => variable.name === "air_temperature")?.id;
+    const request: FieldReadRequest = { bounds: [-120, 34.5, 0, 35.5], height: 2, width: 3, variableId };
+    const [first, second] = await Promise.all([dataset.read({ ...request, indices: { time: 0 } }, 1),
+      dataset.read({ ...request, indices: { time: 1 } }, 2)]);
+    assert.ok(first.kind === "scalar" && second.kind === "scalar");
+    assert.equal(first.values[0], 283);
+    assert.equal(second.values[0], 289);
+    await dataset.read({ ...request, indices: { time: 0 } }, 3);
+    assert.equal(requests.filter(key => key === "air_temperature/0.0.0.0").length, 1);
+    const offGrid = await dataset.read({ ...request, bounds: [1, -1, 2, 1] }, 4);
+    assert.ok(offGrid.kind === "scalar" && offGrid.mask.every(value => value === 0));
+    dataset.close();
+    await assert.rejects(dataset.read(request, 5));
+  } finally { fetch.mockRestore(); }
+});
+
 void test("projected and rotated GeoTIFFs use explicit coordinate mappers", async () => {
   const projected = writeArrayBuffer(Float32Array.from({ length: 9 }, (_, index) => index), {
     width: 3, height: 3, GTRasterTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857,
@@ -281,6 +359,11 @@ void test("CF atmospheric and ocean fields share time, scalar, and vertical-sect
     .find(axis => axis.role === "vertical");
   assert.deepEqual(pressure?.coordinates, [1000, 700, 300]);
   assert.equal(pressure?.positive, "down");
+  const inspected = await dataset.probe?.({ longitude: -35, latitude: 40, variableId: temperature,
+    indices: { pressure: 1, time: 1 } });
+  assert.ok(inspected?.value !== null && inspected?.value !== undefined
+    && Math.abs(inspected.value - (289 - 40 * 0.55 - 7 + 1.5 + 2 * Math.cos(-35 * Math.PI / 180))) < 0.0001);
+  assert.equal(inspected.units, "K");
   const section = await dataset.read({ bounds: [-83.5, 34, -1, 36], indices: { time: 1 }, kind: "section", variableId: temperature }, 1);
   assert.equal(section.kind, "section");
   assert.deepEqual(section.kind === "section" ? Array.from(section.y) : [], [1000, 700, 300]);

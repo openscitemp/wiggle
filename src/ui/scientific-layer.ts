@@ -1,7 +1,8 @@
 import type {
-  FieldLayer, FieldReadRequest, OpenFieldResult, ScientificFieldService,
+  FieldLayer, FieldReadRequest, OpenFieldResult, ScientificFieldService, FieldViewport, FieldProbe, FieldSelection,
 } from "../fields/protocols.ts";
-import { ATLANTIC } from "../domain/geo.ts";
+import { ATLANTIC, type GeoPoint } from "../domain/geo.ts";
+import { viewportRequests } from "../fields/viewport.ts";
 import type { ViewName } from "./widgets.ts";
 
 const MAX_FILE_BYTES = 100 * 1_024 * 1_024;
@@ -16,6 +17,7 @@ export class ScientificLayerController {
   private abort?: AbortController;
   private animation?: number;
   private field?: OpenFieldResult;
+  private readonly publishedIds = new Set<string>();
   private readonly file = required<HTMLInputElement>("field-file");
   private readonly load = required<HTMLButtonElement>("field-load");
   private readonly status = required<HTMLElement>("field-status");
@@ -33,11 +35,13 @@ export class ScientificLayerController {
     private readonly service: ScientificFieldService,
     private readonly view: () => ViewName,
     private readonly render: (layer: FieldLayer) => void,
+    private readonly viewport: () => FieldViewport | undefined,
     private readonly layerId = "interactive-field",
   ) {
     this.load.addEventListener("click", () => void this.open());
     this.variable.addEventListener("change", () => {
       this.mountAxes();
+      this.updateAnimation();
       void this.refresh();
     });
     this.vector.addEventListener("change", () => void this.refresh());
@@ -46,39 +50,55 @@ export class ScientificLayerController {
     this.visible.addEventListener("change", () => {
       if (this.visible.checked) void this.refresh();
       else {
-        this.abort?.abort();
-        this.render({ id: this.layerId });
+        this.clear();
       }
     });
+  }
+
+  cancel(): void {
+    this.abort?.abort();
+  }
+
+  clear(): void {
+    this.cancel();
+    for (const id of this.publishedIds) this.render({ id });
+    this.publishedIds.clear();
+  }
+
+  get selectionKey(): string {
+    return JSON.stringify([this.field?.fieldId, this.selection()]);
+  }
+
+  async probe(point: GeoPoint, signal?: AbortSignal): Promise<FieldProbe | undefined> {
+    if (!this.field || !this.visible.checked || this.field.metadata.defaultKind !== "scalar") return undefined;
+    return this.service.probe(this.field.fieldId, { ...this.selection(), ...point }, signal);
+  }
+
+  private selection(): FieldSelection {
+    const indices = Object.fromEntries(Array.from(this.axes.querySelectorAll<HTMLInputElement>("input[type=range]"))
+      .map(input => [input.name, input.valueAsNumber]));
+    return { indices, variableId: this.variable.value || undefined };
   }
 
   async refresh(): Promise<void> {
     const opened = this.field;
     if (!opened) return;
     if (!this.visible.checked) {
-      this.render({ id: this.layerId });
+      this.clear();
       return;
     }
     this.abort?.abort();
     const abort = this.abort = new AbortController();
-    const indices = Object.fromEntries(Array.from(this.axes.querySelectorAll<HTMLInputElement>("input[type=range]"))
-      .map(input => [input.name, input.valueAsNumber]));
     const currentView = this.view();
-    const request: FieldReadRequest = { indices, variableId: this.variable.value || undefined };
+    const request: FieldReadRequest = this.selection();
     if (opened.metadata.defaultKind === "features") request.kind = "features";
     else if (opened.metadata.defaultKind === "points") {
       request.kind = "points";
-      request.width = 1000;
-      request.height = 500;
     } else if (currentView === "section") {
       request.bounds = [ATLANTIC.west, ATLANTIC.latitude - 1, ATLANTIC.east, ATLANTIC.latitude + 1];
       request.kind = "section";
-      request.width = 720;
     }
     else {
-      request.bounds = [-180, -90, 180, 90];
-      request.width = 720;
-      request.height = 360;
       if (this.vector.value) {
         request.kind = "vector";
         request.vectorVariableId = this.vector.value;
@@ -87,15 +107,27 @@ export class ScientificLayerController {
         request.contourLevels = [];
       } else request.kind = "scalar";
     }
-    this.status.textContent = "Reading field…";
     try {
-      const batch = await this.service.read(opened.fieldId, request, abort.signal);
+      const viewport = this.viewport();
+      const requests = request.kind === "section" || request.kind === "features" ? [request]
+        : viewport === undefined ? [] : viewportRequests(viewport).map(window => ({ ...request, ...window }));
+      if (requests.length === 0) return;
+      this.status.textContent = "Reading field…";
+      const batches = [];
+      for (const requested of requests) batches.push(await this.service.read(opened.fieldId, requested, abort.signal));
       if (abort !== this.abort) return;
-      this.render({ batch, id: this.layerId, metadata: opened.metadata });
-      this.status.textContent = `${opened.metadata.name} · ${batch.kind}`;
+      const ids = batches.map((_, index) => index === 0 ? this.layerId : `${this.layerId}:${index}`);
+      for (const id of this.publishedIds) if (!ids.includes(id)) this.render({ id });
+      this.publishedIds.clear();
+      batches.forEach((batch, index) => {
+        const id = ids[index];
+        this.publishedIds.add(id);
+        this.render({ batch, id, metadata: opened.metadata });
+      });
+      this.status.textContent = `${opened.metadata.name} · ${batches[0]?.kind}`;
     } catch (error) {
       if (abort.signal.aborted) return;
-      this.render({ id: this.layerId });
+      this.clear();
       this.status.textContent = error instanceof Error ? error.message : String(error);
     }
   }
@@ -111,9 +143,8 @@ export class ScientificLayerController {
         : { kind: "url" as const, url: new URL(this.url.value.trim(), document.baseURI).href };
       if (this.field) {
         const { fieldId } = this.field;
-        this.abort?.abort();
+        this.clear();
         this.field = undefined;
-        this.render({ id: this.layerId });
         this.provenance.hidden = true;
         this.mountVariables();
         this.mountAxes();

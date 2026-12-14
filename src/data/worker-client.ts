@@ -7,6 +7,7 @@ import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worke
 import {
   FieldError, type FieldReadRequest, type FieldSource, type ScientificFieldService,
 } from "../fields/protocols.ts";
+import type { ScenarioService } from "../scenarios/protocols.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -52,6 +53,7 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 
 export interface ConnectedData {
   fields: ScientificFieldService;
+  scenarios: ScenarioService;
   terrain: TerrainModel;
 }
 
@@ -118,10 +120,17 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
       close: fieldId => request("closeField", [fieldId]),
       open: (source: FieldSource, signal?: AbortSignal) => request("openField", [source], signal,
         source.kind === "file" ? [source.bytes] : []),
+      probe: (fieldId, probe, signal) => request("probeField", [fieldId, probe], signal),
       read: (fieldId: number, fieldRequest: FieldReadRequest, signal?: AbortSignal) =>
         request("readField", [fieldId, fieldRequest], signal),
     };
-    return { fields, terrain };
+    const scenarios: ScenarioService = {
+      advance: (id, step, signal) => request("advanceScenario", [id, step], signal),
+      close: id => request("closeScenario", [id]),
+      open: (definition, signal) => request("openScenario", [definition], signal),
+      reset: id => request("resetScenario", [id]),
+    };
+    return { fields, scenarios, terrain };
   } catch (error) {
     worker.terminate();
     throw error;

@@ -9,3 +9,4 @@ __pycache__/
 /terrain/*.tif
 /terrain/*.tiff
 /.worktrees/
+/.generated/

@@ -37,7 +37,7 @@ export interface FieldVariable {
 
 export interface FieldMetadata {
   defaultKind: "features" | "points" | "scalar";
-  format: "geotiff" | "geojson" | "las" | "laz" | "copc" | "netcdf" | "shapefile" | "zarr";
+  format: "derived" | "geotiff" | "geojson" | "las" | "laz" | "copc" | "netcdf" | "shapefile" | "zarr";
   id: string;
   name: string;
   provenance: readonly { id: string; label: string; url?: string }[];
@@ -78,6 +78,24 @@ export interface FieldSelection {
   indices?: Readonly<Record<string, number>>;
   variableId?: string;
   vectorVariableId?: string;
+}
+
+export interface FieldProbeRequest extends FieldSelection {
+  latitude: number;
+  longitude: number;
+}
+
+export interface FieldProbe {
+  column?: number;
+  row?: number;
+  units?: string;
+  value: number | null;
+}
+
+export interface FieldViewport {
+  bounds: readonly Bounds[];
+  height: number;
+  width: number;
 }
 
 export interface FieldReadRequest extends FieldSelection {
@@ -150,6 +168,7 @@ export interface FieldLayer {
 export interface FieldDataset {
   readonly metadata: FieldMetadata;
   close(): void;
+  probe?(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe>;
   read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch>;
 }
 
@@ -161,6 +180,7 @@ export interface OpenFieldResult {
 export interface ScientificFieldService {
   close(fieldId: number): Promise<void>;
   open(source: FieldSource, signal?: AbortSignal): Promise<OpenFieldResult>;
+  probe(fieldId: number, request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe>;
   read(fieldId: number, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch>;
 }
 
