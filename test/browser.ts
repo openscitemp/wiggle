@@ -173,7 +173,6 @@ try {
     const indicator = document.querySelector<HTMLElement>("#loading");
     return indicator?.hidden === true && document.querySelector("#loading-percent")?.textContent === "100%";
   });
-  assert.equal(await page.locator("#loading-percent").innerText(), "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
