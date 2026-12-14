@@ -74,10 +74,10 @@ export interface TerrainManifest {
   sources: RasterSourceDefinition[];
 }
 
-export interface SnowSourceDefinition extends SourceMetadata, DriverDefinition {}
+export interface SnowObservationSourceDefinition extends SourceMetadata, DriverDefinition {}
 
-export interface SnowManifest {
-  sources: SnowSourceDefinition[];
+export interface SnowObservationManifest {
+  sources: SnowObservationSourceDefinition[];
 }
 
 export interface RasterAsset {

@@ -87,7 +87,7 @@ export class GlobeView {
     this.widget.scene.requestRender();
   }
 
-  setSnow(snow: CoverageFrame | undefined): void {
+  setSnowObservation(snow: CoverageFrame | undefined): void {
     this.snow = snow;
     void this.updateSnowOverlay();
   }

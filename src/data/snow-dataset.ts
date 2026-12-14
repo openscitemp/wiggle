@@ -4,13 +4,14 @@ import { detachFetcher } from "../common/fetch.ts";
 import { positiveInteger, text } from "../common/validation.ts";
 import type { GeoPoint } from "../domain/geo.ts";
 import { snowPosition } from "../domain/snow.ts";
-import { parseSnowManifest } from "./manifest.ts";
+import { parseSnowObservationManifest } from "./manifest.ts";
 import type {
-  CoverageFrame, CoverageSample, SnowSourceDefinition, SourceMetadata, TemporalCoverageDataset, TemporalPosition,
+  CoverageFrame, CoverageSample, SnowObservationSourceDefinition, SourceMetadata, TemporalCoverageDataset,
+  TemporalPosition,
 } from "./protocols.ts";
 
 const OVERVIEW_WIDTH = 720;
-const OBSERVATION_FILE = /href="(GMASI-Snowice-2km_v1r0_blend_s(\d{8})0000000_e\2\d{7}_c\d{15}\.nc)"/gu;
+const OBSERVATION_FILE = /href="(GMASI-Snowice-2km_v(\d+)r(\d+)_blend_s(\d{8})0000000_e\4\d{7}_c\d{15}\.nc)"/gu;
 
 interface SnowRaster {
   data: Dataset;
@@ -34,7 +35,7 @@ async function openRaster(buffer: ArrayBuffer): Promise<SnowRaster> {
     file = new File(path, "r");
     const data = file.get("SnowIceMap");
     if (!(data instanceof Dataset) || data.shape?.length !== 2 || data.metadata.size !== 1
-      || data.metadata.signed) throw new Error("AutoSnow returned an invalid classification grid.");
+      || data.metadata.type !== 0) throw new Error("AutoSnow returned an invalid classification grid.");
     return { data, dispose };
   } catch (error) {
     dispose();
@@ -48,13 +49,9 @@ const observationDate = new Intl.DateTimeFormat("en", {
   day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
 });
 
-function observationTimes(year: number): TemporalPosition[] {
-  const times: TemporalPosition[] = [];
-  for (let time = Date.UTC(year, 0, 1); new Date(time).getUTCFullYear() === year; time += 86_400_000) {
-    const date = new Date(time);
-    times.push({ key: date.toISOString().slice(0, 10), label: observationDate.format(date) });
-  }
-  return times;
+function observationTime(key: string): TemporalPosition {
+  const time = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+  return { key: time, label: observationDate.format(new Date(`${time}T00:00:00Z`)) };
 }
 
 function coverageSample(classification: number | undefined): CoverageSample {
@@ -67,34 +64,45 @@ function coverageSample(classification: number | undefined): CoverageSample {
 class AutoSnowDataset implements TemporalCoverageDataset {
   readonly sources: readonly SourceMetadata[];
   readonly times: readonly TemporalPosition[];
-  private archive?: Map<string, string>;
   private cached?: Frame;
   private readonly fetcher: typeof fetch;
   private readonly source: SourceMetadata;
-  private readonly year: number;
 
   private constructor(
     private readonly catalogUrl: URL,
-    definition: SnowSourceDefinition,
+    private readonly archive: ReadonlyMap<string, string>,
+    definition: SnowObservationSourceDefinition,
     fetcher: typeof fetch,
     private readonly open: OpenRaster,
   ) {
     this.fetcher = detachFetcher(fetcher);
-    this.year = positiveInteger(definition.year, "AutoSnow source year");
-    this.times = observationTimes(this.year);
+    this.times = [...archive.keys()].sort().map(observationTime);
     const { name, citationUrl, arcSeconds, surface, notice } = definition;
     this.source = { name, citationUrl, arcSeconds, surface, notice };
     this.sources = [this.source];
   }
 
-  static create(
-    definition: SnowSourceDefinition,
+  static async create(
+    definition: SnowObservationSourceDefinition,
     manifestUrl: URL,
     fetcher: typeof fetch,
     open: OpenRaster = openRaster,
-  ): AutoSnowDataset {
+  ): Promise<AutoSnowDataset> {
+    const year = positiveInteger(definition.year, "AutoSnow source year");
+    const catalogUrl = new URL(text(definition.catalogUrl, "AutoSnow source catalogUrl"), manifestUrl);
+    const response = await fetcher(catalogUrl);
+    if (!response.ok) throw new Error(`AutoSnow catalog returned HTTP ${response.status}.`);
+    const candidates = new Map<string, { file: string; version: number }>();
+    const html = await response.text();
+    for (const [, file, major, revision, key] of html.matchAll(OBSERVATION_FILE)) {
+      if (!file || !key?.startsWith(String(year))) continue;
+      const version = Number(major) * 1_000 + Number(revision);
+      if ((candidates.get(key)?.version ?? -1) <= version) candidates.set(key, { file, version });
+    }
+    if (!candidates.size) throw new Error("AutoSnow catalog contains no daily files.");
     return new AutoSnowDataset(
-      new URL(text(definition.catalogUrl, "AutoSnow source catalogUrl"), manifestUrl),
+      catalogUrl,
+      new Map([...candidates].map(([key, candidate]) => [key, candidate.file])),
       definition,
       fetcher,
       open,
@@ -126,10 +134,14 @@ class AutoSnowDataset implements TemporalCoverageDataset {
     }) ?? { status: "unknown" };
   }
 
-  private classifications(frame: Frame, ranges: Parameters<Dataset["slice"]>[0]): Uint8Array<ArrayBuffer> {
+  private classifications(
+    frame: Frame,
+    ranges: Parameters<Dataset["slice"]>[0],
+  ): Int8Array<ArrayBuffer> | Uint8Array<ArrayBuffer> {
     const values = frame.data.slice(ranges);
-    if (!(values instanceof Uint8Array)) throw new Error("AutoSnow returned invalid classifications.");
-    return Uint8Array.from(values);
+    if (values instanceof Int8Array) return Int8Array.from(values);
+    if (values instanceof Uint8Array) return Uint8Array.from(values);
+    throw new Error("AutoSnow returned invalid classifications.");
   }
 
   private coverage(frame: Frame, ranges: Parameters<Dataset["slice"]>[0]): Float32Array<ArrayBuffer> {
@@ -143,24 +155,9 @@ class AutoSnowDataset implements TemporalCoverageDataset {
     time: string, signal: AbortSignal | undefined, read: (frame: Frame) => Result,
   ): Promise<Result | undefined> {
     signal?.throwIfAborted();
-    if (!this.times.some(position => position.key === time)) {
-      throw new Error("Observation time is outside the source range.");
-    }
     const date = time.replaceAll("-", "");
-    if (!this.archive) {
-      const response = await this.fetcher(this.catalogUrl, { signal });
-      if (!response.ok) throw new Error(`AutoSnow catalog returned HTTP ${response.status}.`);
-      const archive = new Map<string, string>();
-      const html = await response.text();
-      for (const [, file, key] of html.matchAll(OBSERVATION_FILE)) {
-        if (file && key?.startsWith(String(this.year))) archive.set(key, file);
-      }
-      if (!archive.size) throw new Error("AutoSnow catalog contains no daily files.");
-      this.archive = archive;
-    }
-    signal?.throwIfAborted();
     const file = this.archive.get(date);
-    if (!file) return undefined;
+    if (!file) throw new Error("Observation time is outside the source range.");
     const url = new URL(file, this.catalogUrl);
     if (this.cached?.url.href === url.href) return read(this.cached);
     const response = await this.fetcher(url, { signal });
@@ -178,7 +175,9 @@ class AutoSnowDataset implements TemporalCoverageDataset {
   }
 }
 
-const createSnowDataset = createDriverFactory<SnowSourceDefinition, [URL, typeof fetch], TemporalCoverageDataset>([
+const createSnowDataset = createDriverFactory<
+  SnowObservationSourceDefinition, [URL, typeof fetch], Promise<TemporalCoverageDataset>
+>([
   {
     type: "autosnow",
     create: (definition, manifestUrl, fetcher) => AutoSnowDataset.create(definition, manifestUrl, fetcher),
@@ -204,12 +203,12 @@ class SnowSeries implements TemporalCoverageDataset {
     this.times = [...this.timeByKey.values()].sort((first, second) => first.key.localeCompare(second.key));
   }
 
-  overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null> {
-    return this.datasetAt(time).overview(time, signal);
+  async overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null> {
+    return await this.datasetAt(time).overview(time, signal);
   }
 
-  at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample> {
-    return this.datasetAt(time).at(time, location, signal);
+  async at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample> {
+    return await this.datasetAt(time).at(time, location, signal);
   }
 
   private datasetAt(time: string): TemporalCoverageDataset {
@@ -219,13 +218,24 @@ class SnowSeries implements TemporalCoverageDataset {
   }
 }
 
-export async function loadSnowDataset(
+export async function loadSnowObservations(
   url: URL,
   fetcher: typeof fetch = fetch,
 ): Promise<TemporalCoverageDataset> {
   const response = await fetcher(url);
   if (!response.ok) throw new Error("The snow manifest could not be loaded.");
   const payload: unknown = await response.json();
-  const datasets = parseSnowManifest(payload).sources.map(source => createSnowDataset(source, url, fetcher));
+  const results = await Promise.allSettled(
+    parseSnowObservationManifest(payload).sources.map(source => createSnowDataset(source, url, fetcher)),
+  );
+  const datasets: TemporalCoverageDataset[] = [];
+  const failures: unknown[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") datasets.push(result.value);
+    else failures.push(result.reason as unknown);
+  }
+  if (datasets.length === 0) {
+    throw new AggregateError(failures, "No snow observation source could be loaded.");
+  }
   return new SnowSeries(datasets);
 }

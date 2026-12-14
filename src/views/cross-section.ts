@@ -38,7 +38,7 @@ export class CrossSectionView {
     }));
   }
 
-  setSnow(snow: CoverageFrame | undefined): void {
+  setSnowObservation(snow: CoverageFrame | undefined): void {
     this.snow = snow;
   }
 

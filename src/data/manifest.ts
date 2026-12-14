@@ -1,5 +1,6 @@
 import type {
-  DriverDefinition, OverviewDefinition, RasterSourceDefinition, SnowManifest, SnowSourceDefinition, TerrainManifest,
+  DriverDefinition, OverviewDefinition, RasterSourceDefinition, SnowObservationManifest,
+  SnowObservationSourceDefinition, TerrainManifest,
 } from "./protocols.ts";
 import { optionalText, positive, positiveInteger, record, text } from "../common/validation.ts";
 
@@ -60,13 +61,13 @@ export function parseManifest(value: unknown): TerrainManifest {
   };
 }
 
-export function parseSnowManifest(value: unknown): SnowManifest {
-  const manifest = record(value, "Snow manifest");
+export function parseSnowObservationManifest(value: unknown): SnowObservationManifest {
+  const manifest = record(value, "Snow observation manifest");
   if (!Array.isArray(manifest.sources) || manifest.sources.length === 0) {
-    throw new Error("Snow manifest sources must be a non-empty array.");
+    throw new Error("Snow observation manifest sources must be a non-empty array.");
   }
-  return { sources: manifest.sources.map((entry, index): SnowSourceDefinition => {
-    const label = `Snow manifest sources[${index}]`;
+  return { sources: manifest.sources.map((entry, index): SnowObservationSourceDefinition => {
+    const label = `Snow observation manifest sources[${index}]`;
     const source = record(entry, label);
     return {
       ...source,

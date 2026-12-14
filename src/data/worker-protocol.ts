@@ -13,22 +13,18 @@ export interface TerrainBootstrap {
   sources: SourceMetadata[];
 }
 
-export interface SnowBootstrap {
+export interface SnowObservationBootstrap {
   sources: SourceMetadata[];
   times: readonly TemporalPosition[];
 }
 
-export interface DataBootstrap {
-  snow: SnowBootstrap;
-  terrain: TerrainBootstrap;
-}
-
 export interface WorkerOperations {
-  load: { arguments: [terrainManifestUrl: string, snowManifestUrl: string]; result: DataBootstrap };
+  loadSnowObservations: { arguments: [manifestUrl: string]; result: SnowObservationBootstrap };
+  loadTerrain: { arguments: [manifestUrl: string]; result: TerrainBootstrap };
   match: { arguments: [request: TerrainMatchRequest]; result: TerrainMatch | null };
   sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
-  snowOverview: { arguments: [time: string]; result: CoverageFrame | null };
-  snowAt: { arguments: [time: string, location: GeoPoint]; result: CoverageSample };
+  snowObservationOverview: { arguments: [time: string]; result: CoverageFrame | null };
+  snowObservationAt: { arguments: [time: string, location: GeoPoint]; result: CoverageSample };
   setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
   sourceStates: { arguments: []; result: SourceState[] };
 }
@@ -44,5 +40,5 @@ export type WorkerRequest = {
 export type WorkerResponse =
   | { id: number; progress: number }
   | { id: number; ok: false; error: string }
-  | { id: number; ok: true; result: CoverageFrame | CoverageSample | DataBootstrap | ElevationFrame
-    | SourceState[] | TerrainMatch | null };
+  | { id: number; ok: true; result: CoverageFrame | CoverageSample | ElevationFrame | SnowObservationBootstrap
+    | SourceState[] | TerrainBootstrap | TerrainMatch | null };

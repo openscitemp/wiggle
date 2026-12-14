@@ -59,8 +59,9 @@ export function mountSourceControls(
     input.type = "checkbox";
     const sync = (): void => {
       const source = linked.source();
+      const resolution = source.arcSeconds > 0 ? ` · ${source.arcSeconds / 3_600}°` : "";
       input.checked = linked.input.checked;
-      description.textContent = `${source.name} · ${source.arcSeconds / 3_600}°`;
+      description.textContent = `${source.name}${resolution}`;
       status.textContent = linked.status.textContent;
     };
     input.addEventListener("change", () => {

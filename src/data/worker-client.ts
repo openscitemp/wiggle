@@ -48,11 +48,16 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 }
 
 export interface WorkerData {
-  snow: TemporalCoverageDataset;
+  snowObservations: TemporalCoverageDataset | null;
+  snowObservationError: Error | null;
   terrain: TerrainModel;
 }
 
-export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL, track: LoadTracker): Promise<WorkerData> {
+export async function connectData(
+  terrainManifestUrl: URL,
+  snowObservationManifestUrl: URL,
+  track: LoadTracker,
+): Promise<WorkerData> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
@@ -79,13 +84,13 @@ export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL,
   ): Promise<WorkerOperations[Operation]["result"]> {
     return track(progress => new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
-        reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled.")));
+        reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Data request cancelled.")));
         return;
       }
       const id = ++nextId;
       const abort = (): void => {
         worker.postMessage({ id, operation: "cancel" });
-        finish(signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled."));
+        finish(signal?.reason instanceof Error ? signal.reason : new Error("Data request cancelled."));
       };
       const finish = (error: Error | null, value?: unknown): void => {
         pending.delete(id);
@@ -100,20 +105,26 @@ export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL,
   }
 
   try {
-    const bootstrap = await request("load", [terrainManifestUrl.href, snowManifestUrl.href]);
+    const [bootstrap, observationResult] = await Promise.all([
+      request("loadTerrain", [terrainManifestUrl.href]),
+      request("loadSnowObservations", [snowObservationManifestUrl.href]).then(
+        value => ({ error: null, value }),
+        (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)), value: null }),
+      ),
+    ]);
     const terrain = new WorkerTerrain(
-      bootstrap.terrain,
+      bootstrap,
       (match, signal) => request("match", [match], signal),
       (query, signal) => request("sample", [query], signal),
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
-    const snow: TemporalCoverageDataset = {
-      ...bootstrap.snow,
-      overview: (time, signal) => request("snowOverview", [time], signal),
-      at: (time, location, signal) => request("snowAt", [time, location], signal),
+    const snowObservations: TemporalCoverageDataset | null = observationResult.value && {
+      ...observationResult.value,
+      overview: (time, signal) => request("snowObservationOverview", [time], signal),
+      at: (time, location, signal) => request("snowObservationAt", [time, location], signal),
     };
-    return { terrain, snow };
+    return { terrain, snowObservations, snowObservationError: observationResult.error };
   } catch (error) {
     worker.terminate();
     throw error;

@@ -53,6 +53,7 @@ const mime: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 let documentRequests = 0;
+let observationManifestAvailable = true;
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -77,8 +78,12 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
     return;
   }
-  if (pathname === "/wiggle/manifests/snow.json") {
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(snowManifest));
+  if (pathname === "/wiggle/manifests/snow-observations.json") {
+    if (observationManifestAvailable) {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(snowManifest));
+    } else {
+      response.writeHead(503).end();
+    }
     return;
   }
   if (pathname === "/wiggle/snow/") {
@@ -169,33 +174,32 @@ try {
   await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
-  await menu.getByRole("checkbox", { name: "Snow and ice", exact: true }).check();
+  await menu.getByRole("checkbox", { name: "Satellite snow observations", exact: true }).check();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator("#widget-stack .widget:not([hidden])").evaluateAll(
     widgets => widgets.map(widget => widget.id),
-  ), ["inspect-widget", "water-widget", "navigation-widget", "snow-widget"]);
+  ), ["inspect-widget", "water-widget", "navigation-widget", "snow-observation-widget"]);
   try {
-    await page.locator("#snow-status").filter({ hasText: /Ready/u }).waitFor({ timeout: 10_000 });
+    await page.locator("#snow-observation-status").filter({ hasText: /Ready/u }).waitFor({ timeout: 10_000 });
   } catch (error) {
-    throw new Error(`Snow observation did not become ready: ${await page.locator("#snow-status").innerText()}\n`
+    throw new Error(`Snow observation did not become ready: ${await page.locator("#snow-observation-status").innerText()}\n`
       + errors.join("\n"), { cause: error });
   }
   await page.locator("#place").selectOption({ label: "Swiss Alps" });
+  await page.getByText("Snow-free land", { exact: true }).waitFor();
+  await page.locator("#snow-observation-time").fill("1");
   await page.getByText("Snow or ice on land", { exact: true }).waitFor();
+  assert.match(await page.locator("#snow-observation-date").innerText(), /January 15, 2025/u);
   const januaryPixel = await snowPixel(page);
   assert.ok((januaryPixel[0] ?? 0) > 200, `Expected January snow color, got ${januaryPixel.join(", ")}.`);
-  await page.locator("#snow-day").fill("202");
+  await page.locator("#snow-observation-time").fill("2");
   await page.getByText("Snow-free land", { exact: true }).waitFor();
-  assert.match(await page.locator("#snow-date").innerText(), /July 21, 2025/u);
+  assert.match(await page.locator("#snow-observation-date").innerText(), /July 21, 2025/u);
   const julyPixel = await snowPixel(page);
   assert.ok((julyPixel[0] ?? 255) < (januaryPixel[0] ?? 0) - 40,
     `July map kept its January snow color. July pixel: ${julyPixel.join(", ")}.`);
-  assert.equal(await page.locator("#snow-asset").getAttribute("href"),
+  assert.equal(await page.locator("#snow-observation-asset").getAttribute("href"),
     `http://127.0.0.1:${address.port}/wiggle/snow/${snowJulyAsset}`);
-  await page.locator("#snow-day").fill("278");
-  await page.getByText("No observation in the archive", { exact: true }).first().waitFor();
-  await page.locator("#snow-day").fill("202");
-  await page.getByText("Snow-free land", { exact: true }).waitFor();
   assert.equal(await page.locator("#source-controls").getByRole("checkbox", {
     name: /Test AutoSnow/u,
   }).isChecked(), true);
@@ -253,6 +257,25 @@ try {
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
+
+  observationManifestAvailable = false;
+  const degradedContext = await browser.newContext({ viewport: { width: 1_280, height: 800 } });
+  const degradedPage = await degradedContext.newPage();
+  const degradedErrors: string[] = [];
+  degradedPage.on("pageerror", error => degradedErrors.push(error.message));
+  try {
+    await degradedPage.goto(`http://127.0.0.1:${address.port}/wiggle/`);
+    await degradedPage.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+    assert.equal(await degradedPage.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
+    assert.equal(await degradedPage.locator("#error").isHidden(), true);
+    await degradedPage.getByRole("button", { name: "Tools", exact: true }).click();
+    await degradedPage.getByRole("checkbox", { name: "Satellite snow observations", exact: true }).check();
+    await degradedPage.locator("#snow-observation-status").filter({ hasText: "Unavailable" }).waitFor();
+    assert.equal(await degradedPage.locator("#snow-observation-time").isDisabled(), true);
+    assert.deepEqual(degradedErrors, []);
+  } finally {
+    await degradedContext.close();
+  }
 } finally {
   await browser.close();
   await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));

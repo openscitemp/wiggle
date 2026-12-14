@@ -18,7 +18,7 @@ export const snowManifest = {
   }],
 };
 
-export async function snowFixture(values: Uint8Array): Promise<Buffer> {
+export async function snowFixture(values: Int8Array | Uint8Array): Promise<Buffer> {
   await h5wasm.ready;
   const directory = await mkdtemp(resolve(tmpdir(), "wiggle-snow-"));
   const path = resolve(directory, "fixture.nc");

@@ -249,7 +249,7 @@ export class FlatMapView {
     this.requests.schedule();
   }
 
-  setSnow(snow: CoverageFrame | undefined): void {
+  setSnowObservation(snow: CoverageFrame | undefined): void {
     this.snowLayer.setSource(snow ? new DataTileSource({
       projection: GEOGRAPHIC,
       tileSize: [snow.width, snow.height],
