@@ -2,7 +2,7 @@ import {
   CircleStyle, DataTileSource, Feature, Fill, GeoMap, GeoTIFFSource, getPointResolution,
   LineString, Point, Polygon, proj4, registerProjection, Stroke, Style, TileGrid,
   transform, VectorLayer, VectorSource, View, WebGLTileLayer,
-} from "./vendor/rendering.min.js?v=2";
+} from "./vendor/rendering.min.js?v=3";
 
 import { ATLANTIC } from "./terrain.js";
 

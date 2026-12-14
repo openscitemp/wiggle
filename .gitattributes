@@ -1,1 +1,2 @@
 vendor/rendering.min.js -diff
+vendor/cesium/** -diff

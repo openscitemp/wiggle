@@ -7,14 +7,16 @@
   <meta name="description" content="Explore global land and seafloor terrain at different water levels.">
   <title>Wiggle · Earth relief</title>
   <link rel="stylesheet" href="./vendor/openlayers.css">
-  <link rel="stylesheet" href="./style.css?v=4">
+  <link rel="stylesheet" href="./vendor/cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body>
   <main id="stage" class="stage" aria-label="Earth visualization">
     <div id="flat-map" class="map-panel" tabindex="0" aria-label="Projected map. Pinch to zoom or click to inspect a location."></div>
     <div id="map-panel" class="map-panel" hidden>
-      <canvas id="terrain-map" aria-hidden="true"></canvas>
-      <canvas id="map-overlay" tabindex="0" aria-label="Terrain map. Click to inspect a location. Use arrow keys to move the view."></canvas>
+      <div id="globe-surface" tabindex="0" aria-label="Terrain globe. Drag to rotate, pinch to zoom, or click to inspect a location."></div>
+      <div id="globe-marker" aria-hidden="true" hidden></div>
+      <p id="globe-loading" role="status">Loading globe terrain…</p>
     </div>
     <div id="section-panel" class="section-panel" hidden>
       <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
@@ -114,6 +116,6 @@
       </div>
     </footer>
   </main>
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

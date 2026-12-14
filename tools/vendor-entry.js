@@ -1,7 +1,4 @@
-export {
-  DataTexture, FloatType, GLSL3, Mesh, OrthographicCamera, PlaneGeometry, RedFormat,
-  Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
-} from "three";
+export { fromUrl as fromGeoTIFF } from "geotiff";
 export { default as GeoMap } from "ol/Map.js";
 export { default as View } from "ol/View.js";
 export { default as Feature } from "ol/Feature.js";

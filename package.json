@@ -5,13 +5,14 @@
   "scripts": {
     "test": "node --test test/terrain.test.js",
     "test:browser": "node test/browser.js",
-    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/rendering.min.js"
+    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/rendering.min.js && node tools/vendor-assets.js"
   },
   "devDependencies": {
+    "cesium": "1.148.1",
     "esbuild": "0.27.4",
+    "geotiff": "3.1.0-beta.0",
     "ol": "10.11.0",
     "playwright": "1.59.1",
-    "proj4": "2.23.0",
-    "three": "0.187.0"
+    "proj4": "2.23.0"
   }
 }

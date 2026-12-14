@@ -12,6 +12,7 @@ const screenshots = process.env.WIGGLE_SCREENSHOTS;
 const modes = ["Flat map", "Globe", "Cross-section"];
 const mime = {
   ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
+  ".wasm": "application/wasm",
 };
 const server = createServer(async (request, response) => {
   const prefix = "/wiggle/";
@@ -56,8 +57,16 @@ async function verifySample(page, { elevation, coverage, level, coordinates }) {
 async function markerPixel(page, section = false) {
   const flat = !section && await page.locator("#flat-map").isVisible();
   const surface = section ? "#profile" : flat ? "#flat-map" : "#map-panel";
-  const marker = section ? "#profile" : flat ? "#flat-map .flat-annotations canvas" : "#map-overlay";
-  const [x, y] = await page.locator(marker).evaluate((canvas, surface) => {
+  const marker = section ? "#profile" : flat ? "#flat-map .flat-annotations canvas" : "#globe-marker";
+  const landmark = page.locator(marker);
+  await landmark.waitFor();
+  const [x, y] = await landmark.evaluate((element, surface) => {
+    const container = document.querySelector(surface).getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    if (!(element instanceof HTMLCanvasElement)) {
+      return [box.x - container.x + box.width / 2, box.y - container.y + box.height / 2 - 3];
+    }
+    const canvas = element;
     const width = canvas.width;
     const height = canvas.height;
     const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
@@ -73,14 +82,12 @@ async function markerPixel(page, section = false) {
       }
     }
     if (!count) throw new Error("The selected point has no rendered marker.");
-    const box = canvas.getBoundingClientRect();
-    const container = document.querySelector(surface).getBoundingClientRect();
     return [box.x - container.x + sumX / count * box.width / width,
       box.y - container.y + sumY / count * box.height / height];
   }, surface);
   const image = await page.locator(surface).screenshot({
     scale: "css",
-    style: "#map-overlay, .flat-annotations, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
+    style: "#globe-marker, .flat-annotations, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
   });
   return page.evaluate(async ({ png, x, y }) => {
     const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
@@ -233,6 +240,19 @@ try {
   assert.notEqual(await inspectAtProbe(), zoomed, "pinching inward zooms the map back out");
   await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
   assert.equal(await inspectAtProbe(), fitted);
+  await chooseView(touch, "Globe");
+  await touch.locator("#globe-loading").waitFor({ state: "hidden" });
+  const globeFitted = await inspectAtProbe();
+  await pinch(30, 95);
+  assert.notEqual(await inspectAtProbe(), globeFitted, "Cesium pinch zooms the globe");
+  assert.equal(await touch.evaluate(() => visualViewport.scale), 1);
+  await input.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.8 });
+  await touch.waitForFunction(
+    () => document.querySelector("#map-panel").classList.contains("browser-zoomed"),
+  );
+  await pinch(95, 25);
+  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
+  await chooseView(touch, "Flat map");
   await input.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.8 });
   await touch.waitForFunction(() => visualViewport.scale > 1.2);
   await pinch(95, 25);
@@ -251,7 +271,7 @@ try {
   const viewTools = await touch.locator(".view-tools").boundingBox();
   assert.ok(brand.x + brand.width <= viewTools.x, "the 16px projection selector fits on narrow phones");
   await touch.close();
-  console.log("OpenLayers handles map pinch and the browser can exit page magnification.");
+  console.log("OpenLayers and Cesium handle pinch zoom, and the browser can exit page magnification.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
   let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });

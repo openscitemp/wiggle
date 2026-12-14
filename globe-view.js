@@ -1,213 +1,195 @@
-import {
-  Mesh, OrthographicCamera, PlaneGeometry,
-  Scene, Vector3, WebGLRenderer,
-} from "./vendor/rendering.min.js?v=2";
-import { ATLANTIC, wrapLongitude } from "./terrain.js";
-import { createTerrainMaterial, GLOBE_HEIGHT_SCALE } from "./terrain-material.js";
+import { ATLANTIC, EARTH_RADIUS_M } from "./terrain.js";
+import { fromGeoTIFF } from "./vendor/rendering.min.js?v=3";
 
-const RAD = Math.PI / 180;
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-
-function globePoint(longitude, latitude, radius = 1) {
-  const lon = longitude * RAD;
-  const lat = latitude * RAD;
-  return new Vector3(
-    radius * Math.cos(lat) * Math.sin(lon),
-    radius * Math.sin(lat),
-    radius * Math.cos(lat) * Math.cos(lon),
-  );
-}
+const HEIGHT_SCALE = 8;
+const TILE_SIZE = 33;
+const HOME = { longitude: -32, latitude: 19 };
+const HOME_HEIGHT = 2.7 * EARTH_RADIUS_M;
 
 export class GlobeView {
-  constructor(surface, overlay, terrain, landmarks, { select, redraw }) {
-    this.surface = surface;
-    this.overlay = overlay;
+  constructor(target, terrain, landmarks, select) {
+    this.target = target;
     this.terrain = terrain;
     this.landmarks = landmarks;
     this.select = select;
-    this.redraw = redraw;
-    this.canvas = overlay.getContext("2d");
-    this.renderer = new WebGLRenderer({ canvas: surface, alpha: true, antialias: true });
-    this.scene = new Scene();
-    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-    this.material = createTerrainMaterial(terrain);
-    this.flatGeometry = new PlaneGeometry(2, 1, 36, 180);
-    this.sphereGrid = new PlaneGeometry(2, 1, 360, 180);
-    this.mesh = new Mesh(this.flatGeometry, this.material);
-    // Globe vertices are transformed into a sphere in the vertex shader.
-    this.mesh.frustumCulled = false;
-    this.scene.add(this.mesh);
-    this.reset();
+    this.center = HOME;
+    this.marker = target.querySelector("#globe-marker");
+    this.loading = target.querySelector("#globe-loading");
+  }
 
-    overlay.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
-      overlay.setPointerCapture(event.pointerId);
-      this.drag = { x: event.clientX, y: event.clientY, moved: false };
+  async start() {
+    globalThis.CESIUM_BASE_URL = new URL("./vendor/cesium/", import.meta.url).href;
+    const C = this.cesium = await import("./vendor/cesium/index.js");
+    const ellipsoid = this.ellipsoid = new C.Ellipsoid(EARTH_RADIUS_M, EARTH_RADIUS_M, EARTH_RADIUS_M);
+    const tilingScheme = new C.GeographicTilingScheme({ellipsoid});
+    const terrainProvider = new C.CustomHeightmapTerrainProvider({
+      tilingScheme,
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level), level),
     });
-    overlay.addEventListener("pointermove", (event) => {
-      if (!event.isPrimary || !this.drag) return;
-      const dx = event.clientX - this.drag.x;
-      const dy = event.clientY - this.drag.y;
-      if (this.drag.moved || Math.hypot(dx, dy) > 3) {
-        this.drag = { x: event.clientX, y: event.clientY, moved: true };
-        this.pan(dx, dy);
-      }
+    const globe = new C.Globe(ellipsoid);
+    this.widget = new C.CesiumWidget(this.target.querySelector("#globe-surface"), {
+      globe,
+      ellipsoid,
+      terrainProvider,
+      baseLayer: false,
+      scene3DOnly: true,
+      skyBox: false,
+      requestRenderMode: true,
+      maximumRenderTimeChange: Infinity,
     });
-    overlay.addEventListener("pointerup", (event) => {
-      if (!event.isPrimary || !this.drag) return;
-      if (!this.drag.moved) {
-        const point = this.locationAt(event.offsetX, event.offsetY);
-        if (point) this.select(point);
-      }
-      this.drag = null;
+    const { scene, camera } = this.widget;
+    globe.depthTestAgainstTerrain = true;
+    globe.showGroundAtmosphere = false;
+    scene.verticalExaggeration = HEIGHT_SCALE;
+    const ramp = document.createElement("canvas");
+    ramp.width = 2048;
+    ramp.height = 1;
+    const context = ramp.getContext("2d");
+    const colors = context.createLinearGradient(0, 0, ramp.width, 0);
+    for (const [position, color] of [
+      [0, "#142947"], [0.38, "#216079"], [0.499, "#54bcba"],
+      [0.501, "#9cab7d"], [0.67, "#a37850"], [1, "#f0eadd"],
+    ]) colors.addColorStop(position, color);
+    context.fillStyle = colors;
+    context.fillRect(0, 0, ramp.width, 1);
+    globe.material = C.Material.fromType("ElevationRamp", { image: ramp });
+    scene.screenSpaceCameraController.minimumZoomDistance = 20000;
+    scene.screenSpaceCameraController.maximumZoomDistance = HOME_HEIGHT;
+    const viewport = window.visualViewport;
+    const updatePageZoom = () => {
+      // Let the browser receive its own zoom gesture on a magnified page.
+      this.target.classList.toggle("browser-zoomed", (viewport?.scale ?? 1) > 1.01);
+    };
+    viewport?.addEventListener("resize", updatePageZoom);
+    updatePageZoom();
+    this.sea = scene.primitives.add(new C.Primitive({
+      asynchronous: false,
+      geometryInstances: new C.GeometryInstance({
+        geometry: new C.EllipsoidGeometry({
+          radii: new C.Cartesian3(1, 1, 1),
+          vertexFormat: C.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
+          stackPartitions: 128,
+          slicePartitions: 256,
+        }),
+        attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(new C.Color(0.04, 0.38, 0.82, 0.30)) },
+      }),
+      appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true, closed: true }),
+    }));
+    const labels = scene.primitives.add(new C.PointPrimitiveCollection());
+    this.cities = this.landmarks.filter(({ type }) => type === "city").map((location) => ({
+      location,
+      marker: labels.add({ pixelSize: 5, color: C.Color.fromCssColorString("#131f2a"), outlineWidth: 1, outlineColor: C.Color.CORNSILK }),
+    }));
+    this.transect = scene.primitives.add(new C.PolylineCollection()).add({
+      width: 1.6,
+      material: C.Material.fromType("PolylineDash", { color: C.Color.HONEYDEW, dashLength: 8 }),
     });
-    overlay.addEventListener("lostpointercapture", () => { this.drag = null; });
-    overlay.addEventListener("wheel", (event) => {
+    this.widget.screenSpaceEventHandler.setInputAction(({ position }) => {
+      const hit = globe.pick(camera.getPickRay(position), scene);
+      if (!hit) return;
+      const point = ellipsoid.cartesianToCartographic(hit);
+      this.select({ longitude: C.Math.toDegrees(point.longitude), latitude: C.Math.toDegrees(point.latitude) });
+    }, C.ScreenSpaceEventType.LEFT_CLICK);
+    this.target.querySelector("#globe-surface").addEventListener("keydown", (event) => {
+      const turn = { ArrowLeft: "rotateLeft", ArrowRight: "rotateRight", ArrowUp: "rotateUp", ArrowDown: "rotateDown" }[event.key];
+      if (!turn) return;
       event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.16 : 1 / 1.16);
-    }, { passive: false });
-    overlay.addEventListener("keydown", (event) => {
-      const movement = {
-        ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30],
-      }[event.key];
-      if (!movement) return;
-      event.preventDefault();
-      this.pan(...movement);
+      camera[turn](C.Math.toRadians(3));
+      scene.requestRender();
     });
+    scene.postRender.addEventListener(() => this.placeMarker());
+    this.loading.hidden = true;
+    this.focus(this.center);
+    this.draw(this.waterLevel, this.selection);
   }
 
-  reset() {
-    this.globe = { longitude: -32, latitude: 19, zoom: 1 };
-    this.redraw();
+  async loadTile(rectangle, level) {
+    const { west, south, east, north } = rectangle;
+    const bounds = [west, south, east, north].map(this.cesium.Math.toDegrees);
+    if (level >= 7 && this.terrain.info.sourceUrl) {
+      try {
+        this.nativeSource ??= fromGeoTIFF(this.terrain.info.sourceUrl);
+        return await (await this.nativeSource).readRasters({
+          bbox: bounds, width: TILE_SIZE, height: TILE_SIZE, samples: [0], interleave: true, resampleMethod: "bilinear",
+        });
+      } catch {
+        // Cesium can still render the overview where a source range is unavailable.
+      }
+    }
+    const heights = new Float32Array(TILE_SIZE * TILE_SIZE);
+    for (let i = 0; i < heights.length; i++) {
+      const x = (i % TILE_SIZE) / (TILE_SIZE - 1);
+      const y = Math.floor(i / TILE_SIZE) / (TILE_SIZE - 1);
+      heights[i] = this.terrain.elevationAt(bounds[0] + x * (bounds[2] - bounds[0]), bounds[3] - y * (bounds[3] - bounds[1]));
+    }
+    return heights;
   }
 
-  zoom(factor) {
-    this.globe.zoom = clamp(this.globe.zoom * factor, 1, 8);
-    this.redraw();
+  surfacePoint({ longitude, latitude }) {
+    const height = Math.max(this.waterLevel, this.terrain.elevationAt(longitude, latitude)) * HEIGHT_SCALE + 150;
+    return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
   }
 
-  focus(point) {
-    this.globe.longitude = point.longitude;
-    this.globe.latitude = point.latitude;
-    this.redraw();
-  }
-
-  pan(dx, dy) {
-    const scale = 115 / Math.min(this.width, this.height) / this.globe.zoom;
-    this.globe.longitude = wrapLongitude(this.globe.longitude - dx * scale);
-    this.globe.latitude = clamp(this.globe.latitude + dy * scale, -89.9, 89.9);
-    this.redraw();
+  placeMarker() {
+    const { scene, camera } = this.widget;
+    const point = this.surfacePoint(this.selection);
+    const { Cartesian3, SceneTransforms } = this.cesium;
+    const front = Cartesian3.dot(camera.positionWC, point) > Cartesian3.magnitudeSquared(point);
+    const pixel = front && SceneTransforms.worldToWindowCoordinates(scene, point);
+    this.marker.hidden = !pixel;
+    if (pixel) this.marker.style.transform = `translate(${pixel.x}px, ${pixel.y}px)`;
   }
 
   draw(waterLevel, selection) {
-    const width = this.overlay.clientWidth;
-    const height = this.overlay.clientHeight;
-    if (!width || !height) return;
-    const deviceScale = Math.min(window.devicePixelRatio || 1, 2);
-    if (width !== this.width || height !== this.height || deviceScale !== this.deviceScale) {
-      this.width = width;
-      this.height = height;
-      this.deviceScale = deviceScale;
-      this.renderer.setPixelRatio(deviceScale);
-      this.renderer.setSize(width, height, false);
-      this.overlay.width = Math.round(width * deviceScale);
-      this.overlay.height = Math.round(height * deviceScale);
-      this.canvas.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
-    }
     this.waterLevel = waterLevel;
-    this.material.uniforms.waterLevel.value = waterLevel;
-
-    const aspect = width / height;
-    const halfHeight = Math.max(1.14, 1.14 / aspect) / this.globe.zoom;
-    this.camera.left = -halfHeight * aspect;
-    this.camera.right = halfHeight * aspect;
-    this.camera.bottom = -halfHeight;
-    this.camera.top = halfHeight;
-    this.camera.position.copy(globePoint(this.globe.longitude, this.globe.latitude, 3));
-    this.camera.lookAt(0, 0, 0);
-    this.camera.updateProjectionMatrix();
-    this.renderer.render(this.scene, this.camera);
-    this.drawOverlay(selection);
-  }
-
-  surfaceRadius(longitude, latitude) {
-    return 1 + GLOBE_HEIGHT_SCALE * Math.max(
-      this.waterLevel, this.terrain.elevationAt(longitude, latitude),
-    );
-  }
-
-  locationAt(x, y) {
-    const point = new Vector3(x / this.width * 2 - 1, 1 - y / this.height * 2, 0);
-    const origin = point.setZ(-1).unproject(this.camera);
-    const direction = this.camera.getWorldDirection(new Vector3());
-    const nearest = -origin.dot(direction);
-    const offsetSquared = origin.lengthSq() - nearest * nearest;
-    let radius = 1 + GLOBE_HEIGHT_SCALE * Math.max(this.waterLevel, 0);
-    let longitude;
-    let latitude;
-    // Refine the spherical pick against the elevation or water at that coordinate.
-    for (let step = 0; step < 4; step++) {
-      if (offsetSquared > radius * radius) return null;
-      const hit = origin.clone().addScaledVector(direction, nearest - Math.sqrt(radius * radius - offsetSquared));
-      longitude = Math.atan2(hit.x, hit.z) / RAD;
-      latitude = Math.asin(clamp(hit.y / radius, -1, 1)) / RAD;
-      radius = this.surfaceRadius(longitude, latitude);
+    this.selection = selection;
+    if (!this.widget) {
+      this.ready ??= this.start().catch(error => {
+        this.loading.textContent = `The globe could not open. ${error.message}`;
+        this.loading.setAttribute("role", "alert");
+      });
+      return;
     }
-    return { longitude, latitude };
+    this.sea.modelMatrix = this.cesium.Matrix4.fromUniformScale(EARTH_RADIUS_M + waterLevel * HEIGHT_SCALE);
+    const palette = this.widget.scene.globe.material.uniforms;
+    palette.minimumHeight = (waterLevel - 7500) * HEIGHT_SCALE;
+    palette.maximumHeight = (waterLevel + 7500) * HEIGHT_SCALE;
+    for (const { location, marker } of this.cities) marker.position = this.surfacePoint(location);
+    this.transect.positions = Array.from({length: 101}, (_, i) => this.surfacePoint({
+      longitude: ATLANTIC.west + (ATLANTIC.east - ATLANTIC.west) * i / 100,
+      latitude: ATLANTIC.latitude,
+    }));
+    this.widget.resize();
+    this.widget.scene.requestRender();
   }
 
-  screenPoint({ longitude, latitude }) {
-    const point = globePoint(longitude, latitude, this.surfaceRadius(longitude, latitude));
-    if (point.dot(this.camera.position) <= 0) return null;
-    point.project(this.camera);
-    return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
+  focus(point) {
+    this.center = point;
+    if (!this.widget) return;
+    const height = this.widget.camera.positionCartographic.height;
+    this.widget.camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
+      point.longitude, point.latitude, Math.min(HOME_HEIGHT, height), this.ellipsoid,
+    ) });
+    this.widget.scene.requestRender();
   }
 
-  drawOverlay(selection) {
-    const ctx = this.canvas;
-    ctx.clearRect(0, 0, this.width, this.height);
-    ctx.save();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = "#eaffed";
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    let drawing = false;
-    for (let i = 0; i <= 100; i++) {
-      const longitude = ATLANTIC.west + i / 100 * (ATLANTIC.east - ATLANTIC.west);
-      const point = this.screenPoint({ longitude, latitude: ATLANTIC.latitude });
-      if (!point) {
-        drawing = false;
-        continue;
-      }
-      if (drawing) ctx.lineTo(...point);
-      else ctx.moveTo(...point);
-      drawing = true;
-    }
-    ctx.stroke();
-    ctx.restore();
+  reset() {
+    this.center = HOME;
+    if (!this.widget) return;
+    this.widget.camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
+      HOME.longitude, HOME.latitude, HOME_HEIGHT, this.ellipsoid,
+    ) });
+    this.widget.scene.requestRender();
+  }
 
-    for (const landmark of this.landmarks) {
-      if (landmark.type !== "city") continue;
-      const point = this.screenPoint(landmark);
-      if (!point) continue;
-      ctx.beginPath();
-      ctx.arc(...point, 2.3, 0, Math.PI * 2);
-      ctx.fillStyle = "#131f2a";
-      ctx.fill();
-      ctx.strokeStyle = "#fff4cf";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    const marker = this.screenPoint(selection);
-    if (!marker) return;
-    ctx.beginPath();
-    ctx.arc(...marker, 5, 0, Math.PI * 2);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "#12232b";
-    ctx.stroke();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = "#ffefac";
-    ctx.stroke();
+  zoom(factor) {
+    if (!this.widget) return;
+    const { camera, scene } = this.widget;
+    const height = camera.positionCartographic.height;
+    const next = Math.min(HOME_HEIGHT, Math.max(20000, height / factor));
+    camera.zoomIn(height - next);
+    scene.requestRender();
   }
 }

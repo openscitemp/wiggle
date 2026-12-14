@@ -74,7 +74,7 @@ function start(terrain) {
 
   const maps = {
     flat: new FlatView(byId("flat-map"), terrain, landmarks, select),
-    globe: new GlobeView(byId("terrain-map"), byId("map-overlay"), terrain, landmarks, { select, redraw }),
+    globe: new GlobeView(byId("map-panel"), terrain, landmarks, select),
   };
   const section = new SectionView(byId("profile"), terrain, select);
   new ResizeObserver(redraw).observe(stage);
