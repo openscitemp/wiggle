@@ -1,5 +1,6 @@
 import type * as Cesium from "cesium";
-import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
+import { ViewLoadController } from "../common/view-load.ts";
+import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
@@ -33,10 +34,10 @@ export class GlobeView {
   private ellipsoid?: Cesium.Ellipsoid;
   private readonly error: HTMLElement;
   private readonly marker: HTMLElement;
-  private matchRequest?: AbortController;
   private minimumZoomDistance = MIN_ZOOM_DISTANCE;
   private minimumZoomResolution: number;
   private ready?: Promise<void>;
+  private readonly requests = new ViewLoadController(() => void this.constrainZoom());
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
   private transect?: Cesium.Polyline;
@@ -129,9 +130,10 @@ export class GlobeView {
 
   sourcesChanged(): void {
     if (!this.widget || !this.cesium || !this.tilingScheme) return;
+    this.requests.cancel();
     this.widget.scene.globe.terrainProvider = this.createTerrainProvider();
     this.detailLimit(false, 0);
-    void this.constrainZoom();
+    this.requests.schedule();
   }
 
   private async start(): Promise<void> {
@@ -214,17 +216,26 @@ export class GlobeView {
       scene.requestRender();
     });
     scene.postRender.addEventListener(() => this.placeMarker());
-    camera.moveEnd.addEventListener(() => void this.constrainZoom());
+    camera.moveStart.addEventListener(() => this.requests.cancel());
+    camera.moveEnd.addEventListener(() => this.requests.schedule());
     await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
   }
 
-  private async loadTile(rectangle: Cesium.Rectangle): Promise<Float32Array> {
+  private async loadTile(rectangle: Cesium.Rectangle, signal: AbortSignal): Promise<Float32Array> {
     if (!this.cesium) throw new Error("Cesium is not initialized.");
     const bounds = [rectangle.west, rectangle.south, rectangle.east, rectangle.north]
       .map(this.cesium.Math.toDegrees) as Bounds;
-    return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true)).values;
+    try {
+      return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true, signal)).values;
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      const [west, south, east, north] = bounds;
+      const longitudes = axis(west, east, TILE_SIZE, true);
+      return Float32Array.from(axis(north, south, TILE_SIZE, true).flatMap(latitude =>
+        longitudes.map(longitude => this.terrain.elevationAt(longitude, latitude))));
+    }
   }
 
   private createTerrainProvider(): Cesium.CustomHeightmapTerrainProvider {
@@ -234,7 +245,10 @@ export class GlobeView {
       tilingScheme,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level)),
+      callback: (x, y, level) => this.loadTile(
+        tilingScheme.tileXYToRectangle(x, y, level),
+        this.requests.signal,
+      ),
     });
   }
 
@@ -268,14 +282,13 @@ export class GlobeView {
       east,
       this.cesium.Math.toDegrees(rectangle.north),
     );
-    this.matchRequest?.abort();
-    const request = this.matchRequest = new AbortController();
+    const request = this.requests.start();
     try {
       const matches = await Promise.all(bounds.map(viewport =>
         this.terrain.match({ bounds: viewport, spacingArcSeconds: 0 }, request.signal)));
       const match = matches.filter(value => value !== null)
         .toSorted((first, second) => first.resolutionArcSeconds - second.resolutionArcSeconds)[0];
-      if (!match || request !== this.matchRequest) {
+      if (!match || !this.requests.isCurrent(request)) {
         this.detailLimit(false, 0);
         return;
       }
@@ -299,4 +312,5 @@ export class GlobeView {
       if (!request.signal.aborted) throw error;
     }
   }
+
 }

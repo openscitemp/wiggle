@@ -15,6 +15,7 @@ import VectorSource from "ol/source/Vector.js";
 import { Circle as CircleStyle, Fill, Stroke, Style } from "ol/style.js";
 import TileGrid from "ol/tilegrid/TileGrid.js";
 import proj4 from "proj4";
+import { ViewLoadController } from "../common/view-load.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
@@ -63,10 +64,10 @@ export class FlatMapView {
   private extent: Extent = WORLD;
   private fitResolution = Number.POSITIVE_INFINITY;
   private readonly map: Map;
-  private matchRequest?: AbortController;
   private maximumZoom = 17;
   private projection = GEOGRAPHIC;
   private readonly relief: WebGLTileLayer;
+  private readonly requests = new ViewLoadController(() => void this.constrainZoom());
   private readonly selection: Feature<Point>;
   private waterLevel = 0;
 
@@ -109,7 +110,7 @@ export class FlatMapView {
         const step = tileGrid.getResolution(zoom);
         if (step === undefined) throw new Error("The terrain tile zoom is unsupported.");
         const frame = await sampleBounds(terrain, [west - step, south - step, east + step, north + step],
-          TILE_SIZE + 2, TILE_SIZE + 2, false, options.signal);
+          TILE_SIZE + 2, TILE_SIZE + 2, false, AbortSignal.any([options.signal, this.requests.signal]));
         return frame.values;
       },
     });
@@ -149,6 +150,7 @@ export class FlatMapView {
       const resolution = this.map.getView().getResolution();
       if (resolution !== undefined && resolution >= this.fitResolution) this.reset();
     });
+    this.map.on("movestart", () => this.requests.cancel());
     this.map.on("moveend", () => {
       const view = this.map.getView();
       const resolution = view.getResolution();
@@ -156,7 +158,7 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
-      void this.constrainZoom();
+      this.requests.schedule();
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -179,7 +181,7 @@ export class FlatMapView {
     const next = views[name];
     if (!next) throw new Error(`Unknown map projection: ${name}`);
     const [projection, extent] = next;
-    this.matchRequest?.abort();
+    this.requests.cancel();
     for (const feature of this.annotations.getFeatures()) feature.getGeometry()?.transform(this.projection, projection);
     this.projection = projection;
     this.extent = extent;
@@ -230,11 +232,12 @@ export class FlatMapView {
   }
 
   sourcesChanged(): void {
+    this.requests.cancel();
     this.detail.getSource()?.clear();
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
     this.detailLimit(false, 0);
-    void this.constrainZoom();
+    this.requests.schedule();
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
@@ -261,11 +264,10 @@ export class FlatMapView {
       Math.min(180, geographic[2] ?? 180),
       Math.min(90, geographic[3] ?? 90),
     ];
-    this.matchRequest?.abort();
-    const request = this.matchRequest = new AbortController();
+    const request = this.requests.start();
     try {
       const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
-      if (!match || request !== this.matchRequest) {
+      if (!match || !this.requests.isCurrent(request)) {
         this.detailLimit(false, 0);
         return;
       }
@@ -286,4 +288,5 @@ export class FlatMapView {
       if (!request.signal.aborted) throw error;
     }
   }
+
 }

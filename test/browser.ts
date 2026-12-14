@@ -126,6 +126,7 @@ page.on("console", message => {
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
   const loading = page.getByRole("progressbar", { name: "Loading terrain" });
+  await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
   await loading.waitFor({ state: "hidden" });
   assert.equal(await page.locator("#loading-percent").innerText(), "100%");
