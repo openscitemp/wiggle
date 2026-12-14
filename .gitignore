@@ -1,5 +1,10 @@
 node_modules/
 __pycache__/
+/dist/
+/vendor/
+/app.js
+/service-worker.js
+/terrain-worker.js
 /terrain/*.i16
 /terrain/*.tif
 /terrain/*.tiff

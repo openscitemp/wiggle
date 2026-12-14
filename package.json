@@ -3,17 +3,30 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/terrain.test.js",
-    "test:browser": "node test/browser.js",
-    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/rendering.min.js && esbuild tools/terrain-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/geotiff.min.js && node tools/vendor-assets.js"
+    "build": "vite build",
+    "dev": "vite",
+    "check": "tsc",
+    "lint": "eslint .",
+    "test": "npm run check && npm run lint && vitest run",
+    "test:browser": "npm run build && node test/browser.ts",
+    "test:sources": "tsx scripts/check-sources.ts"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
     "cesium": "1.148.1",
     "chart.js": "4.6.3",
-    "esbuild": "0.27.4",
+    "eslint": "^10.17.0",
     "geotiff": "3.1.0-beta.0",
+    "jiti": "^2.7.0",
     "ol": "10.11.0",
     "playwright": "1.59.1",
-    "proj4": "2.23.0"
+    "proj4": "2.23.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.3",
+    "vite-plugin-static-copy": "^4.1.1",
+    "vitest": "^5.1.2"
   }
 }

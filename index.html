@@ -6,9 +6,7 @@
   <meta name="theme-color" content="#101820">
   <meta name="description" content="Explore global land and seafloor terrain at different water levels.">
   <title>Wiggle · Earth relief</title>
-  <link rel="stylesheet" href="./vendor/openlayers.css">
-  <link rel="stylesheet" href="./vendor/cesium/Widgets/widgets.css">
-  <link rel="stylesheet" href="./style.css?v=10">
+  <link rel="stylesheet" href="./style.css?v=12">
 </head>
 <body>
   <main id="stage" class="stage" aria-label="Earth visualization">
@@ -38,6 +36,7 @@
       <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
       <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
       <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
+      <button id="clear-caches" type="button">Clear cached app and data</button>
     </div>
 
     <aside id="terrain-widgets" class="widget-dock" aria-label="Terrain widgets" tabindex="0" hidden>
@@ -112,6 +111,6 @@
       </div>
     </aside>
   </main>
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

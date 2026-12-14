@@ -1,0 +1,44 @@
+/// <reference lib="webworker" />
+
+import { TerrainDataset } from "./terrain-dataset.ts";
+import type { WorkerRequest, WorkerResponse } from "./worker-protocol.ts";
+
+const scope = self as DedicatedWorkerGlobalScope;
+const pending = new Map<number, AbortController>();
+let terrain: TerrainDataset | undefined;
+
+scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
+  const request = event.data;
+  if (request.operation === "cancel") {
+    pending.get(request.id)?.abort();
+    return;
+  }
+  const controller = new AbortController();
+  pending.set(request.id, controller);
+  void execute(request, controller);
+});
+
+async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>, controller: AbortController): Promise<void> {
+  try {
+    if (request.operation === "load") {
+      terrain = await TerrainDataset.load(new URL(request.arguments[0]));
+      const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
+      const result = { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
+      post({ id: request.id, ok: true, result }, [result.heights.buffer]);
+    } else {
+      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const result = await terrain.sample(request.arguments[0], controller.signal);
+      post({ id: request.id, ok: true, result }, [result.values.buffer, result.provenance.buffer]);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      post({ id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  } finally {
+    pending.delete(request.id);
+  }
+}
+
+function post(message: WorkerResponse, transfer: Transferable[] = []): void {
+  scope.postMessage(message, transfer);
+}
