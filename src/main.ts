@@ -86,7 +86,6 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     flat.setField(mode === "flat" && batch?.kind !== "section" ? batch : undefined);
     globe.setField(mode === "globe" && batch?.kind !== "section" ? batch : undefined);
     section.setField(mode === "section" && batch?.kind === "section" ? batch : undefined);
-    redraw();
   });
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);

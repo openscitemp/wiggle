@@ -110,10 +110,12 @@ export class ScientificLayerController {
 
   private mountVariables(): void {
     const variables = this.field?.metadata.variables ?? [];
+    const vectors = variables.filter(variable => variable.kind === "vector-component");
     this.variable.replaceChildren(...variables.map(variable => new Option(variable.name, variable.id)));
-    this.vector.replaceChildren(new Option("Scalar", ""), ...variables.map(variable => new Option(variable.name, variable.id)));
+    this.vector.replaceChildren(new Option("Scalar", ""), ...vectors.map(variable => new Option(variable.name, variable.id)));
     this.variable.hidden = variables.length === 0;
-    this.vector.hidden = variables.length < 2;
+    this.vector.hidden = vectors.length < 2;
+    for (const label of this.vector.labels) label.hidden = this.vector.hidden;
     this.contours.disabled = variables.length === 0;
   }
 

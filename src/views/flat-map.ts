@@ -222,9 +222,21 @@ export class FlatMapView {
   }
 
   setField(batch: FieldBatch | undefined): void {
-    const continuingVector = batch?.kind === "vector" && this.fieldBatch?.kind === "vector" && this.vectorFrame !== 0;
+    const previous = this.fieldBatch;
+    const continuingVector = batch?.kind === "vector" && previous?.kind === "vector" && this.vectorFrame !== 0;
+    const continuingScalar = batch?.kind === "scalar" && previous?.kind === "scalar" && this.fieldRaster !== undefined
+      && batch.width === previous.width && batch.height === previous.height
+      && batch.bounds.every((coordinate, index) => coordinate === previous.bounds[index]);
     this.fieldBatch = batch;
     if (continuingVector) return;
+    if (continuingScalar) {
+      const span = batch.max - batch.min || 1;
+      this.fieldRaster?.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5,
+        fieldMax: batch.max });
+      this.fieldRaster?.getSource()?.clear();
+      this.map.render();
+      return;
+    }
     this.fieldFeatures.clear();
     if (this.fieldRaster) {
       this.map.removeLayer(this.fieldRaster);
@@ -243,14 +255,15 @@ export class FlatMapView {
         wrapX: false,
         tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
           tileSize: [batch.width, batch.height] }),
-        loader: () => batch.values,
+        loader: () => this.fieldBatch?.kind === "scalar" ? this.fieldBatch.values : batch.values,
       });
       const span = batch.max - batch.min || 1;
       this.fieldRaster = new WebGLTileLayer({
         opacity: 0.72,
         source,
-        style: { color: ["interpolate", ["linear"], ["band", 1], batch.min, "#281b8f",
-          batch.min + span * 0.5, "#1fd2a4", batch.max, "#ffe76a"] },
+        style: { variables: { fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max },
+          color: ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], "#281b8f",
+            ["var", "fieldMid"], "#1fd2a4", ["var", "fieldMax"], "#ffe76a"] },
       });
       this.map.addLayer(this.fieldRaster);
     } else if (batch.kind === "lines") {

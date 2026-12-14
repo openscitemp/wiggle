@@ -20,6 +20,8 @@ export interface FieldAxis {
 
 export type FieldTopology =
   | { affine: [x0: number, y0: number, dx: number, dy: number]; crs: string; height: number; kind: "regular"; width: number }
+  | { crs: string; height: number; kind: "affine";
+    transform: [x0: number, xx: number, xy: number, y0: number, yx: number, yy: number]; width: number }
   | { crs: string; height: number; kind: "curvilinear"; latitudes: Float64Array; longitudes: Float64Array; width: number }
   | { crs: string; height: number; kind: "staggered"; width: number }
   | { crs: string; kind: "mesh" }
@@ -41,6 +43,29 @@ export interface FieldMetadata {
   provenance: readonly { id: string; label: string; url?: string }[];
   topology: FieldTopology;
   variables: readonly FieldVariable[];
+}
+
+export interface CoordinateMapper {
+  readonly bounds: Bounds;
+  readonly topology: FieldTopology;
+  pixelAt(longitude: number, latitude: number): [column: number, row: number];
+}
+
+export interface ScalarGrid {
+  height: number;
+  mask: Uint8Array;
+  values: Float32Array;
+  width: number;
+}
+
+export interface FieldSampler {
+  readonly mapper: CoordinateMapper;
+  sampleGrid(
+    longitudes: Float64Array,
+    latitudes: Float64Array,
+    sample: number,
+    signal?: AbortSignal,
+  ): Promise<ScalarGrid>;
 }
 
 export interface FieldSelection {

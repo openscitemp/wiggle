@@ -69,10 +69,11 @@ contracts:
       method: "FieldService.open/sourceInfo/read/release plus cancel"
       notes: >-
         Open a local File or public URL byte source up to the accepted limit; return validated field metadata;
-        bulk-read a scalar/vector tile, contour/feature batch, point batch, or section for selected time and
-        vertical coordinates; transfer owned buffers; release them explicitly. Coordinate mapping, vector
-        basis rotation, masks, provenance, and typed validation/decode/metadata/cancellation failures stay in
-        the worker. Decoders and views never call each other.
+        bulk-read a scalar tile, contour/feature batch, point batch, or NetCDF section for selected time and
+        vertical coordinates; transfer owned buffers and preserve typed validation/decode/metadata/cancellation failures.
+        Generic vector requests remain in the wire type but return typed unsupported until the separate
+        Fieldglass sprint supplies authoritative component frame and joint vector warp. Zarr section requests
+        likewise return typed unsupported until axis-only coordinate decode is released. Decoders and views never call each other.
     semantic_divergence: []
 
   - name: "Remote scientific bytes"

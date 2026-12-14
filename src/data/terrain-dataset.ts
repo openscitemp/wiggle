@@ -225,7 +225,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
           if (layer.adapter.sampleGrid) {
             grid = await layer.adapter.sampleGrid(asset, query.longitudes.subarray(left, right + 1),
               query.latitudes.subarray(top, bottom + 1), signal);
-          } else sampler = await layer.adapter.samplerFor(asset, bounds, signal);
+          } else sampler = await layer.adapter.samplerFor?.(asset, bounds, signal);
         } catch (error) {
           if (signal?.aborted) throw error;
           failed = true;

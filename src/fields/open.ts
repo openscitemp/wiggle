@@ -50,7 +50,10 @@ function interpolate(first: FieldBatch, second: FieldBatch, fraction: number, ge
     let max = Number.NEGATIVE_INFINITY;
     for (let index = 0; index < values.length; index++) {
       mask[index] = (first.mask[index] ?? 0) & (second.mask[index] ?? 0);
-      if (mask[index] !== 1) continue;
+      if (mask[index] !== 1) {
+        values[index] = Number.NaN;
+        continue;
+      }
       const value = (first.values[index] ?? 0) * (1 - fraction) + (second.values[index] ?? 0) * fraction;
       values[index] = value;
       min = Math.min(min, value);

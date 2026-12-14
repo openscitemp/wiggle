@@ -36,6 +36,7 @@ export class GlobeView {
   private readonly error: HTMLElement;
   private fieldBatch?: FieldBatch;
   private fieldLayers?: Cesium.PrimitiveCollection;
+  private fieldScalar?: Cesium.EllipsoidSurfaceAppearance;
   private fieldVectorFrame = 0;
   private readonly marker: HTMLElement;
   private matchRequest?: AbortController;
@@ -140,15 +141,27 @@ export class GlobeView {
   }
 
   setField(batch: FieldBatch | undefined): void {
-    const continuingVector = batch?.kind === "vector" && this.fieldBatch?.kind === "vector"
+    const previous = this.fieldBatch;
+    const scalarAppearance = this.fieldScalar;
+    const continuingVector = batch?.kind === "vector" && previous?.kind === "vector"
       && this.fieldVectorFrame !== 0 && this.fieldLayers !== undefined;
+    const continuingScalar = batch?.kind === "scalar" && previous?.kind === "scalar" && scalarAppearance !== undefined
+      && batch.width === previous.width && batch.height === previous.height
+      && batch.bounds.every((coordinate, index) => coordinate === previous.bounds[index]);
     this.fieldBatch = batch;
     if (continuingVector) return;
+    if (continuingScalar && this.widget) {
+      const uniforms = scalarAppearance.material.uniforms as { image: HTMLCanvasElement };
+      uniforms.image = this.scalarImage(batch);
+      this.widget.scene.requestRender();
+      return;
+    }
     cancelAnimationFrame(this.fieldVectorFrame);
     this.fieldVectorFrame = 0;
     if (!this.widget || !this.cesium) return;
     if (this.fieldLayers) this.widget.scene.primitives.remove(this.fieldLayers);
     this.fieldLayers = undefined;
+    this.fieldScalar = undefined;
     if (!batch || batch.kind === "section") return;
     const C = this.cesium;
     const layers = this.fieldLayers = this.widget.scene.primitives.add(new C.PrimitiveCollection());
@@ -173,24 +186,44 @@ export class GlobeView {
         });
       }
     } else if (batch.kind === "scalar") {
-      const points = layers.add(new C.PointPrimitiveCollection());
-      const stride = Math.max(1, Math.ceil(batch.values.length / 50_000));
-      const span = batch.max - batch.min || 1;
-      for (let index = 0; index < batch.values.length; index += stride) {
-        if (batch.mask[index] !== 1) continue;
-        const column = index % batch.width;
-        const row = Math.floor(index / batch.width);
-        const longitude = batch.bounds[0] + (batch.bounds[2] - batch.bounds[0]) * column / Math.max(1, batch.width - 1);
-        const latitude = batch.bounds[3] + (batch.bounds[1] - batch.bounds[3]) * row / Math.max(1, batch.height - 1);
-        const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? batch.min) - batch.min) / span));
-        points.add({
-          color: new C.Color(0.15 + 0.85 * fraction, 0.25 + 0.65 * (1 - Math.abs(fraction - 0.5) * 2), 0.8 - 0.65 * fraction, 0.72),
-          pixelSize: 3,
-          position: this.overlayPoint(longitude, latitude),
-        });
-      }
+      const appearance = new C.EllipsoidSurfaceAppearance({
+        aboveGround: true, flat: true, translucent: true,
+        material: C.Material.fromType("Image", { image: this.scalarImage(batch) }),
+      });
+      layers.add(new C.Primitive({
+        asynchronous: false,
+        appearance,
+        geometryInstances: new C.GeometryInstance({ geometry: new C.RectangleGeometry({
+          ellipsoid: this.ellipsoid,
+          height: 12_000,
+          rectangle: C.Rectangle.fromDegrees(...batch.bounds),
+          vertexFormat: C.EllipsoidSurfaceAppearance.VERTEX_FORMAT,
+        }) }),
+      }));
+      this.fieldScalar = appearance;
     } else this.animateFieldVectors(layers);
     this.widget.scene.requestRender();
+  }
+
+  private scalarImage(batch: Extract<FieldBatch, { kind: "scalar" }>): HTMLCanvasElement {
+    const canvas = document.createElement("canvas");
+    canvas.width = batch.width;
+    canvas.height = batch.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas rendering is unavailable.");
+    const image = new ImageData(batch.width, batch.height);
+    const span = batch.max - batch.min || 1;
+    for (let index = 0; index < batch.values.length; index++) {
+      if (batch.mask[index] !== 1) continue;
+      const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? batch.min) - batch.min) / span));
+      const offset = index * 4;
+      image.data[offset] = Math.round(38 + 217 * fraction);
+      image.data[offset + 1] = Math.round(64 + 166 * (1 - Math.abs(fraction - 0.5) * 2));
+      image.data[offset + 2] = Math.round(204 - 166 * fraction);
+      image.data[offset + 3] = 184;
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
   }
 
   private async start(): Promise<void> {

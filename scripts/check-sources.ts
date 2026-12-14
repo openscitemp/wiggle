@@ -44,12 +44,11 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
     }
     await response.body?.cancel();
   }));
-  const sampler = await createRasterAdapter(source.adapter).samplerFor(
-    asset,
-    [longitude, latitude, longitude, latitude],
+  const values = await createRasterAdapter(source.adapter).sampleGrid?.(
+    asset, Float64Array.of(longitude), Float64Array.of(latitude),
   );
-  assert.ok(sampler, `${source.name} could not open its probe asset.`);
-  assert.ok(Number.isFinite(sampler(longitude, latitude)), `${source.name} returned no elevation at its probe.`);
+  assert.ok(values, `${source.name} could not open its probe asset.`);
+  assert.ok(Number.isFinite(values[0]), `${source.name} returned no elevation at its probe.`);
 }
 
 await Promise.all([manifest.overview, ...manifest.sources].map(probe));

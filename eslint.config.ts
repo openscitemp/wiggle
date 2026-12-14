@@ -20,4 +20,29 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
+  {
+    files: ["**/src/views/**/*.ts", "**/src/ui/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: ["@fieldglass/wasm/full", "copc", "geotiff", "shpjs"].map(name => ({
+          message: "Views and UI consume field protocols, never decoder packages.", name,
+        })),
+        patterns: [{
+          group: ["**/fields/fieldglass.ts", "**/fields/features.ts", "**/fields/geotiff.ts",
+            "**/fields/open.ts", "**/fields/points.ts"],
+          message: "Views and UI consume shared field batches, never source decoders.",
+        }],
+      }],
+    },
+  },
+  {
+    files: ["**/src/fields/fieldglass.ts", "**/src/fields/features.ts", "**/src/fields/geotiff.ts",
+      "**/src/fields/points.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{
+        group: ["**/views/**", "**/ui/**"],
+        message: "Field decoders cannot depend on renderers or UI.",
+      }] }],
+    },
+  },
 );

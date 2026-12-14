@@ -17,6 +17,34 @@ interface FeatureCollection {
   type?: unknown;
 }
 
+function zipEntries(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = -1;
+  for (let offset = bytes.byteLength - 22; offset >= Math.max(0, bytes.byteLength - 65_557); offset--) {
+    if (view.getUint32(offset, true) === 0x06054b50) {
+      end = offset;
+      break;
+    }
+  }
+  if (end < 0) throw new FieldError("decode", "Shapefile ZIP has no end-of-directory record.");
+  const count = view.getUint16(end + 10, true);
+  let offset = view.getUint32(end + 16, true);
+  const names: string[] = [];
+  for (let entry = 0; entry < count; entry++) {
+    if (offset + 46 > end || view.getUint32(offset, true) !== 0x02014b50) {
+      throw new FieldError("decode", "Shapefile ZIP directory is invalid.");
+    }
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const entryEnd = offset + 46 + nameLength + extraLength + commentLength;
+    if (entryEnd > bytes.byteLength) throw new FieldError("decode", "Shapefile ZIP directory is truncated.");
+    names.push(new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength)));
+    offset = entryEnd;
+  }
+  return names;
+}
+
 function lineSegments(collections: readonly FeatureCollection[], generation: number): FieldBatch {
   const positions: number[] = [];
   const addLine = (coordinates: unknown): void => {
@@ -88,6 +116,13 @@ export async function openGeoJson(source: ByteSource, signal?: AbortSignal): Pro
 export async function openShapefile(source: ByteSource, signal?: AbortSignal): Promise<FieldDataset> {
   const bytes = await source.readAll(signal);
   signal?.throwIfAborted();
+  const entries = zipEntries(bytes);
+  const lower = new Set(entries.map(entry => entry.toLowerCase()));
+  for (const shape of entries.filter(entry => entry.toLowerCase().endsWith(".shp"))) {
+    if (!lower.has(`${shape.slice(0, -4)}.prj`.toLowerCase())) {
+      throw new FieldError("invalid-metadata", `Shapefile layer ${shape} needs a matching .prj coordinate system.`);
+    }
+  }
   let payload: unknown;
   try {
     payload = await shp(bytes);

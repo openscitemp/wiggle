@@ -4,7 +4,9 @@ import type {
   TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
-import type { FieldReadRequest, FieldSource, ScientificFieldService } from "../fields/protocols.ts";
+import {
+  FieldError, type FieldReadRequest, type FieldSource, type ScientificFieldService,
+} from "../fields/protocols.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -63,7 +65,9 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
     const response = event.data;
     const request = pending.get(response.id);
     if ("progress" in response) request?.progress(response.progress);
-    else request?.finish(response.ok ? null : new Error(response.error), response.ok ? response.result : undefined);
+    else request?.finish(response.ok ? null : response.error.code
+      ? new FieldError(response.error.code, response.error.message) : new Error(response.error.message),
+    response.ok ? response.result : undefined);
   });
   const fail = (event: ErrorEvent): void => {
     failure = new Error(event.message || "The terrain worker stopped.");

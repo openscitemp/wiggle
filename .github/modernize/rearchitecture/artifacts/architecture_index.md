@@ -36,6 +36,9 @@ This index is not the full contract. Do not implement from this file alone; foll
 - `.github/modernize/rearchitecture/artifacts/tech-stack.md`
   - who reads: dependency, build, decoder, renderer, and test workers
   - use for: current versions and existing runtime/build constraints only
+- `.github/modernize/rearchitecture/artifacts/deferred-fieldglass-vectors.md`
+  - who reads: field-decoder, renderer, and follow-on Fieldglass workers
+  - use for: the user-approved vector and Zarr-axis boundaries and their no-shoehorn exit criteria
 
 No `data-model.md` exists because Wiggle has no database, ORM, or persistent application entity schema.
 
@@ -50,7 +53,7 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
   - `shared_modules.yaml`: `used_by_units` includes `terrain-explorer-page`
   - `cross_unit_state.yaml`: writer or reader is `terrain-explorer-page`
   - `seams.yaml`: page shell, terrain compatibility, storage, and renderer payload cuts
-- Completion evidence: existing browser interactions and accessible names remain; scalar/vector, feature/contour, point, time, and vertical selections use shared overlay calls on flat map, globe, and section; stale requests cancel; released buffers are not reused; no source-format branch appears in a view.
+- Completion evidence: existing browser interactions and accessible names remain; scalar, feature/contour, point, time, and vertical selections use shared overlay calls on flat map, globe, and section; dormant vector render contracts remain source-independent under the documented deferral; stale requests cancel; released buffers are not reused; no source-format branch appears in a view.
 
 ### Unit: terrain-worker-api
 
@@ -63,7 +66,7 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
   - `shared_modules.yaml`: `used_by_units` includes `terrain-worker-api`
   - `cross_unit_state.yaml`: none currently
   - `seams.yaml`: every declared scientific foundation seam and the inferred renderer payload seam
-- Completion evidence: architecture tests show every required decoder and terrain path reaches shared byte-source, normalized metadata, coordinate mapper, sampler, and render-batch contracts; the regular affine path bypasses curvilinear/spatial indexes; coordinate and vector fixtures pass; memory is byte-bounded to the required time-slice policy; input/error/cancel/release tests pass; no scientific bytes persist.
+- Completion evidence: architecture tests show every production decoder and view reaches the shared dataset/render-batch contracts, while both terrain and overlay GeoTIFF paths reach the shared coordinate mapper and bulk sampler; the regular affine path bypasses curvilinear/spatial indexes; scalar coordinate fixtures pass; vector-format fixtures remain explicitly deferred; memory is byte-bounded to the required time-slice policy; input/error/cancel/release tests pass; no scientific bytes persist.
 
 ### Unit: offline-fetch-handler
 

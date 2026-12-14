@@ -32,7 +32,7 @@ seams:
       - at: "src/data/terrain-dataset.ts raster adapter calls"
         from_form: "samplerFor(asset,bounds) returns a point callback used in nested JavaScript loops"
         to_form: "FieldDataset.read(request) returns one bulk regular tile; TerrainSampler composes the tile into ElevationFrame"
-        mapping_rule: "Adapt each terrain asset to a scalar FieldDataset; use its affine regular-grid mapper and bulk window read; compose only finite unmasked values in existing source priority; translate field provenance to existing Uint16 manifest indices; fill remaining cells from TerrainGrid overview."
+        mapping_rule: "Keep terrain composition separate, but route every GeoTIFF terrain asset and overlay through the shared GeoTiffCoordinateMapper and GeoTiffSampler bulk window path; compose only finite unmasked values in existing source priority; translate terrain provenance to existing Uint16 manifest indices; fill remaining cells from TerrainGrid overview."
         edge_cases:
           - "GeoTIFF PixelIsArea half-cell behavior remains unchanged."
           - "No-data, configured zero-as-no-data, antimeridian wrap, and boundary interpolation remain explicit."
@@ -83,12 +83,12 @@ seams:
       - at: "decoder metadata output to CoordinateMapper creation"
         from_form: "GeoTIFF-specific key checks followed by inline x/y arithmetic"
         to_form: "normalized FieldMetadata validated before a topology-specific CoordinateMapper is created"
-        mapping_rule: "Decode native metadata without reordering values; normalize explicit axis roles, units, directions, CRS, grid locations, masks, provenance, time/calendar, and vertical coordinates; select regular/affine, curvilinear, staggered, mesh, or point mapper from declared topology; rotate vectors from declared grid/native basis to east/north before view projection; reject missing required semantics."
+        mapping_rule: "Decode native metadata without reordering values; normalize explicit axis roles, units, directions, CRS, grid locations, masks, provenance, time/calendar, and vertical coordinates; select regular/affine, curvilinear, staggered, mesh, or point mapper from declared topology; reject missing required semantics. Vector basis rotation remains blocked behind the documented Fieldglass sprint rather than inferred in the host."
         edge_cases:
           - "Longitude wrap and descending axes are metadata transformations, not array-copy requirements."
-          - "Staggered u/v components are collocated before interpolation and vector rotation."
+          - "When the Fieldglass deferral is removed, staggered u/v components must be collocated before interpolation and vector rotation."
           - "Pressure is not converted to altitude unless a standards-backed transform and required auxiliary variables exist."
-          - "Unknown calendar, vertical positive direction, CRS, or vector basis yields a typed metadata error."
+          - "Unknown calendar, vertical positive direction, or CRS yields a typed metadata error; vector requests remain typed unsupported until Fieldglass supplies authoritative basis metadata."
         idempotency_retry: "Metadata normalization is deterministic and cached only for the open worker dataset lifetime."
         fallback: "No scientific fallback; stop the dataset and request architecture/metadata direction as declared by the user."
         must_preserve: true

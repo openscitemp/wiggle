@@ -3,7 +3,7 @@
 import { TerrainDataset } from "./terrain-dataset.ts";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol.ts";
 import { ScientificFieldManager } from "../fields/open.ts";
-import { fieldBatchTransfer } from "../fields/protocols.ts";
+import { FieldError, fieldBatchTransfer } from "../fields/protocols.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
@@ -56,7 +56,10 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
     }
   } catch (error) {
     if (!controller.signal.aborted) {
-      post({ id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) });
+      post({ id: request.id, ok: false, error: {
+        code: error instanceof FieldError ? error.code : undefined,
+        message: error instanceof Error ? error.message : String(error),
+      } });
     }
   } finally {
     pending.delete(request.id);

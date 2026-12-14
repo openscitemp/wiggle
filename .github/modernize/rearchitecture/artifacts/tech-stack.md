@@ -9,8 +9,6 @@
 
 ## Runtime and build dependencies
 
-All packages currently appear under `devDependencies`, including libraries imported by production code.
-
 | Package | Declared version | Existing use |
 |---|---:|---|
 | `cesium` | 1.148.1 | Globe viewer, custom heightmap terrain, water ellipsoid, camera, markers, and copied runtime assets. |
@@ -28,6 +26,9 @@ All packages currently appear under `devDependencies`, including libraries impor
 | `tsx` | 4.23.16 | Executes the live TypeScript source probe. |
 | `@types/node` | 26.6.12 | Node build/test type declarations. |
 | `jiti` | 2.7.0 | Configuration loading dependency. |
+| `@fieldglass/wasm` | 0.6.2 | NetCDF and consolidated Zarr metadata, scalar decode/warp and contours, plus NetCDF physical-coordinate sections. |
+| `copc` | 0.0.9 | LAS/LAZ decode and range-streamed COPC hierarchy/point access. |
+| `shpjs` | 6.2.0 | Zipped Shapefile decode and declared-CRS transformation. |
 
 ## Existing build and verification commands
 
@@ -42,8 +43,9 @@ All packages currently appear under `devDependencies`, including libraries impor
 ## Existing constraints visible in the stack
 
 - The production build includes an independently named `service-worker.js` entry and copied Cesium workers/assets.
-- GeoTIFF.js is the only scientific file decoder currently installed; NetCDF, Zarr, Shapefile, LAS/LAZ, and COPC are not represented by declared dependencies.
+- Released Fieldglass 0.6.2 does not expose authoritative vector component frame plus joint vector warp; production vector decode remains deferred by explicit user decision.
+- Released Fieldglass 0.6.2 does not expose axis-only Zarr coordinate decode; physical Zarr axis labels and sections remain deferred without host-side inference or data-line prefetch.
 - OpenLayers, Cesium, and Chart.js are separate renderer lifecycles owned by imperative TypeScript classes.
-- The service worker currently persists cross-origin scientific GET/range responses in CacheStorage.
-- The worker protocol transfers typed-array buffers but returns untyped string errors and has terrain-only operations.
+- The service worker persists application assets only; scientific GET/range responses bypass application CacheStorage.
+- The worker protocol carries terrain and scientific lifecycle operations, transferable typed arrays, cancellation, and typed scientific failures.
 - No persistent database library, state framework, UI framework, WebGPU runtime, cross-origin-isolation configuration, or SharedArrayBuffer path exists.

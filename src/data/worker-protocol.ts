@@ -2,7 +2,7 @@ import type { GridInfo } from "../domain/geo.ts";
 import type {
   ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
 } from "./protocols.ts";
-import type { FieldBatch, FieldReadRequest, FieldSource, OpenFieldResult } from "../fields/protocols.ts";
+import type { FieldBatch, FieldError, FieldReadRequest, FieldSource, OpenFieldResult } from "../fields/protocols.ts";
 
 export interface TerrainBootstrap {
   heights: Float32Array;
@@ -34,5 +34,5 @@ export type WorkerRequest = {
 
 export type WorkerResponse =
   | { id: number; progress: number }
-  | { id: number; ok: false; error: string }
+  | { id: number; ok: false; error: { code?: FieldError["code"]; message: string } }
   | { id: number; ok: true; result: ElevationFrame | FieldBatch | OpenFieldResult | SourceState[] | TerrainBootstrap | TerrainMatch | null | void };

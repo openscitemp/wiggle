@@ -231,9 +231,10 @@ try {
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   assert.equal(await page.locator("#field-axes input[name=time]").count(), 1);
-  await page.locator("#field-variable").selectOption({ label: "eastward_wind" });
-  await page.locator("#field-vector").selectOption({ label: "northward_wind" });
-  await page.locator("#field-status").getByText(/vector/u).waitFor();
+  assert.equal(await page.locator("#field-vector").isHidden(), true);
+  assert.equal(await page.locator('label[for="field-vector"]').isHidden(), true);
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
   const timeControl = page.locator("#field-axes input[name=time]");
   const firstTime = await timeControl.inputValue();
   await page.getByLabel("Animate time", { exact: true }).check();
@@ -260,9 +261,7 @@ try {
   }
   await page.getByLabel("Animate time", { exact: true }).uncheck();
   await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
-  await page.locator("#field-vector").selectOption({ label: "northward_sea_water_velocity" });
-  await page.locator("#field-status").getByText(/vector/u).waitFor();
-  await page.locator("#field-vector").selectOption("");
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.getByLabel("Contours", { exact: true }).check();
   await page.locator("#field-status").getByText(/lines/u).waitFor();
@@ -275,21 +274,17 @@ try {
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
-  await page.locator("#field-variable").selectOption({ label: "eastward_wind" });
-  await page.locator("#field-vector").selectOption({ label: "northward_wind" });
-  await page.waitForTimeout(1_000);
-  const zarrVectorState = await page.evaluate(() => ({
-    status: document.querySelector("#field-status")?.textContent,
-    variable: document.querySelector<HTMLSelectElement>("#field-variable")?.selectedOptions[0]?.text,
-    vector: document.querySelector<HTMLSelectElement>("#field-vector")?.selectedOptions[0]?.text,
-  }));
-  assert.match(zarrVectorState.status ?? "", /vector/u, JSON.stringify(zarrVectorState));
+  assert.equal(await page.locator("#field-vector").isHidden(), true);
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  assert.equal(await page.locator('#field-axes input[name="pressure"]').count(), 1);
   await page.getByLabel("Animate time", { exact: true }).check();
   await page.waitForTimeout(900);
   await page.getByLabel("Animate time", { exact: true }).uncheck();
   await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
-  await page.locator("#field-vector").selectOption({ label: "northward_sea_water_velocity" });
-  await page.locator("#field-status").getByText(/vector/u).waitFor();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await chooseView(page, "Cross-section");
+  await page.locator("#field-status").getByText(/axis-only decode/u).waitFor();
+  await chooseView(page, "Flat map");
   const browserStorage = await page.evaluate(async () => {
     const requests: string[] = [];
     for (const name of await caches.keys()) {
@@ -310,16 +305,9 @@ try {
 
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
-  await page.locator("#field-status").getByText(/vector/u).waitFor();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
   await chooseView(page, "Flat map");
-  await page.locator("#field-vector").selectOption("");
-  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
-  await chooseView(page, "Cross-section");
-  await page.waitForTimeout(1_000);
-  const zarrSectionStatus = await page.locator("#field-status").innerText();
-  assert.match(zarrSectionStatus, /section/u, zarrSectionStatus);
-  await page.locator("#profile").waitFor({ state: "visible" });
   await chooseView(page, "Globe");
 
   await page.setViewportSize({ width: 390, height: 844 });

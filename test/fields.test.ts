@@ -9,8 +9,8 @@ import { ByteLruCache } from "../src/fields/memory.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
 import { CopcDataset } from "../src/fields/points.ts";
 import { MAX_LOCAL_FILE_BYTES, type FieldReadRequest, type ScalarTile } from "../src/fields/protocols.ts";
-import { openByteSource, type ByteSource } from "../src/fields/sources.ts";
-import { atmosphereOceanFixture, curvilinearVectorFixture, netcdfFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
+import { openByteSource, readBoundedResponse, type ByteSource } from "../src/fields/sources.ts";
+import { atmosphereOceanFixture, curvilinearVectorFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
 
 const WKT = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH]]";
 const WEB_MERCATOR_WKT = "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]";
@@ -97,7 +97,7 @@ function lazFixture(): ArrayBuffer {
   return Uint8Array.from(Buffer.concat([header, projection, data])).buffer;
 }
 
-function shapefileZip(): ArrayBuffer {
+function shapefileZip(withProjection = true): ArrayBuffer {
   const shape = Buffer.alloc(188);
   shape.writeInt32BE(9994, 0);
   shape.writeInt32BE(94, 24);
@@ -121,35 +121,47 @@ function shapefileZip(): ArrayBuffer {
   shape.writeDoubleLE(0, 164);
   shape.writeDoubleLE(1, 172);
   shape.writeDoubleLE(2, 180);
-  let crc = 0xffffffff;
-  for (const byte of shape) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0);
+  const files: [string, Buffer][] = [["contours.shp", shape]];
+  if (withProjection) files.push(["contours.prj", Buffer.from(WKT)]);
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let localOffset = 0;
+  for (const [name, body] of files) {
+    let crc = 0xffffffff;
+    for (const byte of body) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+    const filename = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(body.length, 22);
+    local.writeUInt16LE(filename.length, 26);
+    locals.push(local, filename, body);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(body.length, 20);
+    central.writeUInt32LE(body.length, 24);
+    central.writeUInt16LE(filename.length, 28);
+    central.writeUInt32LE(localOffset, 42);
+    centrals.push(central, filename);
+    localOffset += local.length + filename.length + body.length;
   }
-  crc = (crc ^ 0xffffffff) >>> 0;
-  const filename = Buffer.from("contours.shp");
-  const local = Buffer.alloc(30);
-  local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4);
-  local.writeUInt32LE(crc, 14);
-  local.writeUInt32LE(shape.length, 18);
-  local.writeUInt32LE(shape.length, 22);
-  local.writeUInt16LE(filename.length, 26);
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt32LE(crc, 16);
-  central.writeUInt32LE(shape.length, 20);
-  central.writeUInt32LE(shape.length, 24);
-  central.writeUInt16LE(filename.length, 28);
+  const centralSize = centrals.reduce((total, part) => total + part.length, 0);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length + filename.length, 12);
-  end.writeUInt32LE(local.length + filename.length + shape.length, 16);
-  return Uint8Array.from(Buffer.concat([local, filename, shape, central, filename, end])).buffer;
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralSize, 12);
+  end.writeUInt32LE(localOffset, 16);
+  return Uint8Array.from(Buffer.concat([...locals, ...centrals, end])).buffer;
 }
 
 void test("the byte cache evicts by bytes and entry count and disposes values", () => {
@@ -216,7 +228,36 @@ void test("GeoJSON and GeoTIFF use the shared dataset contract", async () => {
   await manager.close(opened.fieldId);
 });
 
-void test("CF atmospheric and ocean fields share time, vertical-section, and vector contracts", async () => {
+void test("projected and rotated GeoTIFFs use explicit coordinate mappers", async () => {
+  const projected = writeArrayBuffer(Float32Array.from({ length: 9 }, (_, index) => index), {
+    width: 3, height: 3, GTRasterTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857,
+    ModelPixelScale: [74_213, 74_217, 0], ModelTiepoint: [0, 0, 0, -111_319.5, 111_325.1, 0],
+  });
+  const dataset = await openField({ bytes: projected, kind: "file", name: "mercator.tif" });
+  assert.equal(dataset.metadata.topology.crs, "EPSG:3857");
+  const scalar = await dataset.read({ bounds: [-0.5, -0.5, 0.5, 0.5], height: 3, kind: "scalar", width: 3 }, 1);
+  assert.ok(scalar.kind === "scalar" && scalar.mask.every(value => value === 1));
+  assert.ok(scalar.kind === "scalar" && Math.abs((scalar.values[4] ?? 0) - 4) < 0.01);
+  dataset.close();
+
+  const utm = writeArrayBuffer(Float32Array.of(1, 2, 3, 4), {
+    width: 2, height: 2, GTRasterTypeGeoKey: 1, ProjectedCSTypeGeoKey: 32630,
+    ModelPixelScale: [10_000, 10_000, 0], ModelTiepoint: [0, 0, 0, 490_000, 10_000, 0],
+  });
+  const utmDataset = await openField({ bytes: utm, kind: "file", name: "utm.tif" });
+  assert.equal(utmDataset.metadata.topology.crs, "EPSG:32630");
+  utmDataset.close();
+
+  const rotated = writeArrayBuffer(Float32Array.of(0, 1, 2, 3), {
+    width: 2, height: 2, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelTransformation: [1, 0.25, 0, -1, 0.2, -1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1],
+  });
+  const affine = await openField({ bytes: rotated, kind: "file", name: "rotated.tif" });
+  assert.equal(affine.metadata.topology.kind, "affine");
+  affine.close();
+});
+
+void test("CF atmospheric and ocean fields share time, scalar, and vertical-section contracts", async () => {
   const dataset = await openField({ bytes: Uint8Array.from(atmosphereOceanFixture()).buffer, kind: "file", name: "circulation.nc" });
   const variable = (name: string): string => {
     const id = dataset.metadata.variables.find(candidate => candidate.name === name)?.id;
@@ -241,15 +282,20 @@ void test("CF atmospheric and ocean fields share time, vertical-section, and vec
     assert.deepEqual(vertical.kind === "section" ? Array.from(vertical.y) : [], expected);
   }
 
-  for (const [east, north] of [["eastward_wind", "northward_wind"],
-    ["eastward_sea_water_velocity", "northward_sea_water_velocity"]] as const) {
-    const vector = await dataset.read({
-      bounds: [-100, -40, 20, 70], height: 12, indices: { time: 1 }, kind: "vector",
-      variableId: variable(east), vectorVariableId: variable(north), width: 24,
+  for (const name of ["eastward_wind", "northward_wind",
+    "eastward_sea_water_velocity", "northward_sea_water_velocity"] as const) {
+    const scalar = await dataset.read({
+      bounds: [-100, -40, 20, 70], height: 12, indices: { time: 1 }, kind: "scalar",
+      variableId: variable(name), width: 24,
     }, 2);
-    assert.equal(vector.kind, "vector");
-    assert.ok(vector.kind === "vector" && vector.mask.some(value => value === 1));
+    assert.equal(scalar.kind, "scalar");
+    assert.ok(scalar.kind === "scalar" && scalar.mask.some(value => value === 1));
   }
+  const contours = await dataset.read({ bounds: [-100, -40, 20, 70], height: 24, kind: "contours",
+    variableId: temperature, width: 48 }, 3);
+  assert.ok(contours.kind === "lines" && contours.positions.length > 0);
+  await assert.rejects(dataset.read({ kind: "vector", variableId: variable("eastward_wind"),
+    vectorVariableId: variable("northward_wind") }, 4), /deferred until Fieldglass exposes their component frame/u);
   dataset.close();
 });
 
@@ -277,40 +323,42 @@ void test("fractional time reads use two bracketing slices and retain at most on
   await manager.close(opened.fieldId);
 });
 
-void test("CF curvilinear vectors decode and sample through the production adapter", async () => {
+void test("CF curvilinear fields decode and sample through the production adapter", async () => {
   const dataset = await openField({ bytes: Uint8Array.from(curvilinearVectorFixture()).buffer, kind: "file", name: "curvilinear.nc" });
   const [u, v] = ["u", "v"].map(name => dataset.metadata.variables.find(variable => variable.name === name)?.id);
   assert.ok(u && v);
-  const first = await dataset.read({ bounds: [-30, -20, 30, 20], height: 3, indices: { time: 0 }, kind: "vector",
-    variableId: u, vectorVariableId: v, width: 4 }, 1);
-  const second = await dataset.read({ bounds: [-30, -20, 30, 20], height: 3, indices: { time: 1 }, kind: "vector",
-    variableId: u, vectorVariableId: v, width: 4 }, 2);
-  assert.equal(first.kind, "vector");
-  assert.equal(second.kind, "vector");
-  assert.ok(first.kind === "vector" && first.mask.some(value => value === 1));
-  assert.ok(first.kind === "vector" && second.kind === "vector"
-    && second.east.some((value, index) => first.mask[index] === 1 && Math.abs(value - (first.east[index] ?? value)) > 9));
+  const first = await dataset.read({ bounds: [-30, -20, 30, 20], height: 3, indices: { time: 0 }, kind: "scalar",
+    variableId: u, width: 4 }, 1);
+  const second = await dataset.read({ bounds: [-30, -20, 30, 20], height: 3, indices: { time: 1 }, kind: "scalar",
+    variableId: u, width: 4 }, 2);
+  assert.equal(first.kind, "scalar");
+  assert.equal(second.kind, "scalar");
+  assert.ok(first.kind === "scalar" && first.mask.some(value => value === 1));
+  assert.ok(first.kind === "scalar" && second.kind === "scalar"
+    && second.values.some((value, index) => first.mask[index] === 1 && Math.abs(value - (first.values[index] ?? value)) > 9));
   await assert.rejects(dataset.read({ bounds: [-30, -20, 30, 20], height: 3, kind: "vector",
-    variableId: v, vectorVariableId: u, width: 4 }, 3), /northward component/u);
+    variableId: u, vectorVariableId: v, width: 4 }, 3), /deferred until Fieldglass exposes their component frame/u);
   dataset.close();
 });
 
-void test("CF staggered components interpolate onto one output grid", async () => {
+void test("CF staggered component scalars interpolate independently onto one output grid", async () => {
   const dataset = await openField({ bytes: Uint8Array.from(staggeredVectorFixture()).buffer, kind: "file", name: "staggered.nc" });
   const [u, v] = ["u", "v"].map(name => dataset.metadata.variables.find(variable => variable.name === name)?.id);
   assert.ok(u && v);
-  const batch = await dataset.read({ bounds: [-20, -10, 20, 10], height: 2, kind: "vector",
-    variableId: u, vectorVariableId: v, width: 3 }, 1);
-  assert.equal(batch.kind, "vector");
-  assert.ok(batch.kind === "vector" && batch.mask.every(value => value === 1));
-  if (batch.kind === "vector") {
-    assert.deepEqual(Array.from(batch.east, Math.round), [-20, 0, 20, -20, 0, 20]);
-    assert.deepEqual(Array.from(batch.north, Math.round), [10, 10, 10, -10, -10, -10]);
-  }
+  const east = await dataset.read({ bounds: [-20, -10, 20, 10], height: 2, kind: "scalar", variableId: u, width: 3 }, 1);
+  const north = await dataset.read({ bounds: [-20, -10, 20, 10], height: 2, kind: "scalar", variableId: v, width: 3 }, 1);
+  assert.ok(east.kind === "scalar" && east.mask.every(value => value === 1));
+  assert.ok(north.kind === "scalar" && north.mask.every(value => value === 1));
+  assert.deepEqual(east.kind === "scalar" ? Array.from(east.values, Math.round) : [], [-20, 0, 20, -20, 0, 20]);
+  assert.deepEqual(north.kind === "scalar" ? Array.from(north.values, Math.round) : [], [10, 10, 10, -10, -10, -10]);
+  await assert.rejects(dataset.read({ kind: "vector", variableId: u, vectorVariableId: v }, 2),
+    /deferred until Fieldglass exposes their component frame/u);
   dataset.close();
 });
 
 void test("format-preserving contour and point fixtures decode through the same contract", async () => {
+  await assert.rejects(openField({ bytes: shapefileZip(false), kind: "file", name: "ambiguous-contours.zip" }),
+    /needs a matching \.prj coordinate system/u);
   const shapes = await openField({ bytes: shapefileZip(), kind: "file", name: "contours.zip" });
   const lines = await shapes.read({ kind: "features" }, 1);
   assert.equal(lines.kind, "lines");
@@ -363,22 +411,33 @@ void test("local input validation and cancellation occur before decoding", async
   abort.abort(new Error("cancelled"));
   await assert.rejects(openField({ bytes: new ArrayBuffer(4), kind: "file", name: "cancel.geojson" }, abort.signal),
     /cancelled/u);
-  const ambiguous = netcdfFixture({ lat: 2, lon: 2 }, [
-    { name: "lat", dimensions: ["lat"], values: [-1, 1], attributes: { units: "degrees_north" } },
-    { name: "lon", dimensions: ["lon"], values: [-1, 1], attributes: { units: "degrees_east" } },
-    { name: "u", dimensions: ["lat", "lon"], values: [1, 1, 1, 1] },
-    { name: "v", dimensions: ["lat", "lon"], values: [1, 1, 1, 1] },
-  ]);
-  const dataset = await openField({ bytes: Uint8Array.from(ambiguous).buffer, kind: "file", name: "ambiguous.nc" });
-  const [u, v] = dataset.metadata.variables.map(variable => variable.id);
-  await assert.rejects(dataset.read({ kind: "vector", variableId: u, vectorVariableId: v }, 1), /CF standard_name/u);
-  dataset.close();
 });
 
 void test("local decoders consume the transferred file buffer without another full-file copy", async () => {
   const bytes = new ArrayBuffer(16);
   const source = await openByteSource({ bytes, kind: "file", name: "local.nc" });
   assert.equal((await source.readAll()).buffer, bytes);
+});
+
+void test("remote byte sources fall back to one bounded full fetch", async () => {
+  const originalFetch = globalThis.fetch;
+  const methods: string[] = [];
+  const bytes = new TextEncoder().encode("bounded scientific data");
+  globalThis.fetch = (_input, init) => {
+    methods.push(init?.method ?? "GET");
+    return Promise.resolve(init?.method === "HEAD"
+      ? new Response(null, { headers: { "content-length": String(bytes.byteLength) } })
+      : new Response(bytes, { headers: { "content-length": String(bytes.byteLength) } }));
+  };
+  try {
+    const source = await openByteSource({ kind: "url", url: "https://example.test/field.nc" });
+    assert.deepEqual(Array.from(await source.read(8, 10)), Array.from(bytes.slice(8, 18)));
+    assert.equal((await source.readAll()).byteLength, bytes.byteLength);
+    assert.deepEqual(methods, ["HEAD", "GET"]);
+    await assert.rejects(readBoundedResponse(new Response(Uint8Array.of(1, 2, 3)), 2, "Fixture"), /2 bytes/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 void test("scientific views depend on shared batches, not format decoders, and data is never persisted", async () => {
