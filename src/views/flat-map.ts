@@ -2,7 +2,6 @@ import Feature from "ol/Feature.js";
 import OlMap from "ol/Map.js";
 import View from "ol/View.js";
 import type { Extent } from "ol/extent.js";
-import type { ExpressionValue } from "ol/expr/expression.js";
 import LineString from "ol/geom/LineString.js";
 import Point from "ol/geom/Point.js";
 import Polygon from "ol/geom/Polygon.js";
@@ -22,6 +21,7 @@ import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
+import { defaultTerrainAppearance, type TerrainAppearanceProvider } from "./terrain-appearance.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -46,20 +46,6 @@ const worldOutline = new Polygon([[
   ...latitudes.toReversed().map(latitude => [180, latitude]),
   [-180, -90],
 ]]).transform(GEOGRAPHIC, EQUAL_EARTH);
-
-const relative: ExpressionValue = ["-", ["band", 1], ["var", "water"]];
-const waterColor: ExpressionValue = ["case", ["<", relative, 0],
-  ["interpolate", ["linear"], relative, -7500, "#142947", -1800, "#216079", 0, "#54bcba"],
-  ["interpolate", ["linear"], relative, 0, "#9cab7d", 2400, "#a37850", 6500, "#f0eadd"],
-];
-const monochromeColor: ExpressionValue = ["interpolate", ["linear"], ["band", 1],
-  -7_500, "#1a222b", 0, "#778189", 6_500, "#f1f3f4",
-];
-const terrainColor: ExpressionValue = ["case", ["==", ["var", "waterEnabled"], 1], waterColor, monochromeColor];
-const sampleSpan: ExpressionValue = ["clamp", ["*", 2 * Math.SQRT2, ["resolution"], ["var", "metersPerUnit"]], 1, 1e8];
-const northwestSlope: ExpressionValue = ["/", ["-", ["band", 1, -1, -1], ["band", 1, 1, 1]], sampleSpan];
-const light: ExpressionValue = ["clamp", ["+", 235, ["*", 150, northwestSlope]], 150, 255];
-const shadedTerrain: ExpressionValue = ["*", terrainColor, ["color", light]];
 
 function coordinates(point: GeoPoint): [number, number] {
   return [point.longitude, point.latitude];
@@ -108,8 +94,10 @@ export class FlatMapView {
     private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
     private readonly displayLoading: (loading: boolean) => void = () => undefined,
+    appearance: TerrainAppearanceProvider["flat"] = defaultTerrainAppearance.flat,
   ) {
     const { width, height } = terrain.info;
+    const styles = appearance(METERS_PER_DEGREE);
     const overview = new DataTileSource({
       projection: GEOGRAPHIC,
       tileSize: [width, height],
@@ -121,7 +109,7 @@ export class FlatMapView {
     });
     this.relief = new WebGLTileLayer({
       source: overview,
-      style: { variables: { water: 0, waterEnabled: 0 }, color: terrainColor },
+      style: styles.overview,
     });
     const tileGrid = new TileGrid({
       extent: WORLD,
@@ -153,7 +141,7 @@ export class FlatMapView {
     this.detail = new WebGLTileLayer({
       source: detailSource,
       visible: false,
-      style: { variables: { water: 0, waterEnabled: 0, metersPerUnit: METERS_PER_DEGREE }, color: shadedTerrain },
+      style: styles.detail,
     });
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
