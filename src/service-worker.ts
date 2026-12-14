@@ -23,8 +23,27 @@ scope.addEventListener("activate", event => {
 
 scope.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
-  event.respondWith(cacheFirst(event.request));
+  event.respondWith(requiresRevalidation(event.request) ? networkFirst(event.request) : cacheFirst(event.request));
 });
+
+function requiresRevalidation(request: Request): boolean {
+  const url = new URL(request.url);
+  return url.origin === location.origin
+    && (request.mode === "navigate" || url.pathname.endsWith("/manifests/terrain.json"));
+}
+
+async function networkFirst(request: Request): Promise<Response> {
+  const cache = await caches.open(APPLICATION_CACHE);
+  try {
+    const response = await fetch(request, { cache: "no-store" });
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    throw error;
+  }
+}
 
 async function cacheFirst(request: Request): Promise<Response> {
   const range = request.headers.get("range");

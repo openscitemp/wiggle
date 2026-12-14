@@ -49,6 +49,7 @@ const mime: Record<string, string> = {
   ".json": "application/json",
   ".wasm": "application/wasm",
 };
+let documentRequests = 0;
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -68,6 +69,7 @@ function sendRange(response: ServerResponse, body: Buffer, range: string | undef
 
 async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  if (pathname === "/wiggle/") documentRequests++;
   if (pathname === "/wiggle/manifests/terrain.json") {
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
     return;
@@ -172,6 +174,7 @@ try {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
   await page.context().setOffline(true);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
