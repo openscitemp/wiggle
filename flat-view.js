@@ -2,11 +2,8 @@ import {
   CircleStyle, DataTileSource, Feature, Fill, GeoMap, getPointResolution, getProjection, Interaction,
   LineString, Point, Polygon, proj4, registerProjection, Stroke, Style, TileGrid,
   transform, VectorLayer, VectorSource, View, WebGLTileLayer,
-} from "./vendor/rendering.min.js?v=5";
-
-import { ATLANTIC } from "./terrain.js?v=6";
-import { WORLD } from "./elevation-sources.js";
-import { duringLoad } from "./loading.js";
+} from "./vendor/rendering.min.js?v=7";
+import { ATLANTIC, WORLD } from "./terrain-grid.js?v=7";
 
 const GEOGRAPHIC = "EPSG:4326";
 const METERS_PER_DEGREE = getProjection(GEOGRAPHIC).getMetersPerUnit();
@@ -34,6 +31,11 @@ const terrainColor = ["case", ["<", relative, 0],
   ["interpolate", ["linear"], relative, -7500, "#142947", -1800, "#216079", 0, "#54bcba"],
   ["interpolate", ["linear"], relative, 0, "#9cab7d", 2400, "#a37850", 6500, "#f0eadd"],
 ];
+// The one-pixel gutter lets the slope samples cross the visible tile edges.
+const sampleSpan = ["clamp", ["*", 2 * Math.SQRT2, ["resolution"], ["var", "metersPerUnit"]], 1, 1e8];
+const northwestSlope = ["/", ["-", ["band", 1, -1, -1], ["band", 1, 1, 1]], sampleSpan];
+const light = ["clamp", ["+", 235, ["*", 150, northwestSlope]], 150, 255];
+const shadedTerrain = ["*", terrainColor, ["color", light]];
 
 function geographic({ longitude, latitude }) {
   return [longitude, latitude];
@@ -59,12 +61,20 @@ export class FlatView {
       tileSize: TILE_SIZE,
       tileGrid,
       bandCount: 1,
+      gutter: 1,
       interpolate: true,
       wrapX: false,
-      loader: (z, x, y, { signal }) => duringLoad(() =>
-        terrain.tile(tileGrid.getTileCoordExtent([z, x, y]), TILE_SIZE, TILE_SIZE, false, signal)),
+      loader: (z, x, y, { signal }) => {
+        const [west, south, east, north] = tileGrid.getTileCoordExtent([z, x, y]);
+        const step = tileGrid.getResolution(z);
+        return terrain.tile([west - step, south - step, east + step, north + step],
+          TILE_SIZE + 2, TILE_SIZE + 2, false, signal);
+      },
     });
-    this.detail = new WebGLTileLayer({ source, style: reliefStyle(), visible: false });
+    this.detail = new WebGLTileLayer({
+      source, visible: false,
+      style: { variables: { water: 0, metersPerUnit: METERS_PER_DEGREE }, color: shadedTerrain },
+    });
     this.waterLevel = 0;
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
@@ -120,6 +130,7 @@ export class FlatView {
     for (const feature of this.annotations.getFeatures()) feature.getGeometry().transform(this.projection, projection);
     this.projection = projection;
     this.extent = extent;
+    this.detail.updateStyleVariables({ metersPerUnit: getProjection(projection).getMetersPerUnit() });
     this.map.setView(new View({
       projection,
       center: [0, 0],

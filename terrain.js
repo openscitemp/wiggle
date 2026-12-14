@@ -1,60 +1,63 @@
-import { axis, bilinear, ElevationSources, WORLD } from "./elevation-sources.js";
+import { ElevationSources } from "./elevation-sources.js?v=7";
+import { fromArrayBuffer } from "./vendor/geotiff.min.js?v=7";
+import { ATLANTIC, WORLD, TerrainGrid, atlanticLongitudes, axis, wrapLongitude } from "./terrain-grid.js?v=7";
 
-export const EARTH_RADIUS_M = 6_371_009;
-export const ATLANTIC = Object.freeze({ latitude: 35, west: -83.5, east: -1 });
-
-export function wrapLongitude(longitude) {
-  if (longitude >= -180 && longitude < 180) return longitude;
-  return ((longitude + 180) % 360 + 360) % 360 - 180;
+async function fetchOverview(info, url) {
+  const response = await fetch(new URL(info.overviewUrl ?? info.file, url));
+  if (!response.ok) throw new Error("The elevation overview could not be loaded.");
+  const data = await response.arrayBuffer();
+  if (!info.overviewUrl) return data;
+  const image = await (await fromArrayBuffer(data)).getImage();
+  if (image.getWidth() !== info.width || image.getHeight() !== info.height
+    || !image.getBoundingBox().every((value, i) => Math.abs(value - WORLD[i]) < 1e-6)) {
+    throw new Error("The elevation overview grid does not match its catalogue.");
+  }
+  const heights = await image.readRasters({ samples: [0], interleave: true });
+  if (!heights.some(value => value < 0) || !heights.some(value => value > 0)) {
+    throw new Error("The elevation overview is missing land or seafloor values.");
+  }
+  return Float32Array.from(heights);
 }
 
-export class Terrain {
-  static async load(url, track) {
+export class Terrain extends TerrainGrid {
+  static async load(url) {
     const manifest = await fetch(url);
     if (!manifest.ok) throw new Error("The terrain manifest could not be loaded.");
     const info = await manifest.json();
-    if (typeof info.file !== "string") throw new Error("Missing terrain data file.");
-
-    const data = await fetch(new URL(info.file, url));
-    if (!data.ok) throw new Error("The elevation grid could not be loaded.");
-    return new Terrain(info, await data.arrayBuffer(), url, track);
+    if (typeof (info.overviewUrl ?? info.file) !== "string") throw new Error("Missing elevation overview.");
+    return new Terrain(info, await fetchOverview(info, url), url);
   }
 
   constructor(info, data, baseUrl, track = (load) => load()) {
     const { width, height, units, horizontalCrs, verticalDatum } = info;
     if (!Number.isInteger(width) || width < 2 || !Number.isInteger(height) || height < 2
       || units !== "m" || horizontalCrs !== "EPSG:4326" || verticalDatum !== "EGM2008"
-      || data.byteLength !== 2 * width * height) {
+      || (data instanceof Float32Array ? data.length !== width * height : data.byteLength !== 2 * width * height)) {
       throw new Error("Expected a complete geographic elevation grid in metres relative to EGM2008.");
     }
 
-    this.info = info;
+    let heights = data;
+    if (!(data instanceof Float32Array)) {
+      const view = new DataView(data);
+      heights = Float32Array.from({ length: width * height }, (_, i) => view.getInt16(2 * i, true));
+    }
+    super(info, heights);
     this.overview = { name: info.name, citationUrl: info.citationUrl, arcSeconds: 360 * 3600 / width };
     const legacy = info.sourceUrl ? [{ ...this.overview, url: info.sourceUrl, arcSeconds: 60, bounds: WORLD }] : [];
     this.mosaic = new ElevationSources(info.sources ?? legacy, baseUrl, track);
     this.sources = [this.overview, ...this.mosaic.sources];
-    this.heights = new Float32Array(width * height);
-    const input = new DataView(data);
-    // The global overview smooths extremes still present in the finer grids.
+    // The overview smooths extremes still present in the finer grids.
     let min = this.mosaic.sources.length ? -11000 : 0;
     let max = this.mosaic.sources.length ? 9000 : 0;
-    for (let i = 0; i < this.heights.length; i++) {
-      const elevation = input.getInt16(2 * i, true);
-      this.heights[i] = elevation;
+    for (const elevation of this.heights) {
+      if (!Number.isFinite(elevation)) {
+        throw new Error("The elevation overview has invalid values.");
+      }
       min = Math.min(min, elevation);
       max = Math.max(max, elevation);
     }
     this.minWaterLevel = 1000 * Math.floor(min / 1000);
     this.maxWaterLevel = 1000 * Math.ceil(max / 1000);
-    this.readOverview = (col, row) => this.heights[row * width + (col + width) % width];
-  }
-
-  elevationAt(longitude, latitude) {
-    const { width, height } = this.info;
-    // The overview wraps longitude and extends the outer rows to the poles.
-    const x = (wrapLongitude(longitude) + 180) / 360 * width - 0.5;
-    const y = Math.min(height - 1, Math.max(0, (90 - latitude) / 180 * height - 0.5));
-    return bilinear(this.readOverview, x, y, Math.floor(x) + 1, Math.min(height - 1, Math.floor(y) + 1));
   }
 
   async samples(longitudes, latitudes, spacing, signal) {
@@ -76,28 +79,11 @@ export class Terrain {
     const { heights, provenance } = await this.samples([wrapLongitude(longitude)], [latitude], 0);
     return { elevation: heights[0], source: this.sources[provenance[0]] };
   }
-}
 
-function atlanticLongitudes(spacing) {
-  const first = Math.floor((ATLANTIC.west + 180) / spacing - 0.5) + 1;
-  const longitudes = [ATLANTIC.west];
-  for (let column = first; (column + 0.5) * spacing - 180 < ATLANTIC.east; column++) {
-    longitudes.push((column + 0.5) * spacing - 180);
+  async profile() {
+    const spacing = 15;
+    const longitudes = Float64Array.from(atlanticLongitudes(spacing / 3600));
+    const { heights } = await this.samples(longitudes, [ATLANTIC.latitude], spacing);
+    return { longitudes, heights };
   }
-  longitudes.push(ATLANTIC.east);
-  return longitudes;
-}
-
-export function sampleAtlantic(terrain) {
-  return atlanticLongitudes(360 / terrain.info.width).map((longitude) => ({
-    longitude,
-    elevation: terrain.elevationAt(longitude, ATLANTIC.latitude),
-  }));
-}
-
-export async function loadAtlantic(terrain) {
-  const spacing = 15;
-  const longitudes = atlanticLongitudes(spacing / 3600);
-  const { heights } = await terrain.samples(longitudes, [ATLANTIC.latitude], spacing);
-  return longitudes.map((longitude, i) => ({ longitude, elevation: heights[i] }));
 }

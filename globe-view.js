@@ -1,4 +1,4 @@
-import { ATLANTIC, EARTH_RADIUS_M } from "./terrain.js?v=6";
+import { ATLANTIC, EARTH_RADIUS_M } from "./terrain-grid.js?v=7";
 import { duringLoad } from "./loading.js";
 
 const HEIGHT_SCALE = 8;
@@ -101,7 +101,7 @@ export class GlobeView {
   loadTile(rectangle) {
     const { west, south, east, north } = rectangle;
     const bounds = [west, south, east, north].map(this.cesium.Math.toDegrees);
-    return duringLoad(() => this.terrain.tile(bounds, TILE_SIZE, TILE_SIZE, true));
+    return this.terrain.tile(bounds, TILE_SIZE, TILE_SIZE, true);
   }
 
   surfacePoint({ longitude, latitude }) {

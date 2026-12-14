@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
-const overview = { ...manifest, sourceUrl: undefined, sources: [] };
+const overview = { ...manifest, overviewUrl: undefined, sourceUrl: undefined, file: "test-overview.i16", sources: [] };
 const publishedUrl = process.env.WIGGLE_URL;
 const screenshots = process.env.WIGGLE_SCREENSHOTS;
 const modes = ["Flat map", "Globe", "Cross-section"];
@@ -127,6 +127,16 @@ function fixture({ longitude, eastWestRadius, northSouthRadius }) {
   };
 }
 
+const baseline = fixture({ longitude: -92, eastWestRadius: 12, northSouthRadius: 9 });
+for (const [longitude, elevation] of [[-76, -16], [-60, -4592]]) {
+  for (let y = 51; y < 59; y++) {
+    for (let x = longitude + 176; x < longitude + 184; x++) {
+      baseline.data.writeInt16LE(elevation, 2 * (y * baseline.info.width + x));
+    }
+  }
+}
+baseline.info.name = "Test overview";
+
 let browser;
 try {
   if (!publishedUrl) await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -139,18 +149,19 @@ try {
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  let replacement = { info: overview };
+  let replacement = baseline;
   const boot = Promise.withResolvers();
-  await page.route("**/terrain/etopo-2022.json*", async (route) => {
+  await page.context().route("**/terrain/etopo-2022.json*", async (route) => {
     await boot.promise;
     await route.fulfill({ json: replacement.info });
   });
-  await page.route("**/terrain/etopo-2022.i16", (route) =>
-    replacement.data ? route.fulfill({ body: replacement.data }) : route.continue());
+  await page.context().route("**/terrain/test-overview.i16", (route) => route.fulfill({ body: replacement.data }));
+  const terrainWorker = page.waitForEvent("worker");
   const navigation = page.goto(url);
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor();
   boot.resolve();
   await navigation;
+  assert.match((await terrainWorker).url(), /terrain-worker\.js/);
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
   assert.ok(await page.evaluate(() => document.elementFromPoint(1170, 380).closest("#flat-map")));
@@ -230,7 +241,8 @@ try {
   console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
 
   const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await touch.route("**/terrain/etopo-2022.json*", (route) => route.fulfill({ json: overview }));
+  await touch.context().route("**/terrain/etopo-2022.json*", (route) => route.fulfill({ json: baseline.info }));
+  await touch.context().route("**/terrain/test-overview.i16", (route) => route.fulfill({ body: baseline.data }));
   await touch.goto(url);
   await touch.locator("#loading").waitFor({ state: "hidden" });
   const input = await touch.context().newCDPSession(touch);
@@ -357,7 +369,7 @@ try {
   }));
   const uncork = Promise.withResolvers();
   let ranges = 0;
-  await page.route(sourceUrl, async (route) => {
+  await page.context().route(sourceUrl, async (route) => {
     const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range);
     const start = Number(first);
     const end = Math.min(Number(last), file.length - 1);
@@ -369,7 +381,7 @@ try {
       body: file.subarray(start, end + 1),
     });
   });
-  replacement = { info: { ...overview, sources: [{
+  replacement = { data: baseline.data, info: { ...baseline.info, sources: [{
     name: "Test GeoTIFF", citationUrl: manifest.citationUrl, url: sourceUrl,
     bounds, arcSeconds: 60,
   }] } };

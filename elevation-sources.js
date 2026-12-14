@@ -1,44 +1,31 @@
-import { fromGeoTIFF } from "./vendor/rendering.min.js?v=5";
+import { fromUrl } from "./vendor/geotiff.min.js?v=7";
+import { bilinear } from "./terrain-grid.js?v=7";
 
-export const WORLD = [-180, -90, 180, 90];
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-export function bilinear(read, x, y, east, south) {
-  const col = Math.floor(x);
-  const row = Math.floor(y);
-  const dx = x - col;
-  const dy = y - row;
-  const mix = (a, b, amount) => amount === 0 ? a : a + (b - a) * amount;
-  return mix(mix(read(col, row), read(east, row), dx),
-    mix(read(col, south), read(east, south), dx), dy);
-}
-
-export function axis(start, end, count, edges) {
-  if (count === 1) return [(start + end) / 2];
-  const step = (end - start) / (edges ? count - 1 : count);
-  return Array.from({ length: count }, (_, i) => edges && i === count - 1
-    ? end : start + (i + (edges ? 0 : 0.5)) * step);
-}
-
-function tiles(source, longitudes, latitudes) {
+function tiles(source, longitudes, latitudes, coverage) {
   if (!source.degreesPerTile) return [source];
   const step = source.degreesPerTile;
-  const west = (lon) => Math.min(180 - step, Math.floor(lon / step) * step);
-  const south = (lat) => Math.min(90 - step, Math.floor(lat / step) * step);
+  const west = (lon) => clamp(Math.floor(lon / step) * step, -180, 180 - step);
+  const south = (lat) => clamp(Math.floor(lat / step) * step, -90, 90 - step);
   const matches = [];
   for (let x = west(longitudes[0]); x <= west(longitudes.at(-1)); x += step) {
     for (let y = south(latitudes.at(-1)); y <= south(latitudes[0]); y += step) {
+      const index = (y + 90) * 360 + x + 180;
+      if (coverage && !(coverage[index >> 3] & (1 << (index % 8)))) continue;
       const north = y + step;
-      const row = `${north < 0 ? "S" : "N"}${String(Math.abs(north)).padStart(2, "0")}`;
+      const latitude = source.tileLatitude === "south" ? y : north;
+      const row = `${latitude < 0 ? "S" : "N"}${String(Math.abs(latitude)).padStart(2, "0")}`;
       const col = `${x < 0 ? "W" : "E"}${String(Math.abs(x)).padStart(3, "0")}`;
-      matches.push({ url: source.url.replace("{tile}", row + col), bounds: [x, y, x + step, north] });
+      const url = source.url.replace("{tile}", row + col).replace("{lat}", row).replace("{lon}", col);
+      matches.push({ url, bounds: [x, y, x + step, north] });
     }
   }
   return matches;
 }
 
 async function openImage(url) {
-  const image = await (await fromGeoTIFF(url, { cacheSize: 32 })).getImage();
+  const image = await (await fromUrl(url, { cacheSize: 32 })).getImage();
   const keys = image.getGeoKeys();
   const [dx, dy] = image.getResolution();
   if (keys.GeographicTypeGeoKey !== 4326 || (keys.VerticalCSTypeGeoKey && keys.VerticalCSTypeGeoKey !== 3855)
@@ -48,7 +35,7 @@ async function openImage(url) {
   return image;
 }
 
-async function readWindow(image, [west, south, east, north], signal) {
+async function readWindow(image, [west, south, east, north], signal, zeroIsOcean) {
   const [originX, originY] = image.getOrigin();
   const [dx, dy] = image.getResolution();
   const width = image.getWidth();
@@ -66,7 +53,7 @@ async function readWindow(image, [west, south, east, north], signal) {
   const nodata = image.getGDALNoData();
   const read = (col, row) => {
     const cell = data[(row - top) * (right - left) + col - left];
-    return cell === nodata ? NaN : cell;
+    return cell === nodata || (zeroIsOcean && cell === 0) ? NaN : cell;
   };
   const extent = image.getBoundingBox();
   return (longitude, latitude) => {
@@ -80,8 +67,9 @@ async function readWindow(image, [west, south, east, north], signal) {
 
 export class ElevationSources {
   constructor(sources, baseUrl, track) {
-    if (sources.length > 255 || sources.some(({ url, arcSeconds, bounds, degreesPerTile }) =>
+    if (sources.length > 255 || sources.some(({ url, arcSeconds, bounds, degreesPerTile, coverage }) =>
       typeof url !== "string" || !Number.isFinite(arcSeconds) || arcSeconds <= 0
+      || (coverage && (degreesPerTile !== 1 || typeof coverage !== "string"))
       || (degreesPerTile
         ? !Number.isInteger(degreesPerTile) || degreesPerTile <= 0 || 180 % degreesPerTile !== 0
         : bounds?.length !== 4 || !bounds.every(Number.isFinite)))) {
@@ -91,9 +79,24 @@ export class ElevationSources {
     this.baseUrl = baseUrl;
     this.track = track;
     this.images = new Map();
+    this.coverage = new Map();
   }
 
-  async window(url, bounds, signal) {
+  coverageFor(source) {
+    if (!source.coverage) return null;
+    const url = new URL(source.coverage, this.baseUrl).href;
+    if (!this.coverage.has(url)) {
+      this.coverage.set(url, this.track(async () => {
+        const response = await fetch(url);
+        if (!response.ok) return null;
+        const data = new Uint8Array(await response.arrayBuffer());
+        return data.length === 8100 ? data : null;
+      }).catch(() => null));
+    }
+    return this.coverage.get(url);
+  }
+
+  async window(url, bounds, signal, zeroIsOcean) {
     const href = new URL(url, this.baseUrl).href;
     let image = this.images.get(href);
     this.images.delete(href);
@@ -104,7 +107,7 @@ export class ElevationSources {
     this.images.set(href, image);
     if (this.images.size > 24) this.images.delete(this.images.keys().next().value);
     try {
-      return await readWindow(await image, bounds, signal);
+      return await readWindow(await image, bounds, signal, zeroIsOcean);
     } catch (error) {
       if (signal?.aborted) throw error;
       return null;
@@ -118,8 +121,9 @@ export class ElevationSources {
     let missing = heights.length;
     for (const [id, source] of this.sources.entries()) {
       if (spacing > 2 * source.arcSeconds) continue;
+      const coverage = await this.coverageFor(source);
       const windows = [];
-      for (const { url, bounds: [west, south, east, north] } of tiles(source, longitudes, latitudes)) {
+      for (const { url, bounds: [west, south, east, north] } of tiles(source, longitudes, latitudes, coverage)) {
         const left = longitudes.findIndex(lon => lon >= west);
         const right = longitudes.findLastIndex(lon => lon <= east);
         const top = latitudes.findIndex(lat => lat <= north);
@@ -131,7 +135,8 @@ export class ElevationSources {
         });
         if (!needsData) continue;
         const extent = [longitudes[left], latitudes[bottom], longitudes[right], latitudes[top]];
-        windows.push({ left, right, top, bottom, sampler: this.track(() => this.window(url, extent, signal)) });
+        windows.push({ left, right, top, bottom,
+          sampler: this.track(() => this.window(url, extent, signal, source.zeroIsOcean)) });
       }
       const samplers = await Promise.all(windows.map(({ sampler }) => sampler));
       for (const [index, { left, right, top, bottom }] of windows.entries()) {

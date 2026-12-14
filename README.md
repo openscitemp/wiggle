@@ -17,29 +17,22 @@ npm test
 npm run test:browser
 ```
 
-The browser check serves the app under `/wiggle/`. Set `WIGGLE_URL` to check a deployed copy. It checks the full-viewport views, startup and source loading, water coverage at two levels, pinch and browser zoom recovery, two changing terrain states, and a GeoTIFF served with HTTP range responses.
+The browser check serves the app under `/wiggle/`. Set `WIGGLE_URL` to check a deployed copy. It checks the terrain worker, full-viewport views, loading, water coverage at two levels, pinch and browser zoom recovery, two changing terrain states, and a GeoTIFF served with HTTP range responses.
 
 ## Terrain and water
 
-All sources use WGS84 geographic coordinates and EGM2008 elevations in metres. [The manifest](terrain/etopo-2022.json) records footprints, published URLs, and checksums for the on-site files.
+All sources use WGS84 geographic coordinates and EGM2008 elevations in metres. [The manifest](terrain/etopo-2022.json) records their footprints and published endpoints. The browser fetches elevation rasters at runtime. The repository stores source metadata and tile availability indexes.
 
 | Source | Spacing | Coverage and surface |
 | --- | --- | --- |
-| [NOAA ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) | 10′, 60″, 15″ | Global land, ice surface, and seafloor. The bundled overview is averaged from the 60″ grid. |
+| [NOAA ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) | 10′, 60″, 15″ | Global land, ice surface, and seafloor. The overview requests a 10′ GeoTIFF from NOAA’s image service, locked to the ETOPO 2022 surface raster. |
 | [NOAA Coastal Relief Model, Vol. 7](https://www.ncei.noaa.gov/products/coastal-relief-model) | 1″ | Golden Gate and nearby coast, with signed ground and seabed elevations. |
-| [Copernicus GLO-30 Public](https://registry.opendata.aws/copernicus-dem/) | 1″ | Inland subsets around the Swiss Alps and Everest. This surface model includes features such as vegetation and buildings. |
+| [Copernicus DEM, via OpenTopography](https://doi.org/10.5069/G9028PQB) | 3″, 1″ | Global land coverage where the 90 m and 30 m tiles are published. This surface model includes vegetation and buildings. |
 
-The flat map and globe request the same elevation mosaic at the spacing of their terrain tiles. Higher-resolution cells take priority inside their coverage and the next available source fills gaps. Both map engines use HTTP ranges to fetch relevant GeoTIFF blocks. The fixed Atlantic view uses the same mosaic at 15″ sampling, and the inspector reports the best available source for the selected location.
+The flat map and globe request the same elevation mosaic at the spacing of their terrain tiles. A Web Worker fetches, decodes, and merges the relevant GeoTIFF ranges, then transfers the elevation arrays to the views. Finer coverage takes priority and the next available source fills gaps. Copernicus encodes ocean surfaces as zero, so those cells use the underlying relief grid. Negative land elevations are retained. The flat map shades local slopes in its detail layer. The Atlantic transect uses the same mosaic at 15″ sampling, and the inspector reports the source and spacing of the selected elevation.
 
 Water coverage is an elevation comparison. All cells below the selected level are shown as water, including connected ocean and isolated terrain depressions. The grid shows regional relief, and city locations are geographic reference points at that scale. The globe exaggerates radial relief eightfold for visibility. The cross-section uses separate distance and elevation axes.
 
-Install Rasterio to rebuild the overview and crop the regional files. Use each regional entry’s `originalUrl` with the requested bounds below.
-
-```sh
-python3 tools/prepare-terrain.py ETOPO_2022_v1_60s_N90W180_surface.tif
-python3 tools/prepare-region.py "$CRM_URL" -122.59 37.73 -122.43 37.89 terrain/golden-gate.tif
-python3 tools/prepare-region.py "$ALPS_URL" 7.81 46.47 7.99 46.65 terrain/swiss-alps.tif
-python3 tools/prepare-region.py "$EVEREST_URL" 86.81 27.83 86.99 27.99 terrain/himalaya.tif
-```
+Refresh the Copernicus tile indexes from the OpenTopography listings with `python3 tools/index-copernicus.py`. To add a regional patch, publish its WGS84/EGM2008 GeoTIFF at a URL that supports HTTP ranges and add its bounds and spacing to the manifest. `tools/prepare-region.py` can crop a published raster for a regional source.
 
 The site ships pinned local builds of OpenLayers, Proj4js, GeoTIFF.js, CesiumJS, and Chart.js. The globe loads the Cesium runtime when first opened. Rebuild the vendor files with `npm run vendor` after installing the pinned development dependencies. Third-party licenses are in [vendor](vendor/).

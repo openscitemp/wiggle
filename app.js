@@ -1,11 +1,11 @@
-import { FlatView } from "./flat-view.js?v=6";
-import { GlobeView } from "./globe-view.js?v=6";
-import { SectionView } from "./section-view.js?v=6";
-import { ATLANTIC, loadAtlantic, Terrain } from "./terrain.js?v=6";
-import { duringLoad } from "./loading.js";
+import { FlatView } from "./flat-view.js?v=7";
+import { GlobeView } from "./globe-view.js?v=7";
+import { SectionView } from "./section-view.js?v=7";
+import { ATLANTIC } from "./terrain-grid.js?v=7";
+import { loadTerrain } from "./terrain-client.js?v=7";
 
 const byId = (id) => document.getElementById(id);
-const terrainSource = new URL("./terrain/etopo-2022.json?v=6", import.meta.url);
+const terrainSource = new URL("./terrain/etopo-2022.json?v=7", import.meta.url);
 const landmarks = [
   { name: "Mid-Atlantic Ridge", longitude: -35, latitude: ATLANTIC.latitude },
   { name: "Carolina shelf", longitude: -76, latitude: ATLANTIC.latitude },
@@ -116,10 +116,10 @@ function start(terrain) {
       select(landmarks[0]);
     }
     if (isSection && terrain.sources.length > 1) {
-      profileRequest ??= loadAtlantic(terrain).then(samples => {
+      profileRequest ??= terrain.profile().then(samples => {
         section.setSamples(samples);
         redraw();
-      });
+      }, () => {});
     }
     byId("flat-map").hidden = next !== "flat";
     byId("map-panel").hidden = next !== "globe";
@@ -176,7 +176,7 @@ function start(terrain) {
 }
 
 try {
-  await duringLoad(async () => start(await Terrain.load(terrainSource, duringLoad)));
+  start(await loadTerrain(terrainSource));
 } catch (error) {
   byId("error").textContent = `Wiggle could not open the Earth view. ${error.message}`;
   byId("error").hidden = false;

@@ -1,4 +1,3 @@
-export { fromUrl as fromGeoTIFF } from "geotiff";
 export { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "chart.js";
 export { default as GeoMap } from "ol/Map.js";
 export { default as View } from "ol/View.js";

@@ -1,5 +1,5 @@
-import { ATLANTIC, EARTH_RADIUS_M, sampleAtlantic } from "./terrain.js?v=6";
-import { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "./vendor/rendering.min.js?v=5";
+import { ATLANTIC, EARTH_RADIUS_M, atlanticLongitudes } from "./terrain-grid.js?v=7";
+import { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "./vendor/rendering.min.js?v=7";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -12,7 +12,8 @@ export class SectionView {
   constructor(surface, terrain, select) {
     this.surface = surface;
     this.select = select;
-    this.setSamples(sampleAtlantic(terrain));
+    const longitudes = atlanticLongitudes(360 / terrain.info.width);
+    this.setSamples({ longitudes, heights: longitudes.map(lon => terrain.elevationAt(lon, ATLANTIC.latitude)) });
     surface.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
@@ -21,8 +22,8 @@ export class SectionView {
     });
   }
 
-  setSamples(samples) {
-    this.rock = samples.map(({ longitude, elevation }) => ({ x: distance(longitude), y: elevation }));
+  setSamples({ longitudes, heights }) {
+    this.rock = Array.from(longitudes, (longitude, index) => ({ x: distance(longitude), y: heights[index] }));
   }
 
   selectAt(longitude) {

@@ -1,24 +1,19 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fromArrayBuffer, writeArrayBuffer } from "geotiff";
-import { ATLANTIC, Terrain, sampleAtlantic } from "../terrain.js";
+import { Terrain } from "../terrain.js";
+import { ATLANTIC, atlanticLongitudes } from "../terrain-grid.js";
 
 const info = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
-const bytes = await readFile(new URL(`../terrain/${info.file}`, import.meta.url));
-const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-const terrain = new Terrain(info, buffer);
+const terrain = new Terrain(info, Float32Array.from({ length: info.width * info.height }, (_, i) => i % 1200 - 600));
 
-test("the checked-in NOAA grid has global coverage and signed elevations", () => {
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), info.sha256);
+test("the overview catalogue describes a public global grid", () => {
+  assert.equal(new URL(info.overviewUrl).protocol, "https:");
   assert.equal(info.width * info.resolutionArcMinutes, 360 * 60);
   assert.equal(info.height * info.resolutionArcMinutes, 180 * 60);
   assert.equal(terrain.overview.arcSeconds, 600);
   assert.ok(terrain.maxWaterLevel >= 8738, "the water control reaches above the Everest source grid");
-  assert.ok(terrain.elevationAt(-60, 35) < -4000, "Atlantic abyssal plain");
-  assert.ok(terrain.elevationAt(142.2, 11.3) < -9000, "Mariana Trench");
-  assert.ok(terrain.elevationAt(86.9, 28) > 4500, "Himalayan terrain");
 });
 
 test("the overview samples cell centres and wraps across the antimeridian", () => {
@@ -37,14 +32,14 @@ test("the overview samples cell centres and wraps across the antimeridian", () =
 });
 
 test("a tile combines finer regional elevations with the global source and falls back at coarser scales", async () => {
-  const region = { name: "Land and coast", url: "region.tif", arcSeconds: 1, bounds: [0, 0, 90, 90] };
+  const region = { name: "Land and coast", url: "region.tif", arcSeconds: 1, bounds: [0, 0, 90, 90], zeroIsOcean: true };
   const global = { name: "Sea floor", url: "global.tif", arcSeconds: 60, bounds: [-180, -90, 180, 90] };
   const baseUrl = new URL("https://test.invalid/terrain/");
   let reads = 0;
   const grid = new Terrain({ ...info, width: 4, height: 2, sources: [region, global] },
     new ArrayBuffer(16), baseUrl, (load) => { reads++; return load(); });
   for (const [source, values, size] of [
-    [region, [90, NaN, -7, -30], [2, 2]],
+    [region, [90, 0, -7, -30], [2, 2]],
     [global, Array(8).fill(-100), [4, 2]],
   ]) {
     const [west, south, east, north] = source.bounds;
@@ -71,24 +66,25 @@ test("a tile combines finer regional elevations with the global source and falls
   assert.equal(reads, beforeOverview, "world-scale tiles never open detailed sources");
 });
 
-test("the published regional grids match their catalogue and include signed coastal samples", async () => {
-  for (const source of info.sources.filter(({ sha256 }) => sha256)) {
-    const file = await readFile(new URL(`../terrain/${source.url}`, import.meta.url));
-    assert.equal(createHash("sha256").update(file).digest("hex"), source.sha256);
-    const tiff = await fromArrayBuffer(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
-    const image = await tiff.getImage();
-    assert.equal(image.getGeoKeys().VerticalCSTypeGeoKey, 3855);
-    const [west, south, east, north] = image.getBoundingBox();
-    const [left, bottom, right, top] = source.bounds;
-    assert.ok(west <= left && south <= bottom + 1e-9 && east + 1e-9 >= right && north + 1e-9 >= top);
-    const values = await image.readRasters({ interleave: true });
-    assert.ok(values.some(value => value > 0));
-    if (source.url === "golden-gate.tif") assert.ok(values.some(value => value < 0));
+test("both published Copernicus catalogues include land across continents and omit open-ocean tiles", async () => {
+  for (const source of info.sources.filter(({ coverage }) => coverage)) {
+    const coverage = await readFile(new URL(`../terrain/${source.coverage}`, import.meta.url));
+    assert.equal(coverage.length, 8100);
+    function hasTile(lon, lat) {
+      const cell = (Math.floor(lat) + 90) * 360 + Math.floor(lon) + 180;
+      return Boolean(coverage[cell >> 3] & (1 << (cell % 8)));
+    }
+    for (const [lon, lat] of [[-112.12, 36.12], [18.45, -33.95], [-73.15, -50.08], [18.95, 69.65],
+      [170.25, -43.75], [110.45, -7.7], [25, -79]]) {
+      assert.ok(hasTile(lon, lat), `${source.name} covers ${lon}, ${lat}`);
+    }
+    assert.equal(hasTile(-140, 0), false);
   }
 });
 
 test("the Atlantic section traces the same latitude grid between source cell centres", () => {
-  const samples = sampleAtlantic(terrain);
+  const samples = atlanticLongitudes(360 / terrain.info.width).map(longitude =>
+    ({ longitude, elevation: terrain.elevationAt(longitude, ATLANTIC.latitude) }));
   assert.equal(samples[0].longitude, ATLANTIC.west);
   assert.equal(samples.at(-1).longitude, ATLANTIC.east);
   for (let i = 1; i < samples.length; i++) {

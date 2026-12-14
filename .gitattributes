@@ -1,2 +1,3 @@
 vendor/rendering.min.js -diff
+vendor/geotiff.min.js -diff
 vendor/cesium/** -diff

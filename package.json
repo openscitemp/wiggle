@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node --test test/terrain.test.js",
     "test:browser": "node test/browser.js",
-    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/rendering.min.js && node tools/vendor-assets.js"
+    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/rendering.min.js && esbuild tools/terrain-entry.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=vendor/geotiff.min.js && node tools/vendor-assets.js"
   },
   "devDependencies": {
     "cesium": "1.148.1",
