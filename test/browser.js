@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdir, readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const manifest = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
+const publishedUrl = process.env.WIGGLE_URL;
+const screenshots = process.env.WIGGLE_SCREENSHOTS;
+const modes = ["Flat map", "Globe", "Cross-section"];
+const mime = {
+  ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
+};
+const server = createServer(async (request, response) => {
+  const prefix = "/wiggle/";
+  const pathname = new URL(request.url, "http://localhost").pathname;
+  const file = resolve(root, pathname.slice(prefix.length) || "index.html");
+  if (!pathname.startsWith(prefix) || !file.startsWith(resolve(root) + sep)) {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": mime[extname(file)] || "application/octet-stream" }).end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+
+function settled(page) {
+  return page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
+async function chooseView(page, mode) {
+  const button = page.getByRole("button", { name: mode, exact: true });
+  await button.click();
+  await settled(page);
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+}
+
+async function verifySample(page, { elevation, coverage, level, coordinates }) {
+  assert.equal(await page.locator("#sample-height").innerText(), elevation);
+  assert.equal(await page.locator("#sample-status").innerText(), coverage);
+  assert.equal(await page.locator("#current-level").innerText(), level);
+  assert.equal(await page.locator("#coordinates").innerText(), coordinates);
+}
+
+async function markerPixel(page, section = false) {
+  const [x, y] = await page.locator(section ? "#profile" : "#map-overlay").evaluate((canvas) => {
+    const width = canvas.width;
+    const height = canvas.height;
+    const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+    let sumX = 0;
+    let sumY = 0;
+    let count = 0;
+    for (let pixel = 0; pixel < width * height; pixel++) {
+      const i = pixel * 4;
+      if (data[i] === 255 && data[i + 1] === 239 && data[i + 2] === 172 && data[i + 3] === 255) {
+        sumX += pixel % width;
+        sumY += Math.floor(pixel / width);
+        count++;
+      }
+    }
+    if (!count) throw new Error("The selected point has no rendered marker.");
+    return [sumX / count * canvas.clientWidth / width, sumY / count * canvas.clientHeight / height];
+  });
+  const image = await page.locator(section ? "#profile" : "#map-panel").screenshot({
+    scale: "css",
+    style: "#map-overlay { visibility: hidden !important; }",
+  });
+  return page.evaluate(async ({ png, x, y }) => {
+    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    return Array.from(context.getImageData(Math.round(x), Math.round(y), 1, 1).data);
+  }, { png: image.toString("base64"), x: x - (section ? 4 : 0), y: y - (section ? 10 : 0) });
+}
+
+function fixture({ longitude, eastWestRadius, northSouthRadius }) {
+  const width = 360;
+  const height = 180;
+  const data = Buffer.alloc(width * height * 2);
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      const dx = (col + 0.5 - 180 - longitude) / eastWestRadius;
+      const dy = (90 - row - 0.5 - 35) / northSouthRadius;
+      const slope = dx * dx + dy * dy;
+      data.writeInt16LE(slope < 1 ? Math.round(900 - 700 * slope) : -1500, (row * width + col) * 2);
+    }
+  }
+  return {
+    data,
+    info: { ...manifest, width, height, resolutionArcMinutes: 60, name: "Test terrain" },
+  };
+}
+
+let browser;
+try {
+  if (!publishedUrl) await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const url = publishedUrl || `http://127.0.0.1:${server.address().port}/wiggle/`;
+  if (screenshots) await mkdir(screenshots, { recursive: true });
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1360, height: 920 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto(url);
+  await page.waitForFunction(() => document.querySelector("#loading").hidden);
+  const location = page.getByLabel("Location", { exact: true });
+  const number = page.getByLabel("Water level in metres");
+
+  for (const waterLevel of [300, -350]) {
+    await number.fill(String(waterLevel));
+    await number.press("Tab");
+    const submerged = waterLevel > 0;
+    for (const mode of ["Flat map", "Cross-section", "Globe", "Cross-section"]) {
+      await chooseView(page, mode);
+      await location.selectOption({ label: "Carolina shelf" });
+      await settled(page);
+      await verifySample(page, {
+        coordinates: "35.00° N, 76.00° W",
+        elevation: "-16 m",
+        coverage: submerged ? "Submerged" : "Exposed",
+        level: submerged ? "+300 m" : "-350 m",
+      });
+      const section = mode === "Cross-section";
+      const [red, green, blue] = await markerPixel(page, section);
+      if (section) {
+        assert.equal(green > 64, submerged, `section shows the shelf's water at ${waterLevel} m`);
+      } else {
+        assert.equal(blue > red, submerged, `${mode} shows the shelf's water at ${waterLevel} m`);
+      }
+      if (screenshots) {
+        await page.screenshot({ path: `${screenshots}/${mode.toLowerCase().replace(" ", "-")}-${waterLevel}.png` });
+      }
+      await location.selectOption({ label: "Western Atlantic basin" });
+      await settled(page);
+      await verifySample(page, {
+        coordinates: "35.00° N, 60.00° W",
+        elevation: "-4,592 m",
+        coverage: "Submerged",
+        level: submerged ? "+300 m" : "-350 m",
+      });
+    }
+  }
+  console.log("Two water levels agree in all three views at two Atlantic locations.");
+
+  await chooseView(page, "Flat map");
+  await page.getByLabel("Flat map projection").selectOption("equal-earth");
+  await location.selectOption({ label: "Carolina shelf" });
+  await settled(page);
+  await verifySample(page, {
+    coordinates: "35.00° N, 76.00° W", elevation: "-16 m", coverage: "Exposed", level: "-350 m",
+  });
+  const [red, , blue] = await markerPixel(page);
+  assert.ok(red > blue, "Equal Earth renders the same exposed location");
+  if (screenshots) await page.screenshot({ path: `${screenshots}/equal-earth.png` });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chooseView(page, "Globe");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await chooseView(page, "Cross-section");
+  if (screenshots) await page.screenshot({ path: `${screenshots}/mobile-section.png`, fullPage: true });
+  console.log("Both flat projections and a narrow viewport render in the default browser.");
+
+  await page.setViewportSize({ width: 1360, height: 920 });
+  let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
+  await page.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: replacement.info }));
+  await page.route("**/terrain/etopo-2022.i16", (route) => route.fulfill({ body: replacement.data }));
+
+  for (const moved of [false, true]) {
+    if (moved) replacement = fixture({ longitude: -35, eastWestRadius: 20, northSouthRadius: 5 });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#loading").hidden);
+    assert.equal(await page.locator("#source").innerText(), "Test terrain");
+    for (const mode of modes) {
+      await chooseView(page, mode);
+      for (const [label, dry] of [["Western Atlantic basin", !moved], ["Mid-Atlantic Ridge", moved]]) {
+        await location.selectOption({ label });
+        await settled(page);
+        assert.equal(await page.locator("#sample-status").innerText(), dry ? "Exposed" : "Submerged");
+        const [r, g, b] = await markerPixel(page, mode === "Cross-section");
+        assert.equal(mode === "Cross-section" ? g <= 64 : r > b, dry, `${mode} draws the replacement terrain`);
+      }
+    }
+    if (moved) {
+      const profile = page.locator("#profile");
+      const { width, height } = await profile.boundingBox();
+      const longitude = -21;
+      const x = 62 + (longitude + 83.5) / 82.5 * (width - 81);
+      await profile.click({ position: { x, y: height / 2 } });
+      await settled(page);
+      assert.equal(await page.locator("#sample-status").innerText(), "Exposed");
+    }
+  }
+  assert.deepEqual(errors, []);
+  console.log("The same loading and view paths render both the displaced and reshaped test terrain.");
+} finally {
+  if (browser) await browser.close();
+  if (server.listening) await new Promise((done) => server.close(done));
+}
