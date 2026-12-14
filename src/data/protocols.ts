@@ -1,19 +1,24 @@
 import type { Bounds, GridInfo } from "../domain/geo.ts";
 
-export interface UrlClientDefinition {
+export interface DriverDefinition {
+  readonly [property: string]: unknown;
+  readonly type: string;
+}
+
+export interface UrlClientDefinition extends DriverDefinition {
   bounds: Bounds;
   type: "url";
   url: string;
 }
 
-export interface TemplateClientDefinition {
+export interface TemplateClientDefinition extends DriverDefinition {
   tileLatitude?: "north" | "south";
   tileSizeDegrees: number;
   type: "template";
   url: string;
 }
 
-export interface S3ClientDefinition {
+export interface S3ClientDefinition extends DriverDefinition {
   endpoint: string;
   key: string;
   tileLatitude?: "north" | "south";
@@ -21,9 +26,10 @@ export interface S3ClientDefinition {
   type: "s3";
 }
 
-export type DataSourceDefinition = S3ClientDefinition | TemplateClientDefinition | UrlClientDefinition;
+export type DataSourceDefinition = DriverDefinition;
+export type DataAdapterDefinition = DriverDefinition;
 
-export interface GeoTiffAdapterDefinition {
+export interface GeoTiffAdapterDefinition extends DriverDefinition {
   type: "geotiff";
   wholeFile?: boolean;
   zeroIsNoData?: boolean;
@@ -38,7 +44,7 @@ export interface SourceMetadata {
 }
 
 export interface RasterSourceDefinition extends SourceMetadata {
-  adapter: GeoTiffAdapterDefinition;
+  adapter: DataAdapterDefinition;
   client: DataSourceDefinition;
   probe: [longitude: number, latitude: number];
 }
@@ -57,9 +63,15 @@ export interface RasterAsset {
   href: string;
 }
 
-export interface DataSourceClient {
-  assetsFor(longitudes: ArrayLike<number>, latitudes: ArrayLike<number>): Promise<RasterAsset[]>;
+export interface DataSourceClient<Query, Asset> {
+  assetsFor(query: Query): Promise<readonly Asset[]>;
 }
+
+export interface SpatialAssetQuery {
+  bounds: Bounds;
+}
+
+export type RasterSourceClient = DataSourceClient<SpatialAssetQuery, RasterAsset>;
 
 export type ElevationSampler = (longitude: number, latitude: number) => number;
 

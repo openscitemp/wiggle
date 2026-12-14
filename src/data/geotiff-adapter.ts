@@ -1,7 +1,7 @@
 import { fromArrayBuffer, fromUrl, type GeoTIFFImage } from "geotiff";
 import { bilinear, type Bounds } from "../domain/geo.ts";
 import type {
-  ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
+  DataAdapterDefinition, ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
 } from "./protocols.ts";
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
@@ -29,6 +29,20 @@ async function fetchFile(url: string): Promise<ArrayBuffer> {
 
 function extentMatches(first: Bounds, second: Bounds): boolean {
   return first.every((value, index) => Math.abs(value - (second[index] ?? Number.NaN)) < 1e-6);
+}
+
+function optionalBoolean(definition: DataAdapterDefinition, property: string): boolean | undefined {
+  const value = definition[property];
+  if (value === undefined || typeof value === "boolean") return value;
+  throw new Error(`${definition.type}.${property} must be a boolean.`);
+}
+
+function geoTiffDefinition(definition: DataAdapterDefinition): GeoTiffAdapterDefinition {
+  return {
+    type: "geotiff",
+    wholeFile: optionalBoolean(definition, "wholeFile"),
+    zeroIsNoData: optionalBoolean(definition, "zeroIsNoData"),
+  };
 }
 
 export class GeoTiffElevationAdapter implements RasterAdapter {
@@ -107,6 +121,31 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   }
 }
 
-export type RasterAdapterFactory = (definition: GeoTiffAdapterDefinition) => RasterAdapter;
+export interface RasterAdapterProvider {
+  create(definition: DataAdapterDefinition): RasterAdapter;
+  type: string;
+}
 
-export const createRasterAdapter: RasterAdapterFactory = definition => new GeoTiffElevationAdapter(definition);
+export type RasterAdapterFactory = (definition: DataAdapterDefinition) => RasterAdapter;
+
+const BUILT_IN_PROVIDERS: readonly RasterAdapterProvider[] = [{
+  type: "geotiff",
+  create: definition => new GeoTiffElevationAdapter(geoTiffDefinition(definition)),
+}];
+
+export function createRasterAdapterFactory(
+  extensions: readonly RasterAdapterProvider[] = [],
+): RasterAdapterFactory {
+  const providers = new Map<string, RasterAdapterProvider>();
+  for (const provider of [...BUILT_IN_PROVIDERS, ...extensions]) {
+    if (providers.has(provider.type)) throw new Error(`Duplicate raster adapter ${provider.type}.`);
+    providers.set(provider.type, provider);
+  }
+  return definition => {
+    const provider = providers.get(definition.type);
+    if (!provider) throw new Error(`Unsupported raster adapter ${definition.type}.`);
+    return provider.create(definition);
+  };
+}
+
+export const createRasterAdapter = createRasterAdapterFactory();

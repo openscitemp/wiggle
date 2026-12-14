@@ -1,7 +1,6 @@
 import type {
-  DataSourceDefinition, GeoTiffAdapterDefinition, OverviewDefinition, RasterSourceDefinition, TerrainManifest,
+  DriverDefinition, OverviewDefinition, RasterSourceDefinition, TerrainManifest,
 } from "./protocols.ts";
-import type { Bounds } from "../domain/geo.ts";
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -32,21 +31,6 @@ function integer(value: unknown, label: string): number {
   return number;
 }
 
-function bounds(value: unknown, label: string): Bounds {
-  if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) {
-    throw new Error(`${label} must contain four finite coordinates.`);
-  }
-  const [west, south, east, north] = value as number[];
-  if (west === undefined || south === undefined || east === undefined || north === undefined
-    || west >= east || south >= north) throw new Error(`${label} is not ordered.`);
-  return [west, south, east, north];
-}
-
-function tileLatitude(value: unknown, label: string): "north" | "south" | undefined {
-  if (value === undefined || value === "north" || value === "south") return value;
-  throw new Error(`${label} must be north or south.`);
-}
-
 function probe(value: unknown, label: string): [longitude: number, latitude: number] {
   if (!Array.isArray(value) || value.length !== 2 || !value.every(Number.isFinite)) {
     throw new Error(`${label} must contain longitude and latitude.`);
@@ -58,42 +42,9 @@ function probe(value: unknown, label: string): [longitude: number, latitude: num
   return [longitude, latitude];
 }
 
-function clientDefinition(value: unknown, label: string): DataSourceDefinition {
-  const client = record(value, label);
-  const type = text(client.type, `${label}.type`);
-  if (type === "url") {
-    return { type, url: text(client.url, `${label}.url`), bounds: bounds(client.bounds, `${label}.bounds`) };
-  }
-  if (type === "template") {
-    return {
-      type,
-      url: text(client.url, `${label}.url`),
-      tileSizeDegrees: integer(client.tileSizeDegrees, `${label}.tileSizeDegrees`),
-      tileLatitude: tileLatitude(client.tileLatitude, `${label}.tileLatitude`),
-    };
-  }
-  if (type === "s3") {
-    return {
-      type,
-      endpoint: text(client.endpoint, `${label}.endpoint`),
-      key: text(client.key, `${label}.key`),
-      tileSizeDegrees: integer(client.tileSizeDegrees, `${label}.tileSizeDegrees`),
-      tileLatitude: tileLatitude(client.tileLatitude, `${label}.tileLatitude`),
-    };
-  }
-  throw new Error(`${label}.type is unsupported.`);
-}
-
-function adapterDefinition(value: unknown, label: string): GeoTiffAdapterDefinition {
-  const adapter = record(value, label);
-  if (adapter.type !== "geotiff") throw new Error(`${label}.type is unsupported.`);
-  if (adapter.zeroIsNoData !== undefined && typeof adapter.zeroIsNoData !== "boolean") {
-    throw new Error(`${label}.zeroIsNoData must be a boolean.`);
-  }
-  if (adapter.wholeFile !== undefined && typeof adapter.wholeFile !== "boolean") {
-    throw new Error(`${label}.wholeFile must be a boolean.`);
-  }
-  return { type: "geotiff", wholeFile: adapter.wholeFile, zeroIsNoData: adapter.zeroIsNoData };
+function driverDefinition(value: unknown, label: string): DriverDefinition {
+  const definition = record(value, label);
+  return { ...definition, type: text(definition.type, `${label}.type`) };
 }
 
 function sourceDefinition(value: unknown, label: string): RasterSourceDefinition {
@@ -105,8 +56,8 @@ function sourceDefinition(value: unknown, label: string): RasterSourceDefinition
     notice: optionalText(source.notice, `${label}.notice`),
     arcSeconds: positive(source.arcSeconds, `${label}.arcSeconds`),
     probe: probe(source.probe, `${label}.probe`),
-    client: clientDefinition(source.client, `${label}.client`),
-    adapter: adapterDefinition(source.adapter, `${label}.adapter`),
+    client: driverDefinition(source.client, `${label}.client`),
+    adapter: driverDefinition(source.adapter, `${label}.adapter`),
   };
 }
 

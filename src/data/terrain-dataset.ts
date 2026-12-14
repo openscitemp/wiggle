@@ -2,14 +2,14 @@ import { TerrainGrid, WORLD, type Bounds } from "../domain/geo.ts";
 import { createRasterAdapter, type RasterAdapterFactory } from "./geotiff-adapter.ts";
 import { parseManifest } from "./manifest.ts";
 import type {
-  DataSourceClient, ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceDefinition,
+  ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
   SourceMetadata, TerrainManifest, TerrainModel,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
 
 interface SourceLayer {
   adapter: RasterAdapter;
-  client: DataSourceClient;
+  client: RasterSourceClient;
   definition: RasterSourceDefinition;
   provenance: number;
 }
@@ -99,7 +99,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     const payload: unknown = await response.json();
     const manifest = parseManifest(payload);
     const client = resolved.sourceClientFactory(manifest.overview.client, url);
-    const assets = await client.assetsFor(Float64Array.of(0), Float64Array.of(0));
+    const assets = await client.assetsFor({ bounds: WORLD });
     const asset = assets[0];
     if (!asset) throw new Error("The terrain overview source returned no asset.");
     const adapter = resolved.adapterFactory(manifest.overview.adapter);
@@ -119,9 +119,13 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     let missing = values.length;
     for (const layer of this.layers) {
       if (query.spacingArcSeconds > 2 * layer.definition.arcSeconds) continue;
-      let assets: RasterAsset[];
+      let assets: readonly RasterAsset[];
       try {
-        assets = await layer.client.assetsFor(query.longitudes, query.latitudes);
+        const west = query.longitudes[0] ?? 0;
+        const east = query.longitudes[query.longitudes.length - 1] ?? 0;
+        const north = query.latitudes[0] ?? 0;
+        const south = query.latitudes[query.latitudes.length - 1] ?? 0;
+        assets = await layer.client.assetsFor({ bounds: [west, south, east, north] });
       } catch (error) {
         if (signal?.aborted) throw error;
         continue;

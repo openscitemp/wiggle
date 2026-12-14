@@ -30,13 +30,13 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
     new URL("https://openscitemp.github.io/wiggle/manifests/terrain.json"),
   );
   const [longitude, latitude] = source.probe;
-  const assets = await client.assetsFor(Float64Array.of(longitude), Float64Array.of(latitude));
+  const assets = await client.assetsFor({ bounds: [longitude, latitude, longitude, latitude] });
   assert.ok(assets.length > 0, `${source.name} did not publish an asset at its probe location.`);
   await Promise.all(assets.map(async asset => {
-    const response = await corsFetch(asset.href, source.adapter.wholeFile
+    const response = await corsFetch(asset.href, source.adapter.wholeFile === true
       ? { method: "HEAD" }
       : { headers: { range: "bytes=0-15" } });
-    if (!source.adapter.wholeFile) {
+    if (source.adapter.wholeFile !== true) {
       assert.equal(response.status, 206, `${source.name} does not support GeoTIFF byte ranges.`);
       assert.match(response.headers.get("content-range") ?? "", /^bytes 0-15\//u);
     }
