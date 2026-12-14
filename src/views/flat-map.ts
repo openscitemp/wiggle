@@ -19,7 +19,7 @@ import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldBatch, VectorTile } from "../fields/protocols.ts";
+import type { FieldBatch } from "../fields/protocols.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -222,7 +222,9 @@ export class FlatMapView {
   }
 
   setField(batch: FieldBatch | undefined): void {
+    const continuingVector = batch?.kind === "vector" && this.fieldBatch?.kind === "vector" && this.vectorFrame !== 0;
     this.fieldBatch = batch;
+    if (continuingVector) return;
     this.fieldFeatures.clear();
     if (this.fieldRaster) {
       this.map.removeLayer(this.fieldRaster);
@@ -265,7 +267,7 @@ export class FlatMapView {
           [batch.positions[index], batch.positions[index + 1]], GEOGRAPHIC, this.projection,
         ))));
       }
-    } else if (batch.kind === "vector") this.animateVectors(batch);
+    } else if (batch.kind === "vector") this.animateVectors();
     this.map.render();
   }
 
@@ -354,15 +356,19 @@ export class FlatMapView {
     }
   }
 
-  private animateVectors(tile: VectorTile): void {
+  private animateVectors(): void {
+    const initial = this.fieldBatch;
+    if (initial?.kind !== "vector") return;
     const particles = Array.from({ length: 900 }, () => ({
-      longitude: tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]),
-      latitude: tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]),
+      longitude: initial.bounds[0] + Math.random() * (initial.bounds[2] - initial.bounds[0]),
+      latitude: initial.bounds[1] + Math.random() * (initial.bounds[3] - initial.bounds[1]),
     }));
     const canvas = this.vectorCanvas;
     const context = canvas.getContext("2d");
     if (!context) return;
     const frame = (): void => {
+      const tile = this.fieldBatch;
+      if (tile?.kind !== "vector") return;
       const ratio = devicePixelRatio;
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));

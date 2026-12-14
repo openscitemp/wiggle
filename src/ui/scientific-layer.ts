@@ -1,6 +1,7 @@
 import type {
   FieldBatch, FieldMetadata, FieldReadRequest, OpenFieldResult, ScientificFieldService,
 } from "../fields/protocols.ts";
+import { ATLANTIC } from "../domain/geo.ts";
 import type { ViewName } from "./widgets.ts";
 
 const MAX_FILE_BYTES = 100 * 1_024 * 1_024;
@@ -47,16 +48,15 @@ export class ScientificLayerController {
     const abort = this.abort = new AbortController();
     const indices = Object.fromEntries(Array.from(this.axes.querySelectorAll<HTMLInputElement>("input[type=range]"))
       .map(input => [input.name, input.valueAsNumber]));
-    const format = opened.metadata.format;
     const currentView = this.view();
     const request: FieldReadRequest = { indices, variableId: this.variable.value || undefined };
-    if (format === "geojson" || format === "shapefile") request.kind = "features";
-    else if (format === "las" || format === "laz" || format === "copc") {
+    if (opened.metadata.defaultKind === "features") request.kind = "features";
+    else if (opened.metadata.defaultKind === "points") {
       request.kind = "points";
       request.width = 1000;
       request.height = 500;
     } else if (currentView === "section") {
-      request.bounds = [-180, -1, 180, 1];
+      request.bounds = [ATLANTIC.west, ATLANTIC.latitude - 1, ATLANTIC.east, ATLANTIC.latitude + 1];
       request.kind = "section";
       request.width = 720;
     }

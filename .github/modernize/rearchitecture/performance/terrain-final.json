@@ -12,11 +12,11 @@
     "consecutiveRuns": 3
   },
   "runs": [
-    { "coldMs": 33.442916999999966, "p50Ms": 10.108916000000136, "p95Ms": 11.643750000000068, "throughputCellsPerSecond": 12965979.735116825 },
-    { "coldMs": 33.175415999999984, "p50Ms": 9.88212499999986, "p95Ms": 10.676042000000052, "throughputCellsPerSecond": 13263544.025197199 },
-    { "coldMs": 32.010625000000005, "p50Ms": 10.618791999999985, "p95Ms": 12.759791999999834, "throughputCellsPerSecond": 12343400.266244993 }
+    { "coldMs": 33.40362499999998, "p50Ms": 10.139083000000028, "p95Ms": 13.715833999999973, "throughputCellsPerSecond": 12927401.81730435 },
+    { "coldMs": 30.738958000000025, "p50Ms": 10.085125000000062, "p95Ms": 12.57466599999998, "throughputCellsPerSecond": 12996566.725746999 },
+    { "coldMs": 32.51754199999999, "p50Ms": 10.22933399999988, "p95Ms": 11.749750000000063, "throughputCellsPerSecond": 12813346.401632944 }
   ],
   "result": "pass",
-  "p95SpeedupRange": [4.532352486623607, 5.416977096942855],
+  "p95SpeedupRange": [4.216431534531564, 4.92196642481753],
   "rawSamples": "Each invocation emitted its sorted 60-sample distribution in the task transcript."
 }

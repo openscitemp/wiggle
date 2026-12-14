@@ -43,6 +43,7 @@ export class GeoTiffFieldDataset implements FieldDataset {
     const height = image.getHeight();
     if (dx === undefined || dy === undefined) throw new FieldError("invalid-metadata", "GeoTIFF affine georeferencing is incomplete.");
     this.metadata = {
+      defaultKind: "scalar",
       format: "geotiff", id: name, name, provenance: [{ id: name, label: name }],
       topology: { affine: [bounds[0], bounds[3], dx, dy], crs: "EPSG:4326", height, kind: "regular", width },
       variables: Array.from({ length: image.getSamplesPerPixel() }, (_, index) => ({

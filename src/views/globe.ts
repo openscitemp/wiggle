@@ -4,7 +4,7 @@ import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldBatch, VectorTile } from "../fields/protocols.ts";
+import type { FieldBatch } from "../fields/protocols.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -140,7 +140,10 @@ export class GlobeView {
   }
 
   setField(batch: FieldBatch | undefined): void {
+    const continuingVector = batch?.kind === "vector" && this.fieldBatch?.kind === "vector"
+      && this.fieldVectorFrame !== 0 && this.fieldLayers !== undefined;
     this.fieldBatch = batch;
+    if (continuingVector) return;
     cancelAnimationFrame(this.fieldVectorFrame);
     this.fieldVectorFrame = 0;
     if (!this.widget || !this.cesium) return;
@@ -186,7 +189,7 @@ export class GlobeView {
           position: this.overlayPoint(longitude, latitude),
         });
       }
-    } else this.animateFieldVectors(batch, layers);
+    } else this.animateFieldVectors(layers);
     this.widget.scene.requestRender();
   }
 
@@ -307,15 +310,19 @@ export class GlobeView {
     return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
   }
 
-  private animateFieldVectors(tile: VectorTile, layers: Cesium.PrimitiveCollection): void {
+  private animateFieldVectors(layers: Cesium.PrimitiveCollection): void {
     if (!this.cesium || !this.widget) return;
+    const initial = this.fieldBatch;
+    if (initial?.kind !== "vector") return;
     const points = layers.add(new this.cesium.PointPrimitiveCollection());
     const particles = Array.from({ length: 900 }, () => ({
-      longitude: tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]),
-      latitude: tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]),
+      longitude: initial.bounds[0] + Math.random() * (initial.bounds[2] - initial.bounds[0]),
+      latitude: initial.bounds[1] + Math.random() * (initial.bounds[3] - initial.bounds[1]),
       point: points.add({ color: this.cesium!.Color.fromCssColorString("#fff1a8"), pixelSize: 2 }),
     }));
     const frame = (): void => {
+      const tile = this.fieldBatch;
+      if (tile?.kind !== "vector") return;
       for (const particle of particles) {
         const vector = vectorAt(tile, particle.longitude, particle.latitude);
         if (vector) {

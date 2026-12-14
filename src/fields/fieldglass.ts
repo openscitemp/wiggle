@@ -95,6 +95,23 @@ function range(values: Float32Array, mask: Uint8Array): [number, number] {
   return min === Number.POSITIVE_INFINITY ? [0, 0] : [min, max];
 }
 
+function validateVector(handle: Handle, east: VariableInfo, north: VariableInfo): void {
+  const pairing = handle.vectorPairing(east.index, north.index);
+  if (pairing === "swapped") {
+    throw new FieldError("invalid-request", `${east.name} is the northward component; select the eastward component first.`);
+  }
+  if (pairing === "not_a_pair") throw new FieldError("invalid-request", `${east.name} and ${north.name} are not one CF vector pair.`);
+  if (pairing === "unknown") {
+    throw new FieldError("invalid-metadata", `${east.name} and ${north.name} need CF standard_name attributes before they can be animated.`);
+  }
+  const mismatch = handle.vectorMismatch(east.index, north.index);
+  const conflict = ([
+    ["level", mismatch.level], ["time", mismatch.time], ["run", mismatch.run],
+    ["ensemble", mismatch.ensemble], ["derived forecast", mismatch.derivedForecast],
+  ] as const).find(([, value]) => value !== null);
+  if (conflict?.[1]) throw new FieldError("invalid-request", `Vector components differ in ${conflict[0]}: ${conflict[1].join(" / ")}.`);
+}
+
 export class FieldglassDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly variables: VariableInfo[];
@@ -108,6 +125,7 @@ export class FieldglassDataset implements FieldDataset {
       units: variable.units ?? undefined,
     }));
     this.metadata = {
+      defaultKind: "scalar",
       format: handle.format() === "zarr" ? "zarr" : "netcdf",
       id: name,
       name,
@@ -157,6 +175,7 @@ export class FieldglassDataset implements FieldDataset {
         if (request.kind !== "vector") return request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels, generation) : scalar;
         const secondVariable = this.variable(request.vectorVariableId);
+        validateVector(this.handle, variable, secondVariable);
         const second = this.decode(secondVariable, request);
         try {
           const north = this.warp(second, request, generation);
@@ -215,6 +234,22 @@ export class FieldglassDataset implements FieldDataset {
     if (vertical < 0) throw new FieldError("invalid-request", `${variable.name} has no CF vertical axis.`);
     const xDim = variable.defaultXDim;
     const indices = sliceIndices(variable, request);
+    const yDim = variable.defaultYDim;
+    const yName = variable.dims[yDim]?.name;
+    if (request.bounds && yName && request.indices?.[yName] === undefined) {
+      const coordinates = this.handle.decodeLine({
+        variable: variable.index, alongDim: yDim, sliceIndices: indices,
+      }, { dtype: "f32" }).coordinates;
+      if (coordinates?.length !== variable.dims[yDim]?.length) {
+        throw new FieldError("invalid-metadata", `${variable.name} needs a latitude coordinate for a geographic section.`);
+      }
+      const target = (request.bounds[1] + request.bounds[3]) / 2;
+      let nearest = 0;
+      for (let index = 1; index < coordinates.length; index++) {
+        if (Math.abs((coordinates[index] ?? target) - target) < Math.abs((coordinates[nearest] ?? target) - target)) nearest = index;
+      }
+      indices[yDim] = nearest;
+    }
     const field = this.handle.decodeSlice({ variable: variable.index, yDim: vertical, xDim, sliceIndices: indices }, { dtype: "f32" });
     try {
       const values = asFloat32(field.values());
@@ -269,6 +304,7 @@ export class ZarrDataset implements FieldDataset {
       throw new FieldError("invalid-metadata", "The Zarr store has no consolidated drawable variables.");
     }
     this.metadata = {
+      defaultKind: "scalar",
       format: "zarr", id: root.href, name: root.href,
       provenance: [{ id: root.href, label: root.href, url: root.href }],
       topology: { crs: "EPSG:4326", kind: "mesh" },
@@ -323,7 +359,9 @@ export class ZarrDataset implements FieldDataset {
         const scalar = this.warp(first.handle, first.field, request, generation);
         if (request.kind !== "vector") return request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels, generation) : scalar;
-        const second = await this.window(this.variable(request.vectorVariableId), request, signal);
+        const secondVariable = this.variable(request.vectorVariableId);
+        validateVector(this.handle, variable, secondVariable);
+        const second = await this.window(secondVariable, request, signal);
         try {
           const north = this.warp(second.handle, second.field, request, generation);
           for (let index = 0; index < scalar.mask.length; index++) scalar.mask[index] &= north.mask[index] ?? 0;

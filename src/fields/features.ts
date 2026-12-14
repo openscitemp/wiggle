@@ -53,6 +53,7 @@ class FeatureDataset implements FieldDataset {
 
   constructor(name: string, format: "geojson" | "shapefile", private readonly collections: readonly FeatureCollection[]) {
     this.metadata = {
+      defaultKind: "features",
       id: name,
       name,
       format,

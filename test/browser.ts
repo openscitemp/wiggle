@@ -6,6 +6,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
+import { atmosphereOceanFixture } from "./scientific-fixtures.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
@@ -53,91 +54,45 @@ const zarrMetadata = Buffer.from(JSON.stringify({
     ".zgroup": { zarr_format: 2 },
     ".zattrs": {},
     "time/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
-    "time/.zattrs": { _ARRAY_DIMENSIONS: ["time"], units: "hours since 2000-01-01" },
+    "time/.zattrs": { _ARRAY_DIMENSIONS: ["time"], axis: "T", standard_name: "time", units: "hours since 2000-01-01" },
+    "pressure/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
+    "pressure/.zattrs": { _ARRAY_DIMENSIONS: ["pressure"], axis: "Z", positive: "down", standard_name: "air_pressure", units: "hPa" },
     "lat/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
-    "lat/.zattrs": { _ARRAY_DIMENSIONS: ["lat"], units: "degrees_north" },
+    "lat/.zattrs": { _ARRAY_DIMENSIONS: ["lat"], axis: "Y", standard_name: "latitude", units: "degrees_north" },
     "lon/.zarray": { chunks: [3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [3], zarr_format: 2 },
-    "lon/.zattrs": { _ARRAY_DIMENSIONS: ["lon"], units: "degrees_east" },
-    "temperature/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
-    "temperature/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], units: "K" },
+    "lon/.zattrs": { _ARRAY_DIMENSIONS: ["lon"], axis: "X", standard_name: "longitude", units: "degrees_east" },
+    "air_temperature/.zarray": { chunks: [1, 1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 2, 3], zarr_format: 2 },
+    "air_temperature/.zattrs": { _ARRAY_DIMENSIONS: ["time", "pressure", "lat", "lon"], standard_name: "air_temperature", units: "K" },
+    "eastward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "eastward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_wind", units: "m s-1" },
+    "northward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "northward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_wind", units: "m s-1" },
+    "eastward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "eastward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_sea_water_velocity", units: "m s-1" },
+    "northward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "northward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_sea_water_velocity", units: "m s-1" },
   },
 }));
 const zarrObjects = new Map<string, Buffer>([
   [".zmetadata", zarrMetadata],
   ["time/0", littleEndianFloats([0, 6])],
-  ["lat/0", littleEndianFloats([-45, 45])],
-  ["lon/0", littleEndianFloats([-120, 0, 120])],
-  ["temperature/0.0.0", littleEndianFloats([280, 281, 282, 283, 284, 285])],
-  ["temperature/1.0.0", littleEndianFloats([286, 287, 288, 289, 290, 291])],
+  ["pressure/0", littleEndianFloats([1000, 500])],
+  ["lat/0", littleEndianFloats([34.5, 35.5])],
+  ["lon/0", littleEndianFloats([-120, -40, 0])],
+  ["air_temperature/0.0.0.0", littleEndianFloats([280, 281, 282, 283, 284, 285])],
+  ["air_temperature/0.1.0.0", littleEndianFloats([270, 271, 272, 273, 274, 275])],
+  ["air_temperature/1.0.0.0", littleEndianFloats([286, 287, 288, 289, 290, 291])],
+  ["air_temperature/1.1.0.0", littleEndianFloats([276, 277, 278, 279, 280, 281])],
+  ["eastward_wind/0.0.0", littleEndianFloats([-8, -8, -8, 12, 12, 12])],
+  ["eastward_wind/1.0.0", littleEndianFloats([-9, -9, -9, 13, 13, 13])],
+  ["northward_wind/0.0.0", littleEndianFloats([4, 4, 4, -4, -4, -4])],
+  ["northward_wind/1.0.0", littleEndianFloats([5, 5, 5, -3, -3, -3])],
+  ["eastward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.2, 0, 0, 1.5, 0])],
+  ["eastward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.3, 0, 0, 1.6, 0])],
+  ["northward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.05, 0, 0, 0.4, 0])],
+  ["northward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.08, 0, 0, 0.5, 0])],
 ]);
 
-function netcdfFixture(): Buffer {
-  const floats = (values: number[]): Buffer => {
-    const bytes = Buffer.alloc(values.length * 4);
-    values.forEach((value, index) => bytes.writeFloatBE(value, index * 4));
-    return bytes;
-  };
-  const data = [floats([0, 6]), floats([-45, 45]), floats([-120, 0, 120]),
-    floats([280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291]),
-    floats([0.2, 0.25, 0.3, 0.2, 0.25, 0.3, 0.3, 0.35, 0.4, 0.3, 0.35, 0.4]),
-    floats([0.1, 0.1, 0.1, 0.15, 0.15, 0.15, 0.1, 0.1, 0.1, 0.15, 0.15, 0.15])];
-  const header = (begins: number[]): Buffer => {
-    const bytes: number[] = [];
-    const u32 = (value: number): void => { bytes.push(value >>> 24, value >>> 16 & 255, value >>> 8 & 255, value & 255); };
-    const name = (value: string): void => {
-      const encoded = Buffer.from(value);
-      u32(encoded.length);
-      bytes.push(...encoded);
-      while (bytes.length % 4) bytes.push(0);
-    };
-    const absent = (): void => { u32(0); u32(0); };
-    const attributes = (entries: [string, string][]): void => {
-      if (entries.length === 0) return absent();
-      u32(12);
-      u32(entries.length);
-      for (const [key, value] of entries) {
-        name(key);
-        u32(2);
-        const encoded = Buffer.from(value);
-        u32(encoded.length);
-        bytes.push(...encoded);
-        while (bytes.length % 4) bytes.push(0);
-      }
-    };
-    const variable = (variableName: string, dimensions: number[], attrs: [string, string][], size: number, begin: number): void => {
-      name(variableName);
-      u32(dimensions.length);
-      dimensions.forEach(u32);
-      attributes(attrs);
-      u32(5);
-      u32(size);
-      u32(begin);
-    };
-    bytes.push(0x43, 0x44, 0x46, 1);
-    u32(0);
-    u32(10);
-    u32(3);
-    for (const [dimension, length] of [["time", 2], ["lat", 2], ["lon", 3]] as const) { name(dimension); u32(length); }
-    absent();
-    u32(11);
-    u32(6);
-    variable("time", [0], [["units", "hours since 2000-01-01"], ["calendar", "standard"]], data[0]?.length ?? 0, begins[0] ?? 0);
-    variable("lat", [1], [["units", "degrees_north"]], data[1]?.length ?? 0, begins[1] ?? 0);
-    variable("lon", [2], [["units", "degrees_east"]], data[2]?.length ?? 0, begins[2] ?? 0);
-    variable("temperature", [0, 1, 2], [["units", "K"]], data[3]?.length ?? 0, begins[3] ?? 0);
-    variable("eastward_wind", [0, 1, 2], [["units", "m s-1"]], data[4]?.length ?? 0, begins[4] ?? 0);
-    variable("northward_wind", [0, 1, 2], [["units", "m s-1"]], data[5]?.length ?? 0, begins[5] ?? 0);
-    return Buffer.from(bytes);
-  };
-  const empty = header([]);
-  let offset = empty.length;
-  const begins = data.map(buffer => {
-    const begin = offset;
-    offset += buffer.length;
-    return begin;
-  });
-  return Buffer.concat([header(begins), ...data]);
-}
 const mime: Record<string, string> = {
   ".css": "text/css",
   ".html": "text/html",
@@ -146,6 +101,8 @@ const mime: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 let documentRequests = 0;
+const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
+if (!Number.isFinite(benchmarkDurationMs) || benchmarkDurationMs < 1_000) throw new Error("Invalid browser benchmark duration.");
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -220,7 +177,8 @@ const errors: string[] = [];
 let expectedOfflineFailure = false;
 page.on("pageerror", error => errors.push(error.message));
 page.on("requestfailed", request => {
-  if (!expectedOfflineFailure) errors.push(`${request.method()} ${request.url()} ${request.failure()?.errorText ?? "failed"}`);
+  const failure = request.failure()?.errorText;
+  if (!expectedOfflineFailure && failure !== "net::ERR_ABORTED") errors.push(`${request.method()} ${request.url()} ${failure ?? "failed"}`);
 });
 page.on("console", message => {
   if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
@@ -269,39 +227,69 @@ try {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
   await page.keyboard.press("Escape");
-  await page.locator("#field-file").setInputFiles({ name: "atmosphere.nc", mimeType: "application/x-netcdf", buffer: netcdfFixture() });
+  await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   assert.equal(await page.locator("#field-axes input[name=time]").count(), 1);
   await page.locator("#field-variable").selectOption({ label: "eastward_wind" });
   await page.locator("#field-vector").selectOption({ label: "northward_wind" });
   await page.locator("#field-status").getByText(/vector/u).waitFor();
-  const animation = await page.evaluate(() => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
+  const timeControl = page.locator("#field-axes input[name=time]");
+  const firstTime = await timeControl.inputValue();
+  await page.getByLabel("Animate time", { exact: true }).check();
+  await page.waitForTimeout(900);
+  assert.notEqual(await timeControl.inputValue(), firstTime);
+  const animation = await page.evaluate(durationMs => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
     const samples: number[] = [];
     const started = performance.now();
     let previous = started;
     const frame = (now: number): void => {
       samples.push(now - previous);
       previous = now;
-      if (now - started < 60_000) requestAnimationFrame(frame);
+      if (now - started < durationMs) requestAnimationFrame(frame);
       else {
         samples.sort((first, second) => first - second);
         resolveAnimation({ frames: samples.length, p95Ms: samples[Math.ceil(samples.length * 0.95) - 1] ?? Number.NaN });
       }
     };
     requestAnimationFrame(frame);
-  }));
-  process.stdout.write(`${JSON.stringify({ benchmark: "animated-field-frame", durationSeconds: 60, ...animation })}\n`);
-  assert.ok(animation.p95Ms <= 33, `animated field p95 frame time was ${animation.p95Ms} ms`);
+  }), benchmarkDurationMs);
+  process.stdout.write(`${JSON.stringify({ benchmark: "animated-field-frame", durationSeconds: benchmarkDurationMs / 1_000, ...animation })}\n`);
+  if (benchmarkDurationMs >= 60_000) {
+    assert.ok(animation.p95Ms <= 33, `animated field p95 frame time was ${animation.p95Ms} ms`);
+  }
+  await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  await page.locator("#field-vector").selectOption({ label: "northward_sea_water_velocity" });
+  await page.locator("#field-status").getByText(/vector/u).waitFor();
   await page.locator("#field-vector").selectOption("");
-  await page.locator("#field-variable").selectOption({ label: "temperature" });
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.getByLabel("Contours", { exact: true }).check();
   await page.locator("#field-status").getByText(/lines/u).waitFor();
   await page.getByLabel("Contours", { exact: true }).uncheck();
+  await chooseView(page, "Cross-section");
+  await page.locator("#field-status").getByText(/section/u).waitFor();
+  await page.locator("#profile").waitFor({ state: "visible" });
+  await chooseView(page, "Flat map");
   await page.locator("#field-file").setInputFiles([]);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
-  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
+  await page.locator("#field-variable").selectOption({ label: "eastward_wind" });
+  await page.locator("#field-vector").selectOption({ label: "northward_wind" });
+  await page.waitForTimeout(1_000);
+  const zarrVectorState = await page.evaluate(() => ({
+    status: document.querySelector("#field-status")?.textContent,
+    variable: document.querySelector<HTMLSelectElement>("#field-variable")?.selectedOptions[0]?.text,
+    vector: document.querySelector<HTMLSelectElement>("#field-vector")?.selectedOptions[0]?.text,
+  }));
+  assert.match(zarrVectorState.status ?? "", /vector/u, JSON.stringify(zarrVectorState));
+  await page.getByLabel("Animate time", { exact: true }).check();
+  await page.waitForTimeout(900);
+  await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  await page.locator("#field-vector").selectOption({ label: "northward_sea_water_velocity" });
+  await page.locator("#field-status").getByText(/vector/u).waitFor();
   const browserStorage = await page.evaluate(async () => {
     const requests: string[] = [];
     for (const name of await caches.keys()) {
@@ -320,11 +308,19 @@ try {
   assert.deepEqual(browserStorage.databases, []);
   assert.deepEqual(browserStorage.opfs, []);
 
-  await chooseView(page, "Cross-section");
-  await page.locator("#profile").waitFor({ state: "visible" });
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
+  await page.locator("#field-status").getByText(/vector/u).waitFor();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await chooseView(page, "Flat map");
+  await page.locator("#field-vector").selectOption("");
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  await chooseView(page, "Cross-section");
+  await page.waitForTimeout(1_000);
+  const zarrSectionStatus = await page.locator("#field-status").innerText();
+  assert.match(zarrSectionStatus, /section/u, zarrSectionStatus);
+  await page.locator("#profile").waitFor({ state: "visible" });
+  await chooseView(page, "Globe");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();

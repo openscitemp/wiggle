@@ -41,6 +41,7 @@ function maxPoints(request: FieldReadRequest): number {
 
 function metadata(name: string, format: "las" | "laz" | "copc", wkt: string, pointCount: number): FieldMetadata {
   return {
+    defaultKind: "points",
     format, id: name, name, provenance: [{ id: name, label: name }], topology: { crs: wkt, kind: "points" },
     variables: [{ axes: [{ length: pointCount, name: "point", role: "other" }], id: "elevation", kind: "scalar", name: "Elevation" },
       { axes: [{ length: pointCount, name: "point", role: "other" }], id: "intensity", kind: "scalar", name: "Intensity" }],

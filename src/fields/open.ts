@@ -5,7 +5,7 @@ import { ByteLruCache } from "./memory.ts";
 import { CopcDataset, LasDataset } from "./points.ts";
 import {
   FieldError, MAX_LOCAL_FILE_BYTES, fieldBatchBytes, type FieldBatch, type FieldDataset, type FieldReadRequest,
-  type FieldSource, type OpenFieldResult, type ScientificFieldService,
+  type FieldSource, type FieldVariable, type OpenFieldResult, type ScientificFieldService,
 } from "./protocols.ts";
 import { openByteSource } from "./sources.ts";
 
@@ -28,6 +28,55 @@ function requestKey(fieldId: number, request: FieldReadRequest): string {
   const indices = Object.entries(request.indices ?? {}).sort(([first], [second]) => first.localeCompare(second));
   return JSON.stringify([fieldId, request.kind, request.variableId, request.vectorVariableId, request.bounds,
     request.width, request.height, request.contourLevels, indices]);
+}
+
+function atIndex(request: FieldReadRequest, axis: string, index: number): FieldReadRequest {
+  return { ...request, indices: { ...request.indices, [axis]: index } };
+}
+
+function timeAxis(dataset: FieldDataset, request: FieldReadRequest): FieldVariable["axes"][number] | undefined {
+  const variable = request.variableId === undefined ? dataset.metadata.variables[0]
+    : dataset.metadata.variables.find(candidate => candidate.id === request.variableId);
+  return variable?.axes.find(axis => axis.role === "time");
+}
+
+function interpolate(first: FieldBatch, second: FieldBatch, fraction: number, generation: number): FieldBatch {
+  if (first.kind !== second.kind) throw new FieldError("invalid-metadata", "Time slices returned different batch kinds.");
+  if (first.kind === "scalar" && second.kind === "scalar") {
+    if (first.values.length !== second.values.length) throw new FieldError("invalid-metadata", "Time slices have different raster shapes.");
+    const values = new Float32Array(first.values.length);
+    const mask = new Uint8Array(first.mask.length);
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (let index = 0; index < values.length; index++) {
+      mask[index] = (first.mask[index] ?? 0) & (second.mask[index] ?? 0);
+      if (mask[index] !== 1) continue;
+      const value = (first.values[index] ?? 0) * (1 - fraction) + (second.values[index] ?? 0) * fraction;
+      values[index] = value;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    return { ...first, generation, mask, max: Number.isFinite(max) ? max : 0, min: Number.isFinite(min) ? min : 0, values };
+  }
+  if (first.kind === "vector" && second.kind === "vector") {
+    if (first.east.length !== second.east.length) throw new FieldError("invalid-metadata", "Time slices have different vector shapes.");
+    const east = new Float32Array(first.east.length);
+    const north = new Float32Array(first.north.length);
+    const mask = new Uint8Array(first.mask.length);
+    for (let index = 0; index < east.length; index++) {
+      mask[index] = (first.mask[index] ?? 0) & (second.mask[index] ?? 0);
+      if (mask[index] !== 1) continue;
+      east[index] = (first.east[index] ?? 0) * (1 - fraction) + (second.east[index] ?? 0) * fraction;
+      north[index] = (first.north[index] ?? 0) * (1 - fraction) + (second.north[index] ?? 0) * fraction;
+    }
+    return { ...first, east, generation, mask, north };
+  }
+  if (first.kind === "section" && second.kind === "section") {
+    if (first.values.length !== second.values.length) throw new FieldError("invalid-metadata", "Time slices have different section shapes.");
+    return { ...first, generation, values: Float32Array.from(first.values,
+      (value, index) => value * (1 - fraction) + (second.values[index] ?? value) * fraction) };
+  }
+  throw new FieldError("invalid-request", "Fractional time selection is available for scalar, vector, and section fields.");
 }
 
 function magic(bytes: Uint8Array): "geotiff" | "netcdf" | "las" | "zip" | "json" | undefined {
@@ -73,6 +122,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
 export class ScientificFieldManager implements ScientificFieldService {
   private readonly cache = new ByteLruCache<string, FieldBatch>(192 * 1_024 * 1_024, () => undefined, 3);
   private readonly datasets = new Map<number, FieldDataset>();
+  private readonly prefetches = new Map<number, { abort: AbortController; timer: ReturnType<typeof setTimeout> }>();
   private generation = 0;
   private nextId = 0;
 
@@ -92,6 +142,29 @@ export class ScientificFieldManager implements ScientificFieldService {
     signal?.throwIfAborted();
     const dataset = this.datasets.get(fieldId);
     if (!dataset) throw new FieldError("invalid-request", `Unknown open field: ${fieldId}.`);
+    const axis = timeAxis(dataset, request);
+    const position = axis === undefined ? undefined : request.indices?.[axis.name] ?? 0;
+    if (axis && position !== undefined && (!Number.isFinite(position) || position < 0 || position > axis.length - 1)) {
+      throw new FieldError("invalid-request", `Time position ${position} is outside dimension ${axis.name}.`);
+    }
+    let result: FieldBatch;
+    if (axis && position !== undefined && !Number.isInteger(position)) {
+      const lower = Math.floor(position);
+      const upper = Math.ceil(position);
+      const first = await this.readExact(fieldId, dataset, atIndex(request, axis.name, lower), signal);
+      const second = await this.readExact(fieldId, dataset, atIndex(request, axis.name, upper), signal);
+      result = interpolate(first, second, position - lower, ++this.generation);
+      this.prefetch(fieldId, dataset, atIndex(request, axis.name, (upper + 1) % axis.length));
+    } else {
+      result = await this.readExact(fieldId, dataset, request, signal);
+      if (axis && position !== undefined && axis.length > 1) {
+        this.prefetch(fieldId, dataset, atIndex(request, axis.name, (position + 1) % axis.length));
+      }
+    }
+    return result;
+  }
+
+  private async readExact(fieldId: number, dataset: FieldDataset, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch> {
     const key = requestKey(fieldId, request);
     const cached = this.cache.get(key);
     if (cached) return cloneBatch(cached);
@@ -101,7 +174,28 @@ export class ScientificFieldManager implements ScientificFieldService {
     return cloneBatch(result);
   }
 
+  private prefetch(fieldId: number, dataset: FieldDataset, request: FieldReadRequest): void {
+    const previous = this.prefetches.get(fieldId);
+    if (previous) {
+      clearTimeout(previous.timer);
+      previous.abort.abort();
+    }
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      void this.readExact(fieldId, dataset, request, abort.signal).catch(() => undefined).finally(() => {
+        if (this.prefetches.get(fieldId)?.abort === abort) this.prefetches.delete(fieldId);
+      });
+    }, 0);
+    this.prefetches.set(fieldId, { abort, timer });
+  }
+
   close(fieldId: number): Promise<void> {
+    const prefetch = this.prefetches.get(fieldId);
+    if (prefetch) {
+      clearTimeout(prefetch.timer);
+      prefetch.abort.abort();
+      this.prefetches.delete(fieldId);
+    }
     const dataset = this.datasets.get(fieldId);
     if (dataset) dataset.close();
     this.datasets.delete(fieldId);
@@ -110,6 +204,11 @@ export class ScientificFieldManager implements ScientificFieldService {
   }
 
   closeAll(): void {
+    for (const { abort, timer } of this.prefetches.values()) {
+      clearTimeout(timer);
+      abort.abort();
+    }
+    this.prefetches.clear();
     for (const dataset of this.datasets.values()) dataset.close();
     this.datasets.clear();
     this.cache.clear();

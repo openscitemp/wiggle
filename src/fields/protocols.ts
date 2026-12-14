@@ -34,6 +34,7 @@ export interface FieldVariable {
 }
 
 export interface FieldMetadata {
+  defaultKind: "features" | "points" | "scalar";
   format: "geotiff" | "geojson" | "las" | "laz" | "copc" | "netcdf" | "shapefile" | "zarr";
   id: string;
   name: string;
