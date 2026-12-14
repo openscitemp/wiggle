@@ -1,9 +1,12 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TemporalCoverageDataset, TerrainMatch,
-  TerrainMatchRequest, TerrainModel,
+  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
+  TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
+import {
+  FieldError, type FieldReadRequest, type FieldSource, type ScientificFieldService,
+} from "../fields/protocols.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -47,16 +50,12 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
   }
 }
 
-export interface WorkerData {
-  snowObservations: Promise<TemporalCoverageDataset>;
+export interface ConnectedData {
+  fields: ScientificFieldService;
   terrain: TerrainModel;
 }
 
-export async function connectData(
-  terrainManifestUrl: URL,
-  snowObservationManifestUrl: URL,
-  track: LoadTracker,
-): Promise<WorkerData> {
+export async function connectData(manifestUrl: URL, track: LoadTracker): Promise<ConnectedData> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
@@ -66,7 +65,9 @@ export async function connectData(
     const response = event.data;
     const request = pending.get(response.id);
     if ("progress" in response) request?.progress(response.progress);
-    else request?.finish(response.ok ? null : new Error(response.error), response.ok ? response.result : undefined);
+    else request?.finish(response.ok ? null : response.error.code
+      ? new FieldError(response.error.code, response.error.message) : new Error(response.error.message),
+    response.ok ? response.result : undefined);
   });
   const fail = (event: ErrorEvent): void => {
     failure = new Error(event.message || "The terrain worker stopped.");
@@ -80,18 +81,17 @@ export async function connectData(
     operation: Operation,
     args: WorkerOperations[Operation]["arguments"],
     signal?: AbortSignal,
-    showProgress = true,
+    transfer: Transferable[] = [],
   ): Promise<WorkerOperations[Operation]["result"]> {
-    const load = (progress: (percentage: number) => void): Promise<WorkerOperations[Operation]["result"]> =>
-      new Promise((resolve, reject) => {
+    return track(progress => new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
-        reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Data request cancelled.")));
+        reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled.")));
         return;
       }
       const id = ++nextId;
       const abort = (): void => {
         worker.postMessage({ id, operation: "cancel" });
-        finish(signal?.reason instanceof Error ? signal.reason : new Error("Data request cancelled."));
+        finish(signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled."));
       };
       const finish = (error: Error | null, value?: unknown): void => {
         pending.delete(id);
@@ -101,13 +101,12 @@ export async function connectData(
       };
       pending.set(id, { finish, progress });
       signal?.addEventListener("abort", abort, { once: true });
-      worker.postMessage({ id, operation, arguments: args });
-      });
-    return showProgress ? track(load) : load(() => undefined);
+      worker.postMessage({ id, operation, arguments: args }, transfer);
+    }));
   }
 
   try {
-    const bootstrap = await request("loadTerrain", [terrainManifestUrl.href]);
+    const bootstrap = await request("load", [manifestUrl.href]);
     const terrain = new WorkerTerrain(
       bootstrap,
       (match, signal) => request("match", [match], signal),
@@ -115,15 +114,20 @@ export async function connectData(
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
-    const snowObservations = request("loadSnowObservations", [snowObservationManifestUrl.href], undefined, false)
-      .then((value): TemporalCoverageDataset => ({
-      ...value,
-      overview: (time, signal) => request("snowObservationOverview", [time], signal),
-      at: (time, location, signal) => request("snowObservationAt", [time, location], signal),
-      }));
-    return { terrain, snowObservations };
+    const fields: ScientificFieldService = {
+      close: fieldId => request("closeField", [fieldId]),
+      open: (source: FieldSource, signal?: AbortSignal) => request("openField", [source], signal,
+        source.kind === "file" ? [source.bytes] : []),
+      read: (fieldId: number, fieldRequest: FieldReadRequest, signal?: AbortSignal) =>
+        request("readField", [fieldId, fieldRequest], signal),
+    };
+    return { fields, terrain };
   } catch (error) {
     worker.terminate();
     throw error;
   }
+}
+
+export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Promise<TerrainModel> {
+  return (await connectData(manifestUrl, track)).terrain;
 }

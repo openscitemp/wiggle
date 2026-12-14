@@ -1,1 +1,1 @@
-export const CACHE_VERSION = "21";
+export const CACHE_VERSION = "22";

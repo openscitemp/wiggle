@@ -1,13 +1,12 @@
-import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient, type GeoTIFFImage } from "geotiff";
-import { bilinear, intersectsBounds, type Bounds } from "../domain/geo.ts";
+import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient } from "geotiff";
+import { intersectsBounds, type Bounds } from "../domain/geo.ts";
 import { detachFetcher, type Fetcher } from "../common/fetch.ts";
+import { GeoTiffSampler } from "../fields/geotiff-grid.ts";
 import type {
-  DataAdapterDefinition, ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
+  DataAdapterDefinition, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
 } from "./protocols.ts";
 import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
 import { optionalBoolean } from "../common/validation.ts";
-
-const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
 class AdapterResponse extends BaseResponse {
   constructor(private readonly response: Response) {
@@ -40,7 +39,7 @@ class AdapterClient extends BaseClient {
   }
 }
 
-async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher): Promise<GeoTIFFImage> {
+async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher, zeroIsNoData: boolean): Promise<GeoTiffSampler> {
   const tiff = wholeFile
     ? await fromArrayBuffer(await fetchFile(url, fetcher))
     : await fromCustomClient(new AdapterClient(url, fetcher), { cacheSize: 32 });
@@ -52,7 +51,7 @@ async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher): Pro
     || dx === undefined || dy === undefined || !(dx > 0 && dy < 0)) {
     throw new Error("Expected a north-up EPSG:4326 terrain grid using EGM2008 elevations.");
   }
-  return image;
+  return new GeoTiffSampler(image, zeroIsNoData);
 }
 
 async function fetchFile(url: string, fetcher: Fetcher): Promise<ArrayBuffer> {
@@ -74,19 +73,19 @@ function geoTiffDefinition(definition: DataAdapterDefinition): GeoTiffAdapterDef
 }
 
 export class GeoTiffElevationAdapter implements RasterAdapter {
-  private readonly images = new Map<string, Promise<GeoTIFFImage>>();
+  private readonly images = new Map<string, Promise<GeoTiffSampler>>();
 
   constructor(private readonly definition: GeoTiffAdapterDefinition, private readonly fetcher: Fetcher) {}
 
   async covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean> {
     signal?.throwIfAborted();
-    const extent = (await this.imageFor(asset.href)).getBoundingBox() as Bounds;
+    const extent = (await this.imageFor(asset.href)).mapper.bounds;
     signal?.throwIfAborted();
     return intersectsBounds(extent, bounds);
   }
 
   async loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array> {
-    const image = await this.imageFor(asset.href);
+    const image = (await this.imageFor(asset.href)).image;
     if (image.getWidth() !== expectation.width || image.getHeight() !== expectation.height
       || !extentMatches(image.getBoundingBox() as Bounds, expectation.bounds)) {
       throw new Error("The terrain overview does not match its declared grid.");
@@ -99,14 +98,18 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
     return values;
   }
 
-  async samplerFor(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null> {
-    return this.readWindow(await this.imageFor(asset.href), bounds, signal);
+  async sampleGrid(
+    asset: RasterAsset, longitudes: Float64Array, latitudes: Float64Array, signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    const { values, mask } = await (await this.imageFor(asset.href)).sampleGrid(longitudes, latitudes, 0, signal);
+    for (let index = 0; index < values.length; index++) if (mask[index] !== 1) values[index] = Number.NaN;
+    return values;
   }
 
-  private imageFor(href: string): Promise<GeoTIFFImage> {
+  private imageFor(href: string): Promise<GeoTiffSampler> {
     let image = this.images.get(href);
     this.images.delete(href);
-    image ??= openImage(href, this.definition.wholeFile === true, this.fetcher);
+    image ??= openImage(href, this.definition.wholeFile === true, this.fetcher, this.definition.zeroIsNoData === true);
     this.images.set(href, image);
     void image.catch(() => {
       if (this.images.get(href) === image) this.images.delete(href);
@@ -116,41 +119,6 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
       if (oldest !== undefined) this.images.delete(oldest);
     }
     return image;
-  }
-
-  private async readWindow(image: GeoTIFFImage, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler> {
-    const [originX, originY] = image.getOrigin();
-    const [dx, dy] = image.getResolution();
-    if (originX === undefined || originY === undefined || dx === undefined || dy === undefined) {
-      throw new Error("Terrain georeferencing is incomplete.");
-    }
-    const width = image.getWidth();
-    const height = image.getHeight();
-    const half = image.pixelIsArea() ? 0.5 : 0;
-    const xAt = (longitude: number): number => clamp((longitude - originX) / dx - half, 0, width - 1);
-    const yAt = (latitude: number): number => clamp((latitude - originY) / dy - half, 0, height - 1);
-    const [west, south, east, north] = bounds;
-    const left = Math.floor(xAt(west));
-    const top = Math.floor(yAt(north));
-    const right = Math.min(width, Math.floor(xAt(east)) + 2);
-    const bottom = Math.min(height, Math.floor(yAt(south)) + 2);
-    const data = await image.readRasters({
-      window: [left, top, right, bottom], samples: [0], interleave: true, signal,
-    });
-    const noData = image.getGDALNoData();
-    const read = (column: number, row: number): number => {
-      const value = data[(row - top) * (right - left) + column - left];
-      return value === undefined || value === noData || (this.definition.zeroIsNoData && value === 0)
-        ? Number.NaN : value;
-    };
-    const extent = image.getBoundingBox() as Bounds;
-    return (longitude, latitude) => {
-      if (longitude < extent[0] - 1e-9 || longitude > extent[2] + 1e-9
-        || latitude < extent[1] - 1e-9 || latitude > extent[3] + 1e-9) return Number.NaN;
-      const x = xAt(longitude);
-      const y = yAt(latitude);
-      return bilinear(read, x, y, Math.min(width - 1, Math.floor(x) + 1), Math.min(height - 1, Math.floor(y) + 1));
-    };
   }
 }
 

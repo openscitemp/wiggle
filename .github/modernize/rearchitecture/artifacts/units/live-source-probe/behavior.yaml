@@ -1,0 +1,45 @@
+unit: live-source-probe
+side_effects:
+  - source_loc: "scripts/check-sources.ts:19"
+    effect: "Makes live public HTTP requests with the deployed Wiggle Origin header."
+    must_preserve: true
+  - source_loc: "scripts/check-sources.ts:55"
+    effect: "Probes all overview and detail sources concurrently and prints a verified-source count."
+    must_preserve: true
+branches:
+  - source_loc: "scripts/check-sources.ts:38"
+    condition: "Source adapter requires the complete file."
+    behavior: "Send HEAD; otherwise request bytes 0-15."
+    must_preserve: true
+  - source_loc: "scripts/check-sources.ts:41"
+    condition: "Source is expected to support range reads."
+    behavior: "Require 206 and a matching Content-Range header."
+    must_preserve: true
+error_paths:
+  - source_loc: "scripts/check-sources.ts:14"
+    trigger: "Response does not allow wildcard or deployed-origin CORS."
+    outcome: "Assertion fails with the source URL."
+    contract: "Non-zero CLI exit."
+    must_preserve: true
+  - source_loc: "scripts/check-sources.ts:23"
+    trigger: "Provider returns non-success status."
+    outcome: "Assertion fails with URL and HTTP status."
+    contract: "Non-zero CLI exit."
+    must_preserve: true
+  - source_loc: "scripts/check-sources.ts:36"
+    trigger: "Source discovery returns no asset at its probe."
+    outcome: "Assertion fails with source name."
+    contract: "Non-zero CLI exit."
+    must_preserve: true
+  - source_loc: "scripts/check-sources.ts:52"
+    trigger: "The source cannot be decoded or sampled at the declared coordinate."
+    outcome: "Assertion fails with source name."
+    contract: "Non-zero CLI exit."
+    must_preserve: true
+concurrency:
+  model: event-loop
+  tx_boundary:
+    source_loc: "scripts/check-sources.ts:55"
+    scope: "All source probes must resolve before the success count is printed."
+    isolation: "concurrent read-only external probes"
+    must_preserve: true

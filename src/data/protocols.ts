@@ -1,4 +1,4 @@
-import type { Bounds, GeoPoint, GridInfo } from "../domain/geo.ts";
+import type { Bounds, GridInfo } from "../domain/geo.ts";
 
 export interface DriverDefinition {
   readonly [property: string]: unknown;
@@ -74,12 +74,6 @@ export interface TerrainManifest {
   sources: RasterSourceDefinition[];
 }
 
-export interface SnowObservationSourceDefinition extends SourceMetadata, DriverDefinition {}
-
-export interface SnowObservationManifest {
-  sources: SnowObservationSourceDefinition[];
-}
-
 export interface RasterAsset {
   bounds?: Bounds;
   href: string;
@@ -107,7 +101,8 @@ export interface GridExpectation {
 export interface RasterAdapter {
   covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean>;
   loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array>;
-  samplerFor(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null>;
+  sampleGrid?(asset: RasterAsset, longitudes: Float64Array, latitudes: Float64Array, signal?: AbortSignal): Promise<Float32Array>;
+  samplerFor?(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null>;
 }
 
 export interface ElevationQuery {
@@ -119,24 +114,6 @@ export interface ElevationQuery {
 export interface ElevationFrame {
   provenance: Uint16Array;
   values: Float32Array;
-}
-
-export interface CoverageFrame {
-  assetUrl: string;
-  nativeArcSeconds: number;
-  source: SourceMetadata;
-  values: Float32Array<ArrayBuffer>;
-  height: number;
-  width: number;
-}
-
-export type CoverageSample =
-  | { status: "available"; value: number }
-  | { status: "outside" | "unknown" };
-
-export interface TemporalPosition {
-  key: string;
-  label: string;
 }
 
 export interface TerrainMatchRequest {
@@ -164,11 +141,4 @@ export interface TerrainModel {
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
   setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]>;
   sourceStates(): Promise<SourceState[]>;
-}
-
-export interface TemporalCoverageDataset {
-  readonly sources: readonly SourceMetadata[];
-  readonly times: readonly TemporalPosition[];
-  overview(timeKey: string, signal?: AbortSignal): Promise<CoverageFrame | null>;
-  at(timeKey: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample>;
 }

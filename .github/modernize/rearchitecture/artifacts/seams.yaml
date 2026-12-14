@@ -1,0 +1,139 @@
+seams:
+  - id: "src/fields/protocols.ts:54"
+    description: "Later main-checkout behavior is reconciled as generic layer and viewport requirements without importing its product-specific coverage architecture."
+    source: declared
+    cut_between:
+      migrated_side: scientific-field-foundation
+      frozen_side: main-checkout-snow-implementation
+    protocol_shift: { from: "snow-specific temporal coverage service and setSnow renderer methods", to: "FieldAxis time selection plus layer-identified FieldBatch rendering and generic inspection" }
+    frozen_side_rule: "Do not cherry-pick, merge, copy, or retain the main checkout's snow dataset, coverage DTOs, HDF5 decoder, manifest, UI naming, setSnow methods, historical/date catalogue, or h5wasm dependency; translate only user-confirmed behavior into the existing field contracts."
+    bridge_points:
+      - at: "main-checkout behavior review to scientific field contracts"
+        from_form: "one built-in daily snow product owns date lookup, decode, inspection, style, and three view paths"
+        to_form: "any field layer owns authoritative axes/metadata and emits a normalized layer ID, batch, and optional style"
+        mapping_rule: "Keep time in FieldAxis and FieldReadRequest indices; keep visibility, style, inspection, and renderer lifecycle in generic FieldLayer/controller/view paths; independently implement viewport cancellation; add no source assets or archive discovery."
+        edge_cases:
+          - "A future categorical layer can request nearest interpolation and its own palette without a renderer source check."
+          - "A future temporal layer may expose only the coordinates present in its authoritative metadata; missing archive dates are not synthesized."
+          - "Current Fieldglass vector and Zarr physical-axis deficiencies remain deferred rather than bypassed."
+        idempotency_retry: "Layer updates replace only the same ID; stale reads and viewport requests are aborted and cannot publish after a newer generation."
+        fallback: "If a product cannot fit authoritative field metadata/read/batch contracts, stop and request an architecture change; do not add a parallel product service."
+        must_preserve: true
+
+  - id: "src/main.ts:52"
+    description: "Scientific-field capabilities and minimal controls migrate while unrelated application-shell behavior stays frozen."
+    source: declared
+    cut_between:
+      migrated_side: terrain-worker-api
+      frozen_side: terrain-explorer-page-shell
+    protocol_shift: { from: "broad TerrainModel and direct view construction", to: "terrain compatibility plus narrow field metadata/read/release capabilities" }
+    frozen_side_rule: "Existing view switching, water controls, inspection, source attribution, responsive widget behavior, keyboard access, and terrain error presentation MUST NOT be refactored except where the accepted field/time/level controls require integration."
+    bridge_points:
+      - at: "src/main.ts composition root to worker client and view constructors"
+        from_form: "one TerrainModel passed directly to all three views"
+        to_form: "TerrainModel compatibility facade plus FieldController render batches passed through shared overlay methods"
+        mapping_rule: "Keep terrain construction and callbacks unchanged; create field controllers after terrain bootstrap; map selected field/time/vertical state to cancellable bulk worker reads; wrap each result in a source-independent layer ID plus optional palette/opacity/interpolation style; add, update, or remove only that ID through the same overlay interface on flat map, globe, and section; release superseded batches after renderer upload."
+        edge_cases:
+          - "Rapid time, level, or view changes cancel stale reads and stale results never replace the latest selection."
+          - "A field error leaves terrain and other overlays usable and is shown through an accessible error surface."
+          - "Changing views reuses metadata but not detached or released buffers."
+          - "A hidden or failed layer removes only its own renderer resources; unrelated layer IDs remain intact."
+          - "Time is a declared axis and cache policy, not permission to add archive discovery or historical datasets."
+        idempotency_retry: "Selection updates are idempotent by request generation; read-only transport may retry only within decoder/source policy and never after cancellation."
+        fallback: "Disable only the failed overlay; preserve terrain and existing view navigation."
+        must_preserve: true
+
+  - id: "src/data/protocols.ts:101"
+    description: "Terrain becomes a scalar-field consumer while generic overlays remain independent of elevation and water semantics."
+    source: declared
+    cut_between:
+      migrated_side: terrain-worker-api
+      frozen_side: terrain-compatibility-contract
+    protocol_shift: { from: "RasterAdapter point sampler and TerrainModel", to: "FieldDataset plus CoordinateMapper, FieldSampler, and transferable render batches" }
+    frozen_side_rule: "Terrain elevation, EGM2008 metres, overview fallback, fine-source priority, source backoff, provenance, water bounds, and existing TerrainModel callers MUST remain behaviorally compatible during foundation cutover."
+    bridge_points:
+      - at: "src/data/terrain-dataset.ts raster adapter calls"
+        from_form: "samplerFor(asset,bounds) returns a point callback used in nested JavaScript loops"
+        to_form: "FieldDataset.read(request) returns one bulk regular tile; TerrainSampler composes the tile into ElevationFrame"
+        mapping_rule: "Keep terrain composition separate, but route every GeoTIFF terrain asset and overlay through the shared GeoTiffCoordinateMapper and GeoTiffSampler bulk window path; compose only finite unmasked values in existing source priority; translate terrain provenance to existing Uint16 manifest indices; fill remaining cells from TerrainGrid overview."
+        edge_cases:
+          - "GeoTIFF PixelIsArea half-cell behavior remains unchanged."
+          - "No-data, configured zero-as-no-data, antimeridian wrap, and boundary interpolation remain explicit."
+          - "A generic overlay never changes terrain water bounds or surface attribution."
+        idempotency_retry: "Reads are side-effect free; retain existing per-source exponential backoff and abort checks."
+        fallback: "Use the existing overview only where current terrain behavior permits it; overlays report missing coverage rather than borrowing terrain."
+        must_preserve: true
+
+  - id: "src/service-worker.ts:29"
+    description: "Application availability remains cached while scientific datasets are transient worker resources."
+    source: declared
+    cut_between:
+      migrated_side: offline-fetch-handler
+      frozen_side: browser-network-and-application-cache
+    protocol_shift: { from: "generic cache-first for all GET and ranges", to: "application-only CacheStorage plus direct scientific fetch" }
+    frozen_side_rule: "Application shell installation, version cleanup, relative service-worker scope, and user-triggered reset MUST remain; no scientific response may be written to any persistent browser store."
+    bridge_points:
+      - at: "service-worker fetch listener and worker ByteSource HTTP requests"
+        from_form: "all requests pass through cacheFirst and cross-origin responses enter wiggle-data-v1"
+        to_form: "recognized application requests use the application cache; scientific URLs and Range requests use fetch without service-worker persistence"
+        mapping_rule: "Classify by same-origin build/manifest allowlist rather than file suffix; return without respondWith for scientific and other cross-origin requests; delete legacy wiggle-data caches during activation; keep runtime bytes only in the field worker's byte-bounded memory cache."
+        edge_cases:
+          - "Same-origin uploaded File objects never enter fetch or CacheStorage."
+          - "Same-origin scientific fixtures and data endpoints must be excluded from application caching."
+          - "Browser HTTP caching is provider-controlled and must not be promoted into application-owned persistence."
+        idempotency_retry: "Activation cleanup is repeatable; scientific GET and Range semantics remain ordinary safe reads."
+        fallback: "On network failure surface a source error; do not substitute stale persisted scientific bytes."
+        must_preserve: true
+
+  - id: "src/data/geotiff-adapter.ts:18"
+    description: "External scientific metadata is authoritative; coordinate semantics are not guessed to make a decoder succeed."
+    source: declared
+    cut_between:
+      migrated_side: terrain-worker-api
+      frozen_side: external-scientific-sources-and-standards
+    protocol_shift: { from: "hardcoded north-up EPSG:4326 terrain assumptions", to: "validated CRS, axis, topology, physical-dimension, and vector-basis metadata" }
+    frozen_side_rule: "Provider bytes and standards-compliant metadata MUST NOT be rewritten or silently reinterpreted by Wiggle; missing or contradictory semantics stop the affected dataset and require user direction."
+    frozen_contract:
+      - method: "Public CORS fetch and optional HTTP byte ranges"
+        source_loc: "scripts/check-sources.ts:19"
+        semantics: "Source availability, redirects, CORS, size, range behavior, validators, and bytes are externally controlled and can change independently of Wiggle."
+        must_preserve: true
+      - method: "Format and CF/CRS metadata"
+        source_loc: "src/data/geotiff-adapter.ts:16"
+        semantics: "Axis order/direction, coordinate reference, vertical coordinate, grid location, masks, units, calendar, and vector basis govern mapping; absence cannot be repaired from variable names alone."
+        must_preserve: true
+    bridge_points:
+      - at: "decoder metadata output to CoordinateMapper creation"
+        from_form: "GeoTIFF-specific key checks followed by inline x/y arithmetic"
+        to_form: "normalized FieldMetadata validated before a topology-specific CoordinateMapper is created"
+        mapping_rule: "Decode native metadata without reordering values; normalize explicit axis roles, units, directions, CRS, grid locations, masks, provenance, time/calendar, and vertical coordinates; select regular/affine, curvilinear, staggered, mesh, or point mapper from declared topology; reject missing required semantics. Vector basis rotation remains blocked behind the documented Fieldglass sprint rather than inferred in the host."
+        edge_cases:
+          - "Longitude wrap and descending axes are metadata transformations, not array-copy requirements."
+          - "When the Fieldglass deferral is removed, staggered u/v components must be collocated before interpolation and vector rotation."
+          - "Pressure is not converted to altitude unless a standards-backed transform and required auxiliary variables exist."
+          - "Unknown calendar, vertical positive direction, or CRS yields a typed metadata error; vector requests remain typed unsupported until Fieldglass supplies authoritative basis metadata."
+        idempotency_retry: "Metadata normalization is deterministic and cached only for the open worker dataset lifetime."
+        fallback: "No scientific fallback; stop the dataset and request architecture/metadata direction as declared by the user."
+        must_preserve: true
+
+  - id: "src/views/flat-map.ts:60"
+    description: "OpenLayers, Cesium, and Chart.js stay specialized render engines behind a common overlay payload boundary."
+    source: inferred
+    cut_between:
+      migrated_side: terrain-explorer-page
+      frozen_side: visualization-engine-internals
+    protocol_shift: { from: "terrain-specific view methods", to: "source-independent scalar/vector/feature/point render batches" }
+    frozen_side_rule: "Do not replace the three incumbent visualization engines or rewrite their terrain behavior unless the required overlay contract cannot meet a measured correctness or performance gate."
+    bridge_points:
+      - at: "field render batch to FlatMapView, GlobeView, and CrossSectionView overlay methods"
+        from_form: "views request TerrainModel samples and construct terrain-only engine objects"
+        to_form: "views receive immutable metadata plus transferable/GPU-ready batches identified by generation"
+        mapping_rule: "Use one layer method keyed by stable layer ID and batch kind rather than decoder/source/product name; scalar tiles become independently styled textures, vector tiles feed shared particle/advection data, contour/features become line batches, point chunks become point batches, and section arrays become composited chart canvases; each view applies only its projection transform and lifecycle."
+        edge_cases:
+          - "Regular scalar tiles upload directly without curvilinear lookup or spatial indexes."
+          - "Globe and flat map use the same east/north vectors but project them independently."
+          - "Renderer upload completion releases transferred CPU buffers unless retained within the three-slice budget."
+          - "Scalar inspection samples the normalized regular batch and mask, never the original provider format."
+        idempotency_retry: "A generation replaces its predecessor atomically; duplicate batches for the same generation do not create duplicate layers."
+        fallback: "Drop an unsupported batch with a typed capability error; never add format-specific view branches."
+        must_preserve: true

@@ -39,8 +39,8 @@ function validateQuery(query: ElevationQuery): void {
   if (longitudes.length === 0 || latitudes.length === 0
     || longitudes.length * latitudes.length > 4_194_304
     || !Number.isFinite(spacingArcSeconds) || spacingArcSeconds < 0
-    || !Array.from(longitudes).every(Number.isFinite)
-    || !Array.from(latitudes).every(Number.isFinite)) {
+    || !longitudes.every(Number.isFinite)
+    || !latitudes.every(Number.isFinite)) {
     throw new Error("Invalid elevation query.");
   }
   for (let index = 1; index < longitudes.length; index++) {
@@ -220,19 +220,25 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
           query.latitudes[top] ?? north,
         ];
         let sampler;
+        let grid: Float32Array | undefined;
         try {
-          sampler = await layer.adapter.samplerFor(asset, bounds, signal);
+          if (layer.adapter.sampleGrid) {
+            grid = await layer.adapter.sampleGrid(asset, query.longitudes.subarray(left, right + 1),
+              query.latitudes.subarray(top, bottom + 1), signal);
+          } else sampler = await layer.adapter.samplerFor?.(asset, bounds, signal);
         } catch (error) {
           if (signal?.aborted) throw error;
           failed = true;
           continue;
         }
-        if (!sampler) continue;
+        if (!sampler && !grid) continue;
+        const gridWidth = right - left + 1;
         for (let row = top; row <= bottom; row++) {
           for (let column = left; column <= right; column++) {
             const index = row * width + column;
             if (Number.isFinite(values[index])) continue;
-            const value = sampler(query.longitudes[column] ?? 0, query.latitudes[row] ?? 0);
+            const value = grid?.[(row - top) * gridWidth + column - left]
+              ?? sampler?.(query.longitudes[column] ?? 0, query.latitudes[row] ?? 0) ?? Number.NaN;
             if (!Number.isFinite(value)) continue;
             values[index] = value;
             provenance[index] = layer.provenance;

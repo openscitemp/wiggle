@@ -19,12 +19,10 @@ export default defineConfig({
       },
     },
   },
-  worker: { format: "es" },
   plugins: [viteStaticCopy({
     targets: [
       { src: ".nojekyll", dest: "." },
       { src: "manifests", dest: "." },
-      { src: "node_modules/h5wasm/LICENSE.txt", dest: "vendor/h5wasm" },
       { src: "node_modules/cesium/LICENSE.md", dest: "vendor/cesium", rename: { stripBase: 2 } },
       ...["Assets", "ThirdParty", "Workers"].map(name => ({
         src: `node_modules/cesium/Build/Cesium/${name}`,

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "benchmark:terrain": "tsx scripts/benchmark-terrain.ts",
     "build": "vite build",
     "dev": "vite",
     "check": "tsc",
@@ -18,7 +19,6 @@
     "chart.js": "4.6.3",
     "eslint": "^10.17.0",
     "geotiff": "3.1.0-beta.0",
-    "h5wasm": "0.11.1",
     "jiti": "^2.7.0",
     "ol": "10.11.0",
     "playwright": "^1.66.0",
@@ -29,5 +29,10 @@
     "vite": "^8.4.3",
     "vite-plugin-static-copy": "^4.1.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fieldglass/wasm": "0.6.2",
+    "copc": "0.0.9",
+    "shpjs": "6.2.0"
   }
 }

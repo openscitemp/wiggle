@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { ESLint } from "eslint";
+import { test } from "vitest";
+
+const eslint = new ESLint({ cwd: new URL("..", import.meta.url).pathname });
+
+async function violations(source: string, filePath: string): Promise<string[]> {
+  const [result] = await eslint.lintText(source, { filePath });
+  return (result?.messages ?? []).filter(message => message.severity === 2).map(message => message.message);
+}
+
+void test("architecture lint allows contracts and rejects decoder-to-renderer coupling in both directions", async () => {
+  const view = "test/architecture-fixtures/src/views/flat-map.ts";
+  assert.deepEqual(await violations(`import type { FieldBatch } from "../../../../src/fields/protocols.ts";\n`
+    + "export type Allowed = FieldBatch;\n", view), []);
+  assert.ok((await violations(`import type { FieldglassDataset } from "../../../../src/fields/fieldglass.ts";\n`
+    + "export type Forbidden = FieldglassDataset;\n", view)).some(message => message.includes("shared field batches")));
+
+  const decoder = "test/architecture-fixtures/src/fields/fieldglass.ts";
+  assert.deepEqual(await violations(`import type { FieldDataset } from "../../../../src/fields/protocols.ts";\n`
+    + "export type Allowed = FieldDataset;\n", decoder), []);
+  assert.ok((await violations(`import type { FlatMapView } from "../../../../src/views/flat-map.ts";\n`
+    + "export type Forbidden = FlatMapView;\n", decoder)).some(message => message.includes("cannot depend on renderers")));
+});

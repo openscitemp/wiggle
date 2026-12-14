@@ -1,0 +1,45 @@
+unit: terrain-worker-api
+bindings:
+  - type: convention
+    name: "Vite worker module URL"
+    source_loc: "src/data/worker-client.ts:48"
+    target: "src/data/worker.ts"
+    must_appear_in_target: true
+    notes: "Keep a module worker and typed transport; no scientific decode runs on the page thread."
+  - type: listener
+    name: "DedicatedWorker message handler"
+    source_loc: "src/data/worker.ts:10"
+    target: "load, match, sample, source-state, and cancel dispatcher"
+    must_appear_in_target: true
+    notes: "The target extends this dispatcher with field open/read/release operations and transferable output."
+  - type: convention
+    name: "Field time-axis selection"
+    source_loc: "src/fields/open.ts:144"
+    target: "FieldAxis role=time plus FieldReadRequest.indices"
+    must_appear_in_target: true
+    notes: "Time coordinates come only from authoritative dataset metadata; no archive/date catalogue is implied."
+runtime_config:
+  - key: "maximum elevation-query cells"
+    source_loc: "src/data/terrain-dataset.ts:40"
+    source: code
+    default_value: "4194304"
+    must_appear_in_target: true
+    notes: "Protects memory and compute at the worker trust boundary."
+  - key: "GeoTIFF source block cache"
+    source_loc: "src/data/geotiff-adapter.ts:14"
+    source: code
+    default_value: "32"
+    must_appear_in_target: false
+    notes: "Replace with one measured byte-bounded policy shared by decoders."
+  - key: "field render cache"
+    source_loc: "src/fields/open.ts:126"
+    source: code
+    default_value: "192 MiB and at most three batches"
+    must_appear_in_target: true
+    notes: "Covers two interpolation brackets plus one prefetch; close clears the cache and aborts outstanding prefetch."
+  - key: "open GeoTIFF image cache"
+    source_loc: "src/data/geotiff-adapter.ts:82"
+    source: code
+    default_value: "24 Promise entries"
+    must_appear_in_target: false
+    notes: "Count-bounded promises do not bound memory; target cache is byte-bounded and releases failed or evicted resources."

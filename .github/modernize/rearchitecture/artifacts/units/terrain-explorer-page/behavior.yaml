@@ -1,0 +1,93 @@
+unit: terrain-explorer-page
+side_effects:
+  - source_loc: "src/main.ts:82"
+    effect: "Creates OpenLayers, Cesium, and Chart.js view objects and binds them to page containers."
+    must_preserve: true
+  - source_loc: "src/main.ts:126"
+    effect: "Requests detailed point elevation and provenance when inspection or the section view needs it."
+    must_preserve: true
+  - source_loc: "src/main.ts:149"
+    effect: "Updates coordinates, elevation, source citation, surface/notice, water status, and clearance."
+    must_preserve: true
+  - source_loc: "src/main.ts:182"
+    effect: "Coalesces view updates through requestAnimationFrame."
+    must_preserve: true
+  - source_loc: "src/main.ts:209"
+    effect: "Loads one Atlantic profile and passes transferable samples to the section view."
+    must_preserve: true
+  - source_loc: "src/main.ts:267"
+    effect: "Mounts cache reset, registers the service worker, and starts the terrain worker."
+    must_preserve: true
+  - source_loc: "src/main.ts:87"
+    effect: "Routes each layer-identified shared batch to the active flat, globe, or section renderer and removes only the same layer ID from inactive views."
+    must_preserve: true
+  - source_loc: "src/main.ts:174"
+    effect: "Inspects the active regular scalar layer at the selected geographic point and shows a generic value/unit or missing-data result."
+    must_preserve: true
+  - source_loc: "src/views/flat-map.ts:170"
+    effect: "Cancels moving-view detail and constraint requests, then schedules one replacement constraint query after movement settles."
+    must_preserve: true
+branches:
+  - source_loc: "src/main.ts:127"
+    condition: "Detailed sources exist and the active view needs detail."
+    behavior: "Request one detailed sample; otherwise read the in-memory overview."
+    must_preserve: true
+  - source_loc: "src/main.ts:165"
+    condition: "Elevation is below, above, or equal to water level."
+    behavior: "Show Submerged, Exposed, or Waterline with signed clearance wording."
+    must_preserve: true
+  - source_loc: "src/main.ts:206"
+    condition: "Cross-section activates with a selection outside the Atlantic transect."
+    behavior: "Move selection to the Mid-Atlantic Ridge landmark."
+    must_preserve: true
+  - source_loc: "src/main.ts:231"
+    condition: "Water input exceeds terrain min/max or is non-integral."
+    behavior: "Round and clamp to the dataset water-level range."
+    must_preserve: true
+  - source_loc: "src/views/flat-map.ts:197"
+    condition: "Projection selection is equirectangular or Equal Earth."
+    behavior: "Reproject the existing map while preserving the selected location and view controls."
+    must_preserve: true
+  - source_loc: "src/views/globe.ts:325"
+    condition: "Focused globe receives an arrow key."
+    behavior: "Rotate the camera and prevent default scrolling."
+    must_preserve: true
+  - source_loc: "src/views/cross-section.ts:24"
+    condition: "Focused profile receives left or right arrow."
+    behavior: "Move selection by 0.25 degrees within the transect."
+    must_preserve: true
+  - source_loc: "src/ui/scientific-layer.ts:53"
+    condition: "A generic layer is hidden, its variable/axis/view selection changes, or a newer read supersedes it."
+    behavior: "Remove only its layer ID when hidden; otherwise abort the stale read and publish the newest source-independent batch with metadata."
+    must_preserve: true
+  - source_loc: "src/ui/scientific-layer.ts:166"
+    condition: "The selected variable declares a time axis and Animate time is enabled."
+    behavior: "Advance indexed positions on the declared time axis; do not discover or bundle historical observations."
+    must_preserve: true
+  - source_loc: "src/views/globe.ts:344"
+    condition: "Terrain detail loading is cancelled because the globe moved."
+    behavior: "Return transient in-memory overview elevations for the obsolete Cesium tile callback; do not issue or persist replacement detail until the view settles."
+    must_preserve: true
+error_paths:
+  - source_loc: "src/main.ts:38"
+    trigger: "A required interface element is absent."
+    outcome: "Bootstrap throws with the missing element selector."
+    contract: "Error message starts Missing interface element."
+    must_preserve: false
+  - source_loc: "src/main.ts:273"
+    trigger: "Terrain worker bootstrap fails."
+    outcome: "An accessible alert explains that Wiggle could not open the Earth view and the error is logged."
+    contract: "Visible role=alert at the page level."
+    must_preserve: true
+  - source_loc: "src/main.ts:142"
+    trigger: "Detailed point sampling fails while overview data is usable."
+    outcome: "Keep the overview reading and refresh source failure state."
+    contract: "The page remains interactive with fallback provenance."
+    must_preserve: true
+concurrency:
+  model: event-loop
+  tx_boundary:
+    source_loc: "src/main.ts:209"
+    scope: "The profile Promise is retained so repeated section activation shares one request; redraws are frame-coalesced; each viewport owns one detail signal, latest constraint controller, and settled-view timer."
+    isolation: "single browser event loop"
+    must_preserve: true

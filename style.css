@@ -83,6 +83,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 
 .map-panel, .section-panel { position: absolute; inset: 0; }
+.field-vector-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .section-panel canvas { display: block; width: 100%; height: 100%; }
 .map-panel:focus-visible, .section-panel canvas:focus-visible { outline-offset: -3px; }
 #globe-surface { width: 100%; height: 100%; cursor: grab; }
@@ -247,6 +248,17 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .widget h2 { font-size: 0.92rem; font-weight: 650; }
 .widget #projection, .widget .zoom-controls { margin-top: 13px; }
 .widget #projection { width: 100%; }
+.field-widget { display: grid; gap: 9px; }
+.field-widget > label, .field-options > label:first-of-type { color: var(--muted); font-size: 0.74rem; }
+.field-widget input[type="file"], .field-widget input[type="url"], .field-widget select, .field-widget button {
+  width: 100%; min-height: 34px; color: inherit; background: #101a23; border: 1px solid #42545f; border-radius: 6px;
+}
+.field-widget input[type="url"] { padding: 6px 8px; cursor: text; }
+.field-widget button { background: #223a42; }
+.field-options, .field-axes { display: grid; gap: 7px; }
+.field-options label:has(input), .field-axes label { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; font-size: 0.76rem; }
+.field-axes input { width: 100%; }
+.field-axes output { grid-column: 2; color: var(--muted); font-size: 0.7rem; }
 
 @media (max-width: 640px), (pointer: coarse) {
   .detail-limit { bottom: 86px; }
@@ -295,7 +307,6 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 
 .level-row { display: flex; margin: 12px 0 5px; }
-.observation-date-row { align-items: baseline; display: flex; gap: 12px; justify-content: space-between; }
 .level-input {
   display: flex;
   align-items: center;

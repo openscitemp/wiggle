@@ -1,0 +1,7 @@
+unit: offline-fetch-handler
+commit: false
+candidate_splits:
+  - id: "src/service-worker.ts:29-55"
+    drivers: [concern_split, data_ownership_split, nfr_split]
+    rationale: "Application-shell availability and scientific byte retention have different ownership and storage policy; accepted scope preserves the first and prohibits the second."
+    source_slice: { file: src/service-worker.ts, lines: [29, 55] }

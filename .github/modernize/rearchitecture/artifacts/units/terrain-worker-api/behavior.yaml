@@ -1,0 +1,78 @@
+unit: terrain-worker-api
+side_effects:
+  - source_loc: "src/data/worker-client.ts:48"
+    effect: "Creates a module DedicatedWorker and retains pending callbacks by request id."
+    must_preserve: true
+  - source_loc: "src/data/worker.ts:24"
+    effect: "Loads and retains one TerrainDataset for the worker lifetime."
+    must_preserve: true
+  - source_loc: "src/data/worker.ts:27"
+    effect: "Transfers a copied overview-height buffer to the page."
+    must_preserve: true
+  - source_loc: "src/data/worker.ts:31"
+    effect: "Transfers elevation-value and provenance buffers to the page."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:178"
+    effect: "Discovers source assets, reads intersecting raster windows, composes provenance, and updates per-source backoff state."
+    must_preserve: true
+  - source_loc: "src/fields/open.ts:125"
+    effect: "Owns up to three transient open field datasets and a byte-bounded cache shared by all layer types without persistent browser storage."
+    must_preserve: true
+branches:
+  - source_loc: "src/data/worker.ts:12"
+    condition: "Operation is cancel."
+    behavior: "Abort the matching worker-side controller and send no result."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:141"
+    condition: "Requested spacing is satisfied by the overview."
+    behavior: "Return or sample the overview without opening detail sources."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:180"
+    condition: "Detail discovery fails and the request was not cancelled."
+    behavior: "Back off the failed source and continue composition with enabled fallbacks."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:210"
+    condition: "A finer source already supplied the cell."
+    behavior: "Do not overwrite it with another source."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:228"
+    condition: "Cells remain missing after usable detail sources."
+    behavior: "Fill them from the in-memory overview."
+    must_preserve: true
+  - source_loc: "src/fields/open.ts:144"
+    condition: "A read selects an integer or fractional coordinate on a declared time axis."
+    behavior: "Read one slice or interpolate two brackets, cancel the prior prefetch, and retain at most one next-slice prefetch; time is not inferred from filenames or archive history."
+    must_preserve: true
+error_paths:
+  - source_loc: "src/data/worker-client.ts:57"
+    trigger: "Worker error or invalid worker message."
+    outcome: "Reject every pending call, terminate the worker, and reject future calls."
+    contract: "Caller receives Error."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:37"
+    trigger: "Empty, too large, non-finite, negative-spacing, or incorrectly ordered grid."
+    outcome: "Reject before source access."
+    contract: "Validation Error at the worker data boundary."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:122"
+    trigger: "Manifest HTTP, JSON, validation, overview asset, or overview raster load fails."
+    outcome: "Reject terrain load and page bootstrap."
+    contract: "Error reaches load caller."
+    must_preserve: true
+  - source_loc: "src/data/geotiff-adapter.ts:18"
+    trigger: "Raster CRS, grid orientation, vertical datum, georeferencing, or decode is invalid."
+    outcome: "Reject the asset read."
+    contract: "Error reaches composition or bootstrap."
+    must_preserve: true
+  - source_loc: "src/data/terrain-dataset.ts:225"
+    trigger: "No enabled terrain source can provide the requested non-zero detail."
+    outcome: "Reject rather than silently claiming unavailable resolution."
+    contract: "Error names requested arc-second detail."
+    must_preserve: true
+concurrency:
+  model: event-loop
+  tx_boundary:
+    source_loc: "src/data/worker.ts:16"
+    scope: "Each request has one AbortController and pending-map entry until response, cancellation, or failure."
+    isolation: "single dedicated-worker event loop with overlapping asynchronous fetch and decode"
+    must_preserve: true

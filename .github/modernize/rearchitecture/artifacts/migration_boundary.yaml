@@ -1,0 +1,99 @@
+user_intent:
+  raw_request: >-
+    Build a more powerful direct-browser scientific-field foundation, then deliver optimized raster,
+    contours, point clouds, and time/vertical scalar visualization without offline preprocessing or
+    persistent browser storage. Keep generic vector contracts, but defer Fieldglass vector use and
+    dependent atmospheric/ocean-current particles to a separate sprint with no shoehorn fallback.
+    Reconcile later main-checkout behavior as generic support for any layer, without copying its
+    snow-specific architecture or implementation. Time is a field-system dimension, but this scope
+    adds no historical catalogue or dataset.
+  inferred_acceptance:
+    - "Source decoding, coordinate mapping, field sampling, and rendering are separate contracts."
+    - "Scalar/vector fields, masks, provenance, time and vertical axes, and regular, affine, curvilinear, staggered, mesh, and point topologies are representable."
+    - "Regular rasters have a specialized bulk path and never pay curvilinear or spatial-index overhead."
+    - "NetCDF/CF is the first multidimensional proof because the supplied browser dataset library is dominated by NetCDF assets within the 100 MB product limit."
+    - "GeoTIFF/COG terrain and overlays, raster and file contours, LAS/LAZ/COPC points, and NetCDF/Zarr animated fields share contracts rather than view-specific source branches."
+    - "NetCDF time and pressure/altitude/depth sections plus NetCDF/Zarr scalar overlays, indexed animation, interpolation, flat-map, and globe behavior cover the non-vector earth.nullschool baseline."
+    - "Every renderer accepts layer-identified, source-independent batches and optional presentation style; no snow, ice, provider, or file-format branch appears in a view."
+    - "Scalar layer inspection, visibility, attribution metadata, and temporal/vertical selection are generic layer behaviors rather than a separate coverage service."
+    - "Time remains an explicit axis with indexed/fractional selection, adjacent-slice interpolation, animation, cancellation, and bounded prefetch; no historical data or archive discovery is added."
+    - "Viewport movement cancels stale detail and constraint work; constraint matching resumes once movement settles."
+    - "Production vector decode/rotation and ITCZ/GOC/Gulf Stream particles are deferred until a released Fieldglass API exposes authoritative component frame and joint vector warp."
+    - "Zarr physical time/vertical labels and sections are deferred until a released Fieldglass API exposes axis-only coordinate decode; dimension-name inference and host-side attribute parsing are prohibited."
+    - "No scientific bytes are persisted in IndexedDB, Cache Storage, OPFS, or localStorage."
+    - "Worker memory is byte-bounded, cancellable, transferable, promptly released, and retains at most two bracketing plus one prefetched time slice."
+    - "Terrain, water, inspection, attribution, source controls, and section behavior remain usable."
+    - "The named correctness, fixture, benchmark, browser, test, and production-build gates pass."
+  cleanup_required: false
+strategy: phased
+runtime_reachable:
+  - index.html
+  - style.css
+  - src/main.ts
+  - src/service-worker.ts
+  - src/common/drivers.ts
+  - src/common/validation.ts
+  - src/common/version.ts
+  - src/domain/geo.ts
+  - src/data/geotiff-adapter.ts
+  - src/data/manifest.ts
+  - src/data/protocols.ts
+  - src/data/queries.ts
+  - src/data/source-clients.ts
+  - src/data/terrain-dataset.ts
+  - src/data/worker-client.ts
+  - src/data/worker-protocol.ts
+  - src/data/worker.ts
+  - src/ui/cache-control.ts
+  - src/ui/loading.ts
+  - src/ui/source-controls.ts
+  - src/ui/widgets.ts
+  - src/views/cross-section.ts
+  - src/views/flat-map.ts
+  - src/views/globe.ts
+must_rewrite:
+  - { path: src/data/protocols.ts, reason: "The runtime contract is terrain/raster specific and cannot represent vector fields, dimensions, non-raster topologies, coordinate transforms, chunk ownership, or render batches." }
+  - { path: src/data/terrain-dataset.ts, reason: "Terrain composition must become one consumer of generic field source, coordinate, sampling, provenance, cancellation, and byte-budget contracts." }
+  - { path: src/data/geotiff-adapter.ts, reason: "GeoTIFF decoding and coordinate mapping are coupled to elevation and point-at-a-time sampling; the required raster fast path needs bulk windows and transferable tiles." }
+  - { path: src/data/worker-protocol.ts, reason: "The wire shape only carries terrain bootstrap and elevation frames; it must carry generic metadata, chunks, render batches, time/vertical selection, release, and typed failures." }
+  - { path: src/data/worker-client.ts, reason: "The page-side client must expose narrow terrain and overlay capabilities, cancellation, explicit resource release, and worker-failure cleanup." }
+  - { path: src/data/worker.ts, reason: "The worker must own decoders, coordinate mappers, byte-bounded caches, time-slice policy, and transferable output for every vertical slice." }
+  - { path: src/views/flat-map.ts, reason: "The map needs one source-independent scalar/vector/feature/point render boundary while preserving the optimized regular-raster path." }
+  - { path: src/views/globe.ts, reason: "The globe needs the same source-independent overlay render boundary and correct vector basis rotation." }
+  - { path: src/views/cross-section.ts, reason: "Sections must select physical vertical coordinates and fields rather than only a fixed terrain transect." }
+  - { path: src/service-worker.ts, reason: "The current generic cross-origin CacheStorage path persists scientific ranges and violates the explicit no-persistence contract." }
+  - { path: src/main.ts, reason: "Minimal composition changes are required to connect generic field capabilities and field/time/level selection to the existing views; the unrelated shell remains frozen." }
+  - { path: src/common/viewport-requests.ts, reason: "Shared viewport request ownership must cancel moving-view detail work and debounce settled constraint matching without importing main-checkout code." }
+  - { path: index.html, reason: "Only the minimal accessible field, time, level, animation, and layer controls required by the accepted vertical slices may be added." }
+  - { path: package.json, reason: "Add benchmark commands and only decoder dependencies proven necessary for the required direct-browser formats." }
+  - { path: test/terrain.test.ts, reason: "Preserve terrain behavior while adding contract, validation, cancellation, coordinate, cache-budget, and architecture assertions." }
+  - { path: test/browser.ts, reason: "Exercise the new shared overlay paths, time/level controls, service-worker storage policy, and 60-second frame budget." }
+  - { path: scripts/check-sources.ts, reason: "Live probes must validate supported range/full-file transport, size limits, content identity, and decoder metadata without storing source bytes." }
+copy_as_is:
+  - src/common/drivers.ts
+  - src/common/validation.ts
+  - src/common/version.ts
+  - src/data/queries.ts
+  - src/ui/cache-control.ts
+  - src/ui/loading.ts
+  - src/ui/source-controls.ts
+  - src/ui/widgets.ts
+  - style.css
+  - manifests/terrain.json
+legacy_allowed_to_remain:
+  - src/domain/geo.ts
+  - src/data/manifest.ts
+  - src/data/source-clients.ts
+defer_cleanup:
+  - "Remove terrain-only compatibility types after every existing view and test consumes the shared field contracts."
+  - "Broaden the dataset catalogue beyond required fixtures only after decoder, coordinate, and memory contracts are proven."
+  - "Native volumetric rendering, offline converters, and unrelated application-shell modernization remain outside this goal."
+  - "Implement production vector decode/rotation and atmospheric/ocean particles in the separate Fieldglass sprint; do not add a host parser, override, independently warped pair, or source-specific view branch."
+  - "Implement Zarr physical time/vertical labels and sections in the Fieldglass sprint after axis-only coordinate decode is released; do not prefetch variable lines or infer dimension semantics."
+  - "Add historical catalogues, provider archive discovery, daily-availability products, or bundled observation data only under a separately authorized data-source goal."
+full_rewrite_reason: null
+implementation_rule: >
+  Implement only must_rewrite plus new field-foundation and bounded fixture modules required by those rows.
+  Reuse copy_as_is files and bridge legacy_allowed_to_remain files. Source anchors are evidence, not rewrite
+  scope. Stop before unrelated UI restructuring or when standards-compliant metadata cannot establish the
+  source CRS, axis direction/order, vector basis, or physical time/vertical coordinates.

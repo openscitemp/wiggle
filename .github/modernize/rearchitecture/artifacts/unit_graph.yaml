@@ -1,0 +1,101 @@
+units:
+  - name: terrain-explorer-page
+    trigger: page
+    trigger_detail: "Static project-page entry at ./"
+    source_anchors:
+      - path: index.html
+        line: 149
+      - path: src/main.ts
+        line: 270
+    exported_signature: []
+    dynamic_entrypoints:
+      - target: "FlatMapView, GlobeView, CrossSectionView"
+        mechanism: convention
+        source_loc: "src/main.ts:82"
+    depends_on:
+      - unit: terrain-worker-api
+        via: "TerrainModel load, match, sample, cancellation, and source controls"
+      - unit: offline-fetch-handler
+        via: "service-worker registration and application-cache reset"
+    shared_refs:
+      - module: geospatial-domain
+        used_fields: [ATLANTIC, GeoPoint, atlanticLongitudes]
+      - module: data-contracts
+        used_fields: [ElevationFrame, ElevationQuery, SourceMetadata, TerrainModel]
+      - module: worker-wire-contract
+        used_fields: [TerrainBootstrap, WorkerOperations, WorkerResponse]
+      - module: scientific-field-contracts
+        used_fields: [FieldAxis, FieldMetadata, FieldBatch, FieldLayer, FieldLayerStyle, ScientificFieldService]
+      - module: viewport-request-lifecycle
+        used_fields: [ViewportRequests]
+      - module: cache-version
+        used_fields: [CACHE_VERSION]
+
+  - name: terrain-worker-api
+    trigger: api
+    trigger_detail: "Dedicated Worker operations: terrain load/match/sample/source state plus field open/read/close and cancel"
+    source_anchors:
+      - path: src/data/worker.ts
+        line: 13
+    exported_signature:
+      - method: "Promise<ConnectedData> connectData(URL manifestUrl, LoadTracker track)"
+        source_loc: "src/data/worker-client.ts:58"
+        stability: must_preserve
+      - method: "Promise<TerrainModel> connectTerrain(URL manifestUrl, LoadTracker track)"
+        source_loc: "src/data/worker-client.ts:131"
+        stability: may_change
+      - method: "Promise<ElevationFrame> TerrainModel.sample(ElevationQuery query, AbortSignal signal?)"
+        source_loc: "src/data/protocols.ts:139"
+        stability: must_preserve
+    dynamic_entrypoints: []
+    depends_on: []
+    shared_refs:
+      - module: geospatial-domain
+        used_fields: [Bounds, GridInfo, TerrainGrid, WORLD, bilinear, intersectsBounds]
+      - module: data-contracts
+        used_fields: [DataSourceClient, ElevationFrame, ElevationQuery, RasterAdapter, TerrainManifest, TerrainModel]
+      - module: manifest-validation
+        used_fields: [parseManifest]
+      - module: source-resolution
+        used_fields: [createSourceClientFactory, SourceClientFactory]
+      - module: geotiff-decoding
+        used_fields: [createRasterAdapter, RasterAdapterFactory]
+      - module: worker-wire-contract
+        used_fields: [TerrainBootstrap, WorkerOperations, WorkerRequest, WorkerResponse]
+      - module: scientific-field-contracts
+        used_fields: [FieldAxis, FieldMetadata, FieldReadRequest, FieldBatch, ScientificFieldService]
+
+  - name: offline-fetch-handler
+    trigger: handler
+    trigger_detail: "Service Worker install, activate, and same-scope GET fetch events"
+    source_anchors:
+      - path: src/service-worker.ts
+        line: 10
+    exported_signature: []
+    dynamic_entrypoints:
+      - target: "ServiceWorkerGlobalScope install/activate/fetch listeners"
+        mechanism: convention
+        source_loc: "src/service-worker.ts:10"
+    depends_on: []
+    shared_refs:
+      - module: cache-version
+        used_fields: [CACHE_VERSION]
+
+  - name: live-source-probe
+    trigger: cli
+    trigger_detail: "npm run test:sources"
+    source_anchors:
+      - path: scripts/check-sources.ts
+        line: 1
+    exported_signature: []
+    dynamic_entrypoints: []
+    depends_on: []
+    shared_refs:
+      - module: data-contracts
+        used_fields: [RasterSourceDefinition]
+      - module: manifest-validation
+        used_fields: [parseManifest]
+      - module: source-resolution
+        used_fields: [createSourceClientFactory]
+      - module: geotiff-decoding
+        used_fields: [createRasterAdapter]

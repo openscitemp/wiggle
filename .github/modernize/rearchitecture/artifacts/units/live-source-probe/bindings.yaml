@@ -1,0 +1,21 @@
+unit: live-source-probe
+bindings:
+  - type: convention
+    name: "npm test:sources script"
+    source_loc: "package.json:12"
+    target: "tsx scripts/check-sources.ts"
+    must_appear_in_target: true
+    notes: "Keep live provider checks separate from deterministic fixtures."
+runtime_config:
+  - key: "deployed Origin"
+    source_loc: "scripts/check-sources.ts:8"
+    source: code
+    default_value: "https://openscitemp.github.io"
+    must_appear_in_target: true
+    notes: "CORS probes must represent the production origin."
+  - key: "production manifest base URL"
+    source_loc: "scripts/check-sources.ts:31"
+    source: code
+    default_value: "https://openscitemp.github.io/wiggle/manifests/terrain.json"
+    must_appear_in_target: true
+    notes: "Used to resolve relative source definitions exactly as deployed."

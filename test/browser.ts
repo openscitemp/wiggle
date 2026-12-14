@@ -6,7 +6,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
-import { snowCatalog, snowFixture, snowJanuaryAsset, snowJulyAsset, snowManifest } from "./snow-fixture.ts";
+import { atmosphereOceanFixture } from "./scientific-fixtures.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
@@ -17,8 +17,6 @@ const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 
   ModelPixelScale: [90, 90, 0],
   ModelTiepoint: [0, 0, 0, -180, 90, 0],
 }));
-const januarySnow = await snowFixture(Uint8Array.of(0, 1, 2, 100, 3, 1, 1, 110));
-const julySnow = await snowFixture(Uint8Array.of(0, 1, 1, 100, 3, 1, 2, 110));
 const manifest = {
   overview: {
     name: "Test global terrain",
@@ -45,6 +43,56 @@ const manifest = {
     adapter: { type: "geotiff" },
   }],
 };
+const littleEndianFloats = (values: number[]): Buffer => {
+  const bytes = Buffer.alloc(values.length * 4);
+  values.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
+  return bytes;
+};
+const zarrMetadata = Buffer.from(JSON.stringify({
+  zarr_consolidated_format: 1,
+  metadata: {
+    ".zgroup": { zarr_format: 2 },
+    ".zattrs": {},
+    "time/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
+    "time/.zattrs": { _ARRAY_DIMENSIONS: ["time"], axis: "T", standard_name: "time", units: "hours since 2000-01-01" },
+    "pressure/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
+    "pressure/.zattrs": { _ARRAY_DIMENSIONS: ["pressure"], axis: "Z", positive: "down", standard_name: "air_pressure", units: "hPa" },
+    "lat/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
+    "lat/.zattrs": { _ARRAY_DIMENSIONS: ["lat"], axis: "Y", standard_name: "latitude", units: "degrees_north" },
+    "lon/.zarray": { chunks: [3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [3], zarr_format: 2 },
+    "lon/.zattrs": { _ARRAY_DIMENSIONS: ["lon"], axis: "X", standard_name: "longitude", units: "degrees_east" },
+    "air_temperature/.zarray": { chunks: [1, 1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 2, 3], zarr_format: 2 },
+    "air_temperature/.zattrs": { _ARRAY_DIMENSIONS: ["time", "pressure", "lat", "lon"], standard_name: "air_temperature", units: "K" },
+    "eastward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "eastward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_wind", units: "m s-1" },
+    "northward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "northward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_wind", units: "m s-1" },
+    "eastward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "eastward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_sea_water_velocity", units: "m s-1" },
+    "northward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
+    "northward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_sea_water_velocity", units: "m s-1" },
+  },
+}));
+const zarrObjects = new Map<string, Buffer>([
+  [".zmetadata", zarrMetadata],
+  ["time/0", littleEndianFloats([0, 6])],
+  ["pressure/0", littleEndianFloats([1000, 500])],
+  ["lat/0", littleEndianFloats([34.5, 35.5])],
+  ["lon/0", littleEndianFloats([-120, -40, 0])],
+  ["air_temperature/0.0.0.0", littleEndianFloats([280, 281, 282, 283, 284, 285])],
+  ["air_temperature/0.1.0.0", littleEndianFloats([270, 271, 272, 273, 274, 275])],
+  ["air_temperature/1.0.0.0", littleEndianFloats([286, 287, 288, 289, 290, 291])],
+  ["air_temperature/1.1.0.0", littleEndianFloats([276, 277, 278, 279, 280, 281])],
+  ["eastward_wind/0.0.0", littleEndianFloats([-8, -8, -8, 12, 12, 12])],
+  ["eastward_wind/1.0.0", littleEndianFloats([-9, -9, -9, 13, 13, 13])],
+  ["northward_wind/0.0.0", littleEndianFloats([4, 4, 4, -4, -4, -4])],
+  ["northward_wind/1.0.0", littleEndianFloats([5, 5, 5, -3, -3, -3])],
+  ["eastward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.2, 0, 0, 1.5, 0])],
+  ["eastward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.3, 0, 0, 1.6, 0])],
+  ["northward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.05, 0, 0, 0.4, 0])],
+  ["northward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.08, 0, 0, 0.5, 0])],
+]);
+
 const mime: Record<string, string> = {
   ".css": "text/css",
   ".html": "text/html",
@@ -53,9 +101,9 @@ const mime: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 let documentRequests = 0;
-let observationManifestAvailable = true;
-let holdObservationManifest = false;
-let releaseObservationManifest: (() => void) | undefined;
+const missingMetadata = Promise.withResolvers<void>();
+const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
+if (!Number.isFinite(benchmarkDurationMs) || benchmarkDurationMs < 1_000) throw new Error("Invalid browser benchmark duration.");
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -80,26 +128,19 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
     return;
   }
-  if (pathname === "/wiggle/manifests/snow-observations.json") {
-    if (holdObservationManifest) await new Promise<void>(resolve => { releaseObservationManifest = resolve; });
-    if (observationManifestAvailable) {
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(snowManifest));
-    } else {
-      response.writeHead(503).end();
-    }
-    return;
-  }
-  if (pathname === "/wiggle/snow/") {
-    response.writeHead(200, { "content-type": "text/html" }).end(snowCatalog);
-    return;
-  }
-  if (pathname === `/wiggle/snow/${snowJanuaryAsset}` || pathname === `/wiggle/snow/${snowJulyAsset}`) {
-    const raster = pathname.endsWith(snowJanuaryAsset) ? januarySnow : julySnow;
-    sendRange(response, raster, request.headers.range, "application/x-netcdf");
-    return;
-  }
   if (pathname === "/wiggle/overview.tif") {
     sendRange(response, terrain, request.headers.range, "image/tiff");
+    return;
+  }
+  if (pathname.startsWith("/wiggle/missing.zarr/")) {
+    await missingMetadata.promise;
+    response.writeHead(404).end();
+    return;
+  }
+  if (pathname.startsWith("/wiggle/test.zarr/")) {
+    const body = zarrObjects.get(pathname.slice("/wiggle/test.zarr/".length));
+    if (!body) response.writeHead(404).end();
+    else response.writeHead(200, { "content-length": body.length, "content-type": "application/octet-stream" }).end(body);
     return;
   }
   const relative = pathname === "/wiggle/" ? "index.html" : pathname.replace(/^\/wiggle\//u, "");
@@ -122,19 +163,6 @@ function settled(page: Page): Promise<unknown> {
   return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-async function snowPixel(page: Page): Promise<number[]> {
-  const screenshot = await page.screenshot({ clip: { x: 797, y: 243, width: 1, height: 1 } });
-  return page.evaluate(async encoded => {
-    const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    const context = new OffscreenCanvas(1, 1).getContext("2d");
-    if (!context) throw new Error("Unable to sample map screenshot.");
-    context.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return Array.from(context.getImageData(0, 0, 1, 1).data);
-  }, screenshot.toString("base64"));
-}
-
 async function chooseView(page: Page, name: string): Promise<void> {
   const button = page.getByRole("button", { name, exact: true });
   await button.click();
@@ -152,22 +180,22 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
   : undefined);
 const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 const errors: string[] = [];
+let expectedOfflineFailure = false;
 page.on("pageerror", error => errors.push(error.message));
-page.on("requestfailed", request => errors.push(
-  `${request.method()} ${request.url()} ${request.failure()?.errorText ?? "failed"}`,
-));
+page.on("requestfailed", request => {
+  const failure = request.failure()?.errorText;
+  if (!expectedOfflineFailure && failure !== "net::ERR_ABORTED") errors.push(`${request.method()} ${request.url()} ${failure ?? "failed"}`);
+});
 page.on("console", message => {
-  if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
+  if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
 });
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
   await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
-  await page.waitForFunction(() => {
-    const indicator = document.querySelector<HTMLElement>("#loading");
-    return indicator?.hidden === true && document.querySelector("#loading-percent")?.textContent === "100%";
-  });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#loading")?.hidden === true
+    && document.querySelector("#loading-percent")?.textContent === "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
@@ -177,35 +205,10 @@ try {
   await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
-  await menu.getByRole("checkbox", { name: "Satellite snow observations", exact: true }).check();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator("#widget-stack .widget:not([hidden])").evaluateAll(
     widgets => widgets.map(widget => widget.id),
-  ), ["inspect-widget", "water-widget", "navigation-widget", "snow-observation-widget"]);
-  try {
-    await page.locator("#snow-observation-status").filter({ hasText: /Ready/u }).waitFor({ timeout: 10_000 });
-  } catch (error) {
-    throw new Error(`Snow observation did not become ready: ${await page.locator("#snow-observation-status").innerText()}\n`
-      + errors.join("\n"), { cause: error });
-  }
-  await page.locator("#place").selectOption({ label: "Swiss Alps" });
-  await page.getByText("Snow-free land", { exact: true }).waitFor();
-  await page.locator("#snow-observation-time").fill("1");
-  await page.getByText("Snow or ice on land", { exact: true }).waitFor();
-  assert.match(await page.locator("#snow-observation-date").innerText(), /January 15, 2025/u);
-  const januaryPixel = await snowPixel(page);
-  assert.ok((januaryPixel[0] ?? 0) > 200, `Expected January snow color, got ${januaryPixel.join(", ")}.`);
-  await page.locator("#snow-observation-time").fill("2");
-  await page.getByText("Snow-free land", { exact: true }).waitFor();
-  assert.match(await page.locator("#snow-observation-date").innerText(), /July 21, 2025/u);
-  const julyPixel = await snowPixel(page);
-  assert.ok((julyPixel[0] ?? 255) < (januaryPixel[0] ?? 0) - 40,
-    `July map kept its January snow color. July pixel: ${julyPixel.join(", ")}.`);
-  assert.equal(await page.locator("#snow-observation-asset").getAttribute("href"),
-    `http://127.0.0.1:${address.port}/wiggle/snow/${snowJulyAsset}`);
-  assert.equal(await page.locator("#source-controls").getByRole("checkbox", {
-    name: /Test AutoSnow/u,
-  }).isChecked(), true);
+  ), ["inspect-widget", "water-widget", "navigation-widget"]);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
   await sourceToggle.uncheck();
   await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
@@ -227,15 +230,116 @@ try {
   await page.getByRole("button", { name: "Zoom out" }).click();
   await detailLimit.waitFor({ state: "hidden" });
 
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
+  await page.getByRole("button", { name: "Open layer", exact: true }).click();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  assert.equal(await page.locator("#field-axes input[name=time]").count(), 1);
+  assert.equal(await page.locator("#field-vector").isHidden(), true);
+  assert.equal(await page.locator('label[for="field-vector"]').isHidden(), true);
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await page.locator("#field-reading-row").waitFor({ state: "visible" });
+  assert.match(await page.locator("#field-reading-name").innerText(), /720×360 overview/u);
+  assert.match(await page.locator("#field-reading").innerText(), /K$/u);
+  await page.getByLabel("Visible", { exact: true }).uncheck();
+  await page.locator("#field-reading-row").waitFor({ state: "hidden" });
+  await page.getByLabel("Visible", { exact: true }).check();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  const timeControl = page.locator("#field-axes input[name=time]");
+  const firstTime = await timeControl.inputValue();
+  await page.getByLabel("Animate time", { exact: true }).check();
+  await page.waitForTimeout(900);
+  assert.notEqual(await timeControl.inputValue(), firstTime);
+  const animation = await page.evaluate(durationMs => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
+    const samples: number[] = [];
+    const started = performance.now();
+    let previous = started;
+    const frame = (now: number): void => {
+      samples.push(now - previous);
+      previous = now;
+      if (now - started < durationMs) requestAnimationFrame(frame);
+      else {
+        samples.sort((first, second) => first - second);
+        resolveAnimation({ frames: samples.length, p95Ms: samples[Math.ceil(samples.length * 0.95) - 1] ?? Number.NaN });
+      }
+    };
+    requestAnimationFrame(frame);
+  }), benchmarkDurationMs);
+  process.stdout.write(`${JSON.stringify({ benchmark: "animated-field-frame", durationSeconds: benchmarkDurationMs / 1_000, ...animation })}\n`);
+  if (benchmarkDurationMs >= 60_000) {
+    assert.ok(animation.p95Ms <= 33, `animated field p95 frame time was ${animation.p95Ms} ms`);
+  }
+  await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  await page.getByLabel("Contours", { exact: true }).check();
+  await page.locator("#field-status").getByText(/lines/u).waitFor();
+  await page.getByLabel("Contours", { exact: true }).uncheck();
+  await chooseView(page, "Cross-section");
+  await page.locator("#field-status").getByText(/section/u).waitFor();
+  await page.locator("#profile").waitFor({ state: "visible" });
+  await chooseView(page, "Flat map");
+  await page.locator("#field-file").setInputFiles([]);
+  await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/missing.zarr/`);
+  await page.getByRole("button", { name: "Open layer", exact: true }).click();
+  await page.locator("#field-status").getByText(/Opening field/u).waitFor();
   await chooseView(page, "Cross-section");
   await page.locator("#profile").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#field-axes input").count(), 0);
+  assert.equal(await page.locator("#field-provenance").isHidden(), true);
+  missingMetadata.resolve();
+  await page.locator("#field-status").getByText(/Expected Zarr/u).waitFor();
+  await chooseView(page, "Flat map");
+  assert.equal(await page.locator("#error").isHidden(), true);
+  assert.match(await page.locator("#field-status").innerText(), /Expected Zarr/u);
+  await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
+  await page.getByRole("button", { name: "Open layer", exact: true }).click();
+  await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
+  assert.equal(await page.locator("#field-source").getAttribute("href"),
+    `http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
+  assert.equal(await page.locator("#field-vector").isHidden(), true);
+  await page.locator("#field-variable").selectOption({ label: "air_temperature" });
+  assert.equal(await page.locator('#field-axes input[name="pressure"]').count(), 1);
+  await page.getByLabel("Animate time", { exact: true }).check();
+  await page.waitForTimeout(900);
+  await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await chooseView(page, "Cross-section");
+  await page.locator("#field-status").getByText(/axis-only decode/u).waitFor();
+  await chooseView(page, "Flat map");
+  const browserStorage = await page.evaluate(async () => {
+    const requests: string[] = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      requests.push(...(await cache.keys()).map(request => request.url));
+    }
+    const opfs: string[] = [];
+    if (navigator.storage.getDirectory) {
+      const root = await navigator.storage.getDirectory();
+      for await (const name of root.keys()) opfs.push(name);
+    }
+    return { databases: await indexedDB.databases(), localStorage: localStorage.length, opfs, requests };
+  });
+  assert.ok(browserStorage.requests.every(url => !/overview\.tif|test\.zarr/u.test(url)));
+  assert.equal(browserStorage.localStorage, 0);
+  assert.deepEqual(browserStorage.databases, []);
+  assert.deepEqual(browserStorage.opfs, []);
+
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await chooseView(page, "Flat map");
+  await chooseView(page, "Globe");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
-  assert.equal(await menu.getByRole("button", { name: "Clear cached app and data" }).count(), 1);
+  assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
   await page.keyboard.press("Escape");
   const dock = await page.locator("#terrain-widgets").boundingBox();
   assert.equal(dock?.width, 390);
@@ -245,63 +349,22 @@ try {
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
+  expectedOfflineFailure = true;
   await page.context().setOffline(true);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
-  await chooseView(page, "Globe");
-  await page.locator("#globe-surface canvas").first().waitFor();
-  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#error").waitFor({ state: "visible" });
   await page.context().setOffline(false);
+  expectedOfflineFailure = false;
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
 
   const navigation = page.waitForEvent("framenavigated");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await menu.getByRole("button", { name: "Clear cached app and data" }).click();
+  await menu.getByRole("button", { name: "Clear app cache" }).click();
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
-
-  holdObservationManifest = true;
-  const slowContext = await browser.newContext({ viewport: { width: 1_280, height: 800 } });
-  try {
-    const slowPage = await slowContext.newPage();
-    await slowPage.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-    await slowPage.getByRole("button", { name: "Tools", exact: true }).waitFor({ state: "visible" });
-    await slowPage.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-    assert.equal(await slowPage.getByRole("button", { name: "Globe" }).isEnabled(), true);
-    assert.equal(await slowPage.locator("#snow-observation-time").isDisabled(), true);
-    assert.match(await slowPage.locator("#snow-observation-status").innerText(), /Loading sources/u);
-    releaseObservationManifest?.();
-    holdObservationManifest = false;
-    await slowPage.waitForFunction(() => {
-      const input = document.querySelector<HTMLInputElement>("#snow-observation-time");
-      return input !== null && !input.disabled;
-    });
-    assert.equal(await slowPage.locator("#snow-observation-date").innerText(), "July 21, 2025");
-  } finally {
-    releaseObservationManifest?.();
-    holdObservationManifest = false;
-    await slowContext.close();
-  }
-
-  observationManifestAvailable = false;
-  const degradedContext = await browser.newContext({ viewport: { width: 1_280, height: 800 } });
-  const degradedPage = await degradedContext.newPage();
-  const degradedErrors: string[] = [];
-  degradedPage.on("pageerror", error => degradedErrors.push(error.message));
-  try {
-    await degradedPage.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-    await degradedPage.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-    assert.equal(await degradedPage.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
-    assert.equal(await degradedPage.locator("#error").isHidden(), true);
-    await degradedPage.getByRole("button", { name: "Tools", exact: true }).click();
-    await degradedPage.getByRole("checkbox", { name: "Satellite snow observations", exact: true }).check();
-    await degradedPage.locator("#snow-observation-status").filter({ hasText: "Unavailable" }).waitFor();
-    assert.equal(await degradedPage.locator("#snow-observation-time").isDisabled(), true);
-    assert.deepEqual(degradedErrors, []);
-  } finally {
-    await degradedContext.close();
-  }
 } finally {
   await browser.close();
   await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));

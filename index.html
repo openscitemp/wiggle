@@ -38,12 +38,11 @@
 
     <div id="widget-menu" class="widget-menu" popover role="group" aria-label="Choose terrain widgets">
       <label><input type="checkbox" aria-controls="water-widget"> Water level</label>
-      <label><input id="snow-observation-toggle" type="checkbox" aria-controls="snow-observation-widget">
-        Satellite snow observations</label>
       <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
       <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
       <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
-      <button id="clear-caches" type="button">Clear cached app and data</button>
+      <label><input type="checkbox" aria-controls="field-widget"> Scientific layer</label>
+      <button id="clear-caches" type="button">Clear app cache</button>
     </div>
 
     <aside id="terrain-widgets" class="widget-dock" aria-label="Terrain widgets" tabindex="0" hidden>
@@ -64,19 +63,6 @@
             <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
             <label for="water-range" class="sr-only">Raise or lower water level</label>
             <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
-          </section>
-
-          <section id="snow-observation-widget" class="widget" aria-labelledby="snow-observation-title" hidden>
-            <h2 id="snow-observation-title">Satellite snow observations</h2>
-            <div class="observation-date-row">
-              <output id="snow-observation-date" for="snow-observation-time"></output>
-              <small id="snow-observation-status" class="subtle">Off</small>
-            </div>
-            <label for="snow-observation-time" class="sr-only">Satellite observation date</label>
-            <input id="snow-observation-time" type="range" min="1" max="1" step="1" value="1">
-            <p class="subtle">White shows observed land snow and ice from
-              <a id="snow-observation-source">the selected source</a>.
-              <a id="snow-observation-asset" hidden>Download this observation's native data</a></p>
           </section>
 
           <section id="inspect-widget" class="widget inspect-panel" aria-labelledby="inspect-title" hidden>
@@ -105,9 +91,9 @@
                 <dt>Water coverage</dt>
                 <dd id="sample-status">—</dd>
               </div>
-              <div>
-                <dt>Satellite snow observation</dt>
-                <dd id="sample-snow-observation">Off</dd>
+              <div id="field-reading-row" hidden>
+                <dt id="field-reading-name">Layer value</dt>
+                <dd id="field-reading">—</dd>
               </div>
             </dl>
             <p class="subtle" id="sample-clearance"></p>
@@ -134,6 +120,27 @@
               <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
               <button type="button" id="reset-view" aria-label="Fit map to view">Fit</button>
             </div>
+          </section>
+
+          <section id="field-widget" class="widget field-widget" aria-labelledby="field-title" hidden>
+            <h2 id="field-title">Scientific layer</h2>
+            <label for="field-file">Local file (up to 100 MB)</label>
+            <input id="field-file" type="file" accept=".tif,.tiff,.nc,.nc4,.cdf,.zarr,.geojson,.zip,.las,.laz">
+            <label for="field-url">Or direct URL</label>
+            <input id="field-url" type="url" inputmode="url" placeholder="https://…">
+            <button id="field-load" type="button">Open layer</button>
+            <div class="field-options">
+              <label for="field-variable">Variable</label>
+              <select id="field-variable" hidden></select>
+              <label for="field-vector">Display</label>
+              <select id="field-vector" hidden></select>
+              <label><input id="field-visible" type="checkbox" checked> Visible</label>
+              <label><input id="field-contours" type="checkbox" disabled> Contours</label>
+              <label><input id="field-animate" type="checkbox"> Animate time</label>
+            </div>
+            <div id="field-axes" class="field-axes"></div>
+            <p id="field-provenance" class="subtle" hidden>Source: <a id="field-source"></a></p>
+            <p id="field-status" class="subtle" role="status">No scientific layer open.</p>
           </section>
         </div>
       </div>

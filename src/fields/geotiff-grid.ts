@@ -1,0 +1,223 @@
+import type { GeoTIFFImage } from "geotiff";
+import proj4 from "proj4";
+import { axis, bilinear, type Bounds } from "../domain/geo.ts";
+import {
+  FieldError, type CoordinateMapper, type FieldSampler, type FieldTopology, type ScalarGrid,
+} from "./protocols.ts";
+
+type Project = (point: [number, number]) => [number, number];
+
+function projection(image: GeoTIFFImage): { crs: string; fromGeographic: Project; toGeographic: Project } {
+  const keys = image.getGeoKeys() as unknown as { GeographicTypeGeoKey?: unknown; ProjectedCSTypeGeoKey?: unknown } | null;
+  const code = Number(keys?.GeographicTypeGeoKey === 4326 ? 4326 : keys?.ProjectedCSTypeGeoKey);
+  if (!Number.isSafeInteger(code)) throw new FieldError("invalid-metadata", "GeoTIFF overlays must declare an EPSG coordinate system.");
+  const crs = `EPSG:${code}`;
+  if (proj4.defs(crs) === undefined && code >= 32_601 && code <= 32_660) {
+    proj4.defs(crs, `+proj=utm +zone=${code - 32_600} +datum=WGS84 +units=m +no_defs`);
+  } else if (proj4.defs(crs) === undefined && code >= 32_701 && code <= 32_760) {
+    proj4.defs(crs, `+proj=utm +zone=${code - 32_700} +south +datum=WGS84 +units=m +no_defs`);
+  }
+  if (proj4.defs(crs) === undefined) {
+    throw new FieldError("invalid-metadata", `GeoTIFF coordinate system ${crs} is not available in the browser projection registry.`);
+  }
+  if (code === 4326) return { crs, fromGeographic: point => point, toGeographic: point => point };
+  const fromGeographic = proj4("EPSG:4326", crs);
+  const toGeographic = proj4(crs, "EPSG:4326");
+  return {
+    crs,
+    fromGeographic: point => fromGeographic.forward<[number, number]>(point),
+    toGeographic: point => toGeographic.forward<[number, number]>(point),
+  };
+}
+
+function transform(image: GeoTIFFImage): [x0: number, xx: number, xy: number, y0: number, yx: number, yy: number] {
+  const model = image.getFileDirectory().getValue("ModelTransformation");
+  if (model) return [model[3] ?? 0, model[0] ?? 0, model[1] ?? 0, model[7] ?? 0, model[4] ?? 0, model[5] ?? 0];
+  const [x0, y0] = image.getOrigin();
+  const [xx, yy] = image.getResolution();
+  if (![x0, y0, xx, yy].every(Number.isFinite)) throw new FieldError("invalid-metadata", "GeoTIFF affine georeferencing is incomplete.");
+  return [x0 ?? 0, xx ?? 0, 0, y0 ?? 0, 0, yy ?? 0];
+}
+
+export class GeoTiffCoordinateMapper implements CoordinateMapper {
+  readonly bounds: Bounds;
+  readonly topology: FieldTopology;
+  readonly axisAlignedGeographic: boolean;
+  private readonly determinant: number;
+
+  constructor(
+    image: GeoTIFFImage,
+    private readonly matrix: [x0: number, xx: number, xy: number, y0: number, yx: number, yy: number],
+    readonly crs: string,
+    private readonly fromGeographic: Project,
+    private readonly toGeographic: Project,
+  ) {
+    const [x0, xx, xy, y0, yx, yy] = matrix;
+    this.determinant = xx * yy - xy * yx;
+    if (!Number.isFinite(this.determinant) || Math.abs(this.determinant) < Number.EPSILON) {
+      throw new FieldError("invalid-metadata", "GeoTIFF affine transform is singular.");
+    }
+    const width = image.getWidth();
+    const height = image.getHeight();
+    this.topology = xy === 0 && yx === 0
+      ? { affine: [x0, y0, xx, yy], crs, height, kind: "regular", width }
+      : { crs, height, kind: "affine", transform: matrix, width };
+    this.axisAlignedGeographic = crs === "EPSG:4326" && xy === 0 && yx === 0;
+    const edges: [number, number][] = [];
+    for (let step = 0; step <= 16; step++) {
+      const fraction = step / 16;
+      edges.push([width * fraction, 0], [width * fraction, height],
+        [0, height * fraction], [width, height * fraction]);
+    }
+    const geographic = edges.map(([column, row]) => this.toGeographic(this.sourceAt(column, row)))
+      .filter(point => point.every(Number.isFinite));
+    if (geographic.length === 0) throw new FieldError("invalid-metadata", "GeoTIFF extent cannot be transformed to longitude/latitude.");
+    this.bounds = [Math.min(...geographic.map(point => point[0])), Math.min(...geographic.map(point => point[1])),
+      Math.max(...geographic.map(point => point[0])), Math.max(...geographic.map(point => point[1]))];
+  }
+
+  static create(image: GeoTIFFImage): GeoTiffCoordinateMapper {
+    const projected = projection(image);
+    return new GeoTiffCoordinateMapper(image, transform(image), projected.crs,
+      projected.fromGeographic, projected.toGeographic);
+  }
+
+  pixelAt(longitude: number, latitude: number): [number, number] {
+    const [x, y] = this.fromGeographic([longitude, latitude]);
+    const [x0, xx, xy, y0, yx, yy] = this.matrix;
+    const dx = x - x0;
+    const dy = y - y0;
+    return [(dx * yy - dy * xy) / this.determinant, (dy * xx - dx * yx) / this.determinant];
+  }
+
+  private sourceAt(column: number, row: number): [number, number] {
+    const [x0, xx, xy, y0, yx, yy] = this.matrix;
+    return [x0 + xx * column + xy * row, y0 + yx * column + yy * row];
+  }
+}
+
+function validDimensions(width: number, height: number): void {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
+    || width * height > 16_777_216) throw new FieldError("invalid-request", "Invalid GeoTIFF output dimensions.");
+}
+
+export class GeoTiffSampler implements FieldSampler {
+  readonly mapper: GeoTiffCoordinateMapper;
+
+  constructor(readonly image: GeoTIFFImage, private readonly zeroIsNoData = false) {
+    this.mapper = GeoTiffCoordinateMapper.create(image);
+  }
+
+  async sampleBounds(
+    bounds: Bounds, width: number, height: number, sample: number, signal?: AbortSignal,
+  ): Promise<ScalarGrid> {
+    validDimensions(width, height);
+    return this.sampleGrid(Float64Array.from(axis(bounds[0], bounds[2], width, true)),
+      Float64Array.from(axis(bounds[3], bounds[1], height, true)), sample, signal);
+  }
+
+  async sampleGrid(
+    longitudes: Float64Array, latitudes: Float64Array, sample: number, signal?: AbortSignal,
+  ): Promise<ScalarGrid> {
+    validDimensions(longitudes.length, latitudes.length);
+    const width = longitudes.length;
+    const height = latitudes.length;
+    const separable = this.mapper.axisAlignedGeographic;
+    const columns = new Float64Array(separable ? width : width * height);
+    const rows = new Float64Array(separable ? height : columns.length);
+    const half = this.image.pixelIsArea() ? 0.5 : 0;
+    let left = Number.POSITIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    if (separable) {
+      for (let column = 0; column < width; column++) {
+        const value = this.mapper.pixelAt(longitudes[column] ?? 0, 0)[0] - half;
+        columns[column] = value;
+        left = Math.min(left, value);
+        right = Math.max(right, value);
+      }
+      for (let row = 0; row < height; row++) {
+        const value = this.mapper.pixelAt(0, latitudes[row] ?? 0)[1] - half;
+        rows[row] = value;
+        top = Math.min(top, value);
+        bottom = Math.max(bottom, value);
+      }
+    } else for (let row = 0; row < height; row++) {
+      for (let column = 0; column < width; column++) {
+        const index = row * width + column;
+        const point = this.mapper.pixelAt(longitudes[column] ?? 0, latitudes[row] ?? 0);
+        columns[index] = point[0] - half;
+        rows[index] = point[1] - half;
+        if (Number.isFinite(columns[index]) && Number.isFinite(rows[index])) {
+          left = Math.min(left, columns[index] ?? left);
+          top = Math.min(top, rows[index] ?? top);
+          right = Math.max(right, columns[index] ?? right);
+          bottom = Math.max(bottom, rows[index] ?? bottom);
+        }
+      }
+    }
+    const imageWidth = this.image.getWidth();
+    const imageHeight = this.image.getHeight();
+    const window = [Math.max(0, Math.floor(left)), Math.max(0, Math.floor(top)),
+      Math.min(imageWidth, Math.floor(right) + 2), Math.min(imageHeight, Math.floor(bottom) + 2)];
+    const values = new Float32Array(width * height).fill(Number.NaN);
+    const mask = new Uint8Array(values.length);
+    if (![left, top, right, bottom].every(Number.isFinite)) return { height, mask, values, width };
+    if (window[0] >= window[2] || window[1] >= window[3]) return { height, mask, values, width };
+    const raster = await this.image.readRasters({ window, samples: [sample], interleave: true, signal });
+    if (Array.isArray(raster)) throw new FieldError("decode", "GeoTIFF interleaved raster decode failed.");
+    const data = Float32Array.from(raster);
+    const noData = this.image.getGDALNoData();
+    const rowWidth = (window[2] ?? 0) - (window[0] ?? 0);
+    const read = (column: number, row: number): number => {
+      const value = data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
+      return value === undefined || value === noData || this.zeroIsNoData && value === 0 ? Number.NaN : value;
+    };
+    if (separable) {
+      for (let row = 0; row < height; row++) {
+        const y = rows[row] ?? -1;
+        if (y < 0 || y > imageHeight - 1) continue;
+        const sourceRow = Math.floor(y);
+        const south = Math.min(imageHeight - 1, sourceRow + 1);
+        const ry = y - sourceRow;
+        for (let column = 0; column < width; column++) {
+          const x = columns[column] ?? -1;
+          if (x < 0 || x > imageWidth - 1) continue;
+          const sourceColumn = Math.floor(x);
+          const east = Math.min(imageWidth - 1, sourceColumn + 1);
+          const rx = x - sourceColumn;
+          const northwest = read(sourceColumn, sourceRow);
+          const northeast = rx === 0 ? northwest : read(east, sourceRow);
+          const north = rx === 0 ? northwest : northwest + (northeast - northwest) * rx;
+          let value = north;
+          if (ry !== 0) {
+            const southwest = read(sourceColumn, south);
+            const southeast = rx === 0 ? southwest : read(east, south);
+            value += ((rx === 0 ? southwest : southwest + (southeast - southwest) * rx) - north) * ry;
+          }
+          if (!Number.isFinite(value)) continue;
+          const index = row * width + column;
+          values[index] = value;
+          mask[index] = 1;
+        }
+      }
+      signal?.throwIfAborted();
+      return { height, mask, values, width };
+    }
+    for (let index = 0; index < values.length; index++) {
+      const x = columns[separable ? index % width : index] ?? -1;
+      const y = rows[separable ? Math.floor(index / width) : index] ?? -1;
+      if (!Number.isFinite(x) || !Number.isFinite(y)
+        || x < 0 || y < 0 || x > imageWidth - 1 || y > imageHeight - 1) continue;
+      const value = bilinear(read, x, y, Math.min(imageWidth - 1, Math.floor(x) + 1),
+        Math.min(imageHeight - 1, Math.floor(y) + 1));
+      if (!Number.isFinite(value)) continue;
+      values[index] = value;
+      mask[index] = 1;
+    }
+    signal?.throwIfAborted();
+    return { height, mask, values, width };
+  }
+
+}

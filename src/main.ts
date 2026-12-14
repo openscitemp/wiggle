@@ -2,24 +2,20 @@ import "ol/ol.css";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
 import { connectData } from "./data/worker-client.ts";
-import type {
-  CoverageFrame, CoverageSample, SourceMetadata, TemporalCoverageDataset, TerrainModel,
-} from "./data/protocols.ts";
+import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
+import { scalarAt } from "./fields/coordinates.ts";
+import type { FieldLayer, ScientificFieldService } from "./fields/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
-import { snowReading } from "./domain/snow.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
 import { mountSourceControls } from "./ui/source-controls.ts";
 import { mountWidgetDock, type ViewName } from "./ui/widgets.ts";
+import { ScientificLayerController } from "./ui/scientific-layer.ts";
 import { CrossSectionView } from "./views/cross-section.ts";
 import { FlatMapView } from "./views/flat-map.ts";
 import { GlobeView } from "./views/globe.ts";
 
 const MANIFEST_URL = new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI);
-const SNOW_OBSERVATION_MANIFEST_URL = new URL(
-  `manifests/snow-observations.json?v=${CACHE_VERSION}`,
-  document.baseURI,
-);
 const landmarks: GeoPoint[] = [
   { name: "Mid-Atlantic Ridge", longitude: -35, latitude: ATLANTIC.latitude },
   { name: "Carolina shelf", longitude: -76, latitude: ATLANTIC.latitude },
@@ -60,26 +56,13 @@ function isView(value: string | undefined): value is ViewName {
   return value === "flat" || value === "globe" || value === "section";
 }
 
-function start(
-  terrain: TerrainModel,
-  observationsReady: Promise<TemporalCoverageDataset>,
-): void {
-  let observations: TemporalCoverageDataset | null = null;
-  let observationError: Error | null = null;
+function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
   let inspection: { point: GeoPoint; reading?: Reading } | undefined;
   let profileRequest: Promise<void> | undefined;
-  let observationController: AbortController | undefined;
-  let snowObservation: CoverageFrame | null | undefined;
-  let observationInspection: { point: GeoPoint; controller: AbortController; sample?: CoverageSample } | undefined;
-  let observationFailures = 0;
-  let observationRetryTimer: number | undefined;
-  let observationTimeIndex = 0;
-  let activeObservationSource: SourceMetadata = {
-    name: "Satellite snow observations", citationUrl: SNOW_OBSERVATION_MANIFEST_URL.href, arcSeconds: 0,
-  };
+  let fieldLayer: FieldLayer | undefined;
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -91,13 +74,6 @@ function start(
   const surface = required<HTMLElement>("sample-surface");
   const notice = required<HTMLElement>("sample-notice");
   const detailLimit = required<HTMLElement>("detail-limit");
-  const observationTime = required<HTMLInputElement>("snow-observation-time");
-  const observationDateLabel = required<HTMLOutputElement>("snow-observation-date");
-  const observationStatus = required<HTMLElement>("snow-observation-status");
-  const observationToggle = required<HTMLInputElement>("snow-observation-toggle");
-  const observationAsset = required<HTMLAnchorElement>("snow-observation-asset");
-  observationTime.disabled = true;
-  observationStatus.textContent = "Loading sources…";
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
   const limits = {
     flat: { reached: false, resolutionArcSeconds: 0 },
@@ -108,6 +84,13 @@ function start(
   const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
     (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
+  const scientific = new ScientificLayerController(fields, () => mode, layer => {
+    fieldLayer = layer.batch ? layer : undefined;
+    flat.setField(mode === "flat" && layer.batch?.kind !== "section" ? layer : { id: layer.id });
+    globe.setField(mode === "globe" && layer.batch?.kind !== "section" ? layer : { id: layer.id });
+    section.setField(mode === "section" && layer.batch?.kind === "section" ? layer : { id: layer.id });
+    renderFieldReading();
+  });
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
   const refreshSources = mountSourceControls(required("source-controls"), terrain, () => {
@@ -117,9 +100,7 @@ function start(
     globe.sourcesChanged();
     if (mode === "section") changeView(mode);
     redraw();
-  }, { input: observationToggle, source: () => activeObservationSource, status: observationStatus });
-  const observationSource = required<HTMLAnchorElement>("snow-observation-source");
-  renderObservationSource();
+  });
 
   for (const input of [number, range]) {
     input.min = String(terrain.minWaterLevel);
@@ -181,14 +162,26 @@ function start(
     surface.hidden = source.surface === undefined;
     notice.textContent = source.notice ?? "";
     notice.hidden = source.notice === undefined;
-    renderSnowObservation();
     required("sample-status").textContent = clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline";
     required("sample-clearance").textContent = clearance === 0
       ? "At the water level"
       : `${distance < 1 ? "<1" : distanceMetres.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
+    renderFieldReading();
     if (mode === "section") section.draw(waterLevel, longitude, elevation);
     else maps[mode].draw(waterLevel, selection);
-    syncSnowObservation();
+  }
+
+  function renderFieldReading(): void {
+    const fieldReading = required<HTMLElement>("field-reading-row");
+    const fieldBatch = fieldLayer?.batch;
+    fieldReading.hidden = fieldBatch?.kind !== "scalar";
+    if (fieldBatch?.kind === "scalar") {
+      const value = scalarAt(fieldBatch, selection.longitude, selection.latitude);
+      required("field-reading-name").textContent =
+        `${fieldLayer?.metadata?.name ?? "Layer"} · ${fieldBatch.width}×${fieldBatch.height} overview`;
+      required("field-reading").textContent = value === undefined ? "No data at this location"
+        : `${value.toLocaleString("en", { maximumFractionDigits: 3 })}${fieldBatch.units ? ` ${fieldBatch.units}` : ""}`;
+    }
   }
 
   function redraw(): void {
@@ -204,7 +197,13 @@ function start(
 
   function changeView(next: ViewName): void {
     mode = next;
+    fieldLayer = undefined;
+    renderFieldReading();
     renderDetailLimit();
+    const cleared = { id: "interactive-field" };
+    flat.setField(cleared);
+    globe.setField(cleared);
+    section.setField(cleared);
     if (next === "section" && (selection.latitude !== ATLANTIC.latitude
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) select(landmarks[0]);
     if (next === "section") {
@@ -227,6 +226,7 @@ function start(
     for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.view === next));
     updateWidgets(next);
     redraw();
+    void scientific.refresh();
   }
 
   function setWaterLevel(value: number, updateNumber = true): void {
@@ -234,126 +234,6 @@ function start(
     range.value = String(waterLevel);
     if (updateNumber) number.value = String(waterLevel);
     redraw();
-  }
-
-  function applySnowObservation(coverage: CoverageFrame | null | undefined): void {
-    snowObservation = coverage;
-    if (coverage) {
-      activeObservationSource = coverage.source;
-      renderObservationSource();
-    }
-    observationInspection?.controller.abort();
-    observationInspection = undefined;
-    observationAsset.hidden = !coverage;
-    if (coverage) observationAsset.href = coverage.assetUrl;
-    flat.setSnowObservation(coverage ?? undefined);
-    globe.setSnowObservation(coverage ?? undefined);
-    section.setSnowObservation(coverage ?? undefined);
-    redraw();
-  }
-
-  function renderObservationSource(): void {
-    observationSource.textContent = activeObservationSource.name;
-    observationSource.href = activeObservationSource.citationUrl;
-  }
-
-  function renderSnowObservation(): void {
-    const reading = required("sample-snow-observation");
-    if (!observationToggle.checked) {
-      reading.textContent = "Off";
-      return;
-    }
-    const dataset = observations;
-    if (!dataset) {
-      reading.textContent = observationError ? "Observations unavailable" : "Loading sources…";
-      return;
-    }
-    if (!snowObservation) {
-      reading.textContent = snowObservation === null ? "No observation for this date"
-        : observationFailures > 0 ? "Data temporarily unavailable" : "Loading observation…";
-      return;
-    }
-    if (inspector.hidden) return;
-    if (observationInspection?.point !== selection) {
-      observationInspection?.controller.abort();
-      const controller = new AbortController();
-      const pending: NonNullable<typeof observationInspection> = observationInspection = { point: selection, controller };
-      const time = dataset.times[observationTimeIndex];
-      if (!time) throw new Error("The selected snow time is unavailable.");
-      void dataset.at(time.key, selection, controller.signal).then(sample => {
-        pending.sample = sample;
-        if (observationInspection === pending) redraw();
-      }).catch(error => {
-        if (controller.signal.aborted) return;
-        console.error("Snow observation could not be sampled.", error);
-        pending.sample = { status: "unknown" };
-        if (observationInspection === pending) redraw();
-      });
-    }
-    const sample = observationInspection?.sample;
-    reading.textContent = sample === undefined ? "Reading coverage…" : snowReading(sample);
-  }
-
-  function cancelObservationRequest(): void {
-    observationController?.abort();
-    observationController = undefined;
-    window.clearTimeout(observationRetryTimer);
-    observationRetryTimer = undefined;
-    observationFailures = 0;
-  }
-
-  function syncSnowObservation(): void {
-    const dataset = observations;
-    if (!dataset) {
-      cancelObservationRequest();
-      observationStatus.textContent = observationError ? "Unavailable" : "Loading sources…";
-      if (snowObservation !== undefined) applySnowObservation(undefined);
-      return;
-    }
-    if (!observationToggle.checked) {
-      cancelObservationRequest();
-      observationStatus.textContent = "Off";
-      if (snowObservation !== undefined) applySnowObservation(undefined);
-      return;
-    }
-    if (snowObservation !== undefined || observationController || observationRetryTimer !== undefined) return;
-    const controller = observationController = new AbortController();
-    const time = dataset.times[observationTimeIndex];
-    if (!time) throw new Error("The selected snow time is unavailable.");
-    observationStatus.textContent = "Loading satellite observation…";
-    void dataset.overview(time.key, controller.signal).then(result => {
-      if (controller.signal.aborted || observationController !== controller) return;
-      observationFailures = 0;
-      observationStatus.textContent = result
-        ? `Ready · ${360 / result.width}° map · ${result.nativeArcSeconds / 3_600}° source`
-        : "No observation in the archive";
-      applySnowObservation(result);
-    }).catch(error => {
-      if (controller.signal.aborted) return;
-      console.error("Snow observation could not be loaded.", error);
-      observationFailures++;
-      const delay = Math.min(60_000, 1_000 * 2 ** (observationFailures - 1));
-      observationStatus.textContent = `Source unavailable · retrying in ${Math.ceil(delay / 1_000)}s`;
-      observationRetryTimer = window.setTimeout(() => {
-        observationRetryTimer = undefined;
-        redraw();
-      }, delay);
-    }).finally(() => {
-      if (observationController === controller) observationController = undefined;
-      redraw();
-    });
-  }
-
-  function setObservationTime(position: number): void {
-    const dataset = observations;
-    if (!dataset) return;
-    observationTimeIndex = Math.max(0, Math.min(dataset.times.length - 1, Math.round(position) - 1));
-    observationTime.value = String(observationTimeIndex + 1);
-    const time = dataset.times[observationTimeIndex];
-    if (!time) throw new Error("The selected snow time is unavailable.");
-    observationDateLabel.value = time.label;
-    cancelObservationRequest();
-    applySnowObservation(undefined);
   }
 
   for (const tab of tabs) tab.addEventListener("click", () => {
@@ -366,7 +246,6 @@ function start(
   required("zoom-out").addEventListener("click", () => mode !== "section" && maps[mode].zoom(1 / 1.35));
   required("reset-view").addEventListener("click", () => mode !== "section" && maps[mode].reset());
   range.addEventListener("input", () => setWaterLevel(range.valueAsNumber));
-  observationTime.addEventListener("input", () => setObservationTime(observationTime.valueAsNumber));
   number.addEventListener("input", () => {
     if (number.validity.valid && Number.isFinite(number.valueAsNumber)) setWaterLevel(number.valueAsNumber, false);
   });
@@ -384,34 +263,14 @@ function start(
   required<HTMLButtonElement>("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
-  void observationsReady.then(dataset => {
-    const source = dataset.sources[0];
-    if (!source || dataset.times.length === 0) throw new Error("The snow observation source has no available data.");
-    observations = dataset;
-    activeObservationSource = source;
-    renderObservationSource();
-    observationTime.max = String(dataset.times.length);
-    observationTime.disabled = false;
-    observationStatus.textContent = "Off";
-    setObservationTime(dataset.times.length);
-  }).catch((error: unknown) => {
-    observationError = error instanceof Error ? error : new Error(String(error));
-    observationStatus.title = observationError.message;
-    observationStatus.textContent = "Unavailable";
-    redraw();
-  });
 }
 
 mountCacheReset(required<HTMLButtonElement>("clear-caches"));
 void registerCacheWorker().catch(console.error);
 
 try {
-  const { terrain, snowObservations } = await connectData(
-    MANIFEST_URL,
-    SNOW_OBSERVATION_MANIFEST_URL,
-    duringLoad,
-  );
-  start(terrain, snowObservations);
+  const data = await connectData(MANIFEST_URL, duringLoad);
+  start(data.terrain, data.fields);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   const alert = required("error");
