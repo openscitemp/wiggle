@@ -111,6 +111,50 @@ void test("a forcing interval mismatch fails before opening files or advancing t
   await scenarios.close(scenarioId);
 });
 
+void test("reusing a grid request cannot override managed variable and time selections", async () => {
+  const source = fields();
+  const original = source.service.read.bind(source.service);
+  const reads: { variableId?: string; indices?: Readonly<Record<string, number>> }[] = [];
+  source.service.read = async (...args) => {
+    if (args[0] >= 100) reads.push({ variableId: args[1].variableId, indices: args[1].indices });
+    return original(...args);
+  };
+  const config = definition();
+  const sharedRequest = { ...grid, variableId: "pressure", indices: { time: 0.5 } };
+  config.grid = sharedRequest;
+  const scenarios = manager(source.service);
+  const { scenarioId } = await scenarios.open(config);
+  const result = await scenarios.advance(scenarioId, { date: start, hours: 24 });
+  assert.deepEqual(reads, [{ variableId: "temperature", indices: undefined }, { variableId: "precipitation", indices: undefined }]);
+  assert.deepEqual(result.forcing?.temperature.selection, { variableId: "temperature" });
+  assert.ok(result.outputs.swe.kind === "scalar" && result.outputs.swe.values[0] === 10);
+  await scenarios.close(scenarioId);
+});
+
+void test("mutating committed forcing metadata cannot change a later read", async () => {
+  const source = fields();
+  const original = source.service.read.bind(source.service);
+  const positions: (number | undefined)[] = [];
+  source.service.read = async (...args) => {
+    if (args[1].variableId === "temperature") positions.push(args[1].indices?.time);
+    return original(...args);
+  };
+  const config = definition();
+  const forcing = series("temperature");
+  forcing.frames[0].selection.indices = { time: 0 };
+  config.inputs = { ...config.inputs, temperature: { forcing } };
+  const scenarios = manager(source.service);
+  const { scenarioId } = await scenarios.open(config);
+  const first = await scenarios.advance(scenarioId, { date: start, hours: 24 });
+  const indices = first.forcing?.temperature.selection.indices;
+  assert.ok(indices);
+  (indices as Record<string, number>).time = 1;
+  await scenarios.reset(scenarioId);
+  await scenarios.advance(scenarioId, { date: start, hours: 24 });
+  assert.deepEqual(positions, [0, 0]);
+  await scenarios.close(scenarioId);
+});
+
 void test("cancelling a delayed forcing open closes its late handle and leaves the clock unchanged", async () => {
   const source = fields();
   const entered = Promise.withResolvers<void>();
@@ -210,6 +254,20 @@ void test("a forcing manifest cannot override an unsupported calendar declared b
   assert.deepEqual(source.closed, [100]);
   assert.equal(source.active.size, 0);
   await scenarios.close(scenarioId);
+});
+
+void test("borrowed forcing fields also reject unsupported declared calendars without being closed", async () => {
+  const source = fields();
+  const config = definition();
+  config.inputs = { ...config.inputs, temperature: { field: { fieldId: 1, metadata: { ...metadata,
+    variables: [{ id: "temperature", name: "Temperature", kind: "scalar", units: "C",
+      axes: [{ calendar: "360_day", name: "time", role: "time", length: 1 }] }] } }, selection: { variableId: "temperature" } } };
+  const scenarios = manager(source.service);
+  const { scenarioId } = await scenarios.open(config);
+  await assert.rejects(scenarios.advance(scenarioId, { date: start, hours: 24 }), /unsupported source calendar/u);
+  assert.equal(source.opened.length, 0);
+  await scenarios.close(scenarioId);
+  assert.deepEqual(source.closed, []);
 });
 
 void test("climatology keeps its reference period across simulation years and cannot masquerade as hourly weather", async () => {

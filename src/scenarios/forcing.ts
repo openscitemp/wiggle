@@ -91,20 +91,20 @@ export class ScenarioForcingProvider {
         const selection: FieldSelection = item.selection;
         const variable = selection.variableId === undefined ? field.metadata.variables[0]
           : field.metadata.variables.find(value => value.id === selection.variableId);
-        if (item.source && variable?.axes.some(axis => axis.role === "time" && axis.calendar
+        if (variable?.axes.some(axis => axis.role === "time" && axis.calendar
           && !["standard", "gregorian", "proleptic_gregorian"].includes(axis.calendar))) {
           throw new FieldError("unsupported", `Forcing ${item.name} declares an unsupported source calendar.`);
         }
-        const batch = await this.fields.read(field.fieldId, { ...selection, ...this.definition.grid,
-          kind: "scalar", resampling: item.input.resampling }, signal);
         const { width, height, bounds } = this.definition.grid;
+        const batch = await this.fields.read(field.fieldId, { ...selection, bounds, width, height,
+          kind: "scalar", resampling: item.input.resampling }, signal);
         if (batch.kind !== "scalar" || batch.width !== width || batch.height !== height
           || batch.values.length !== width * height || batch.mask.length !== width * height
           || batch.bounds.length !== 4 || batch.bounds.some((value, index) => value !== bounds[index])) {
           throw new FieldError("invalid-metadata", `Scenario input ${item.name} must be scalar and match the scenario grid.`);
         }
         inputs[item.name] = batch;
-        metadata[item.name] = { ...item.temporal, provenance: field.metadata.provenance, selection };
+        metadata[item.name] = structuredClone({ ...item.temporal, provenance: field.metadata.provenance, selection });
       }
       signal.throwIfAborted();
       return { inputs, metadata };

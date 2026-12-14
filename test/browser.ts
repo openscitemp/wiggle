@@ -12,8 +12,8 @@ import reference from "./snow17-reference.json" with { type: "json" };
 import type { WorkerOperations, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
-const forcingFiles = new Map([["/wiggle/forcing-first.nc", scenarioForcingFixture()],
-  ["/wiggle/forcing-second.nc", scenarioForcingFixture(20)]]);
+const forcingFiles = new Map([["/wiggle/forcing-first.nc", scenarioForcingFixture([10, 90])],
+  ["/wiggle/forcing-second.nc", scenarioForcingFixture([80, 20])]]);
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
   width: 4,
   height: 2,
@@ -174,7 +174,8 @@ async function scenarioWorker(page: Page): Promise<void> {
         inputs: Object.fromEntries(field.metadata.variables.map(variable => [variable.name,
           ["temperature", "precipitation"].includes(variable.name) ? { forcing: { calendar: "gregorian", kind: "dated",
             frames: ["first", "second"].map((name, index) => ({ start: dates[index], end: dates[index + 1],
-              source: { kind: "url", url: new URL(`../forcing-${name}.nc`, url).href }, selection: { variableId: variable.id } })) } }
+              source: { kind: "url", url: new URL(`../forcing-${name}.nc`, url).href },
+              selection: { variableId: variable.id, indices: { time: index } } })) } }
             : { field, selection: { variableId: variable.id }, resampling: "nearest" }])) }]);
       const managedFirst = await request("advanceScenario", [managed.scenarioId, { date: dates[0], hours: 24 }]);
       const managedSecond = await request("advanceScenario", [managed.scenarioId, { date: dates[1], hours: 24 }]);
@@ -187,7 +188,8 @@ async function scenarioWorker(page: Page): Promise<void> {
       const values = [first, second, reset, short].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
       return { values, dates: [first.date, second.date, reset.date, short.date],
         managed: [managedFirst, managedSecond, managedReset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null),
-        forcingSource: managedSecond.forcing?.precipitation.provenance[0]?.id, borrowedValue: borrowed.value,
+        forcingSource: managedSecond.forcing?.precipitation.provenance[0]?.id,
+        forcingTime: managedSecond.forcing?.precipitation.selection.indices?.time, borrowedValue: borrowed.value,
         mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
     } finally { worker.terminate(); }
   }, { url: `http://127.0.0.1:${address.port}/wiggle/assets/${workerFile}`,
@@ -195,6 +197,7 @@ async function scenarioWorker(page: Page): Promise<void> {
   assert.deepEqual(result.values, [10, 20, 10, 1.25]);
   assert.deepEqual(result.managed, [10, 30, 10]);
   assert.ok(result.forcingSource?.endsWith("/wiggle/forcing-second.nc"));
+  assert.equal(result.forcingTime, 1);
   assert.equal(result.borrowedValue, 0);
   assert.deepEqual(result.dates, ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-01T03:00:00Z"]);
   assert.equal(result.mask.filter(value => value === 1).length, 3);
