@@ -9,7 +9,7 @@ contracts:
       path: "DedicatedWorker postMessage"
       request: "ScenarioDefinition with pixel-area grid, model, numeric parameters and open-field forcing bindings (selection plus linear/nearest sampling); ScenarioStep with exact UTC hour, duration and selections"
       response: "OpenScenarioResult or ScenarioResult with current date and transferable FieldBatch outputs"
-      error: "Typed field errors; aborted and reset generations cannot publish success"
+      error: "Typed field errors; reset generations cannot commit. Advance cancellation returns an already committed result or rejects after worker acknowledgement; consumers suppress obsolete display updates using their request signal."
       auth: "existing page-to-worker capability"
     target_contract:
       method: "ScenarioService.open/advance/reset/close"
@@ -60,7 +60,7 @@ contracts:
       path: "DedicatedWorker postMessage"
       request: "ElevationQuery or request id to cancel"
       response: "ElevationFrame with transferred values and Uint16 provenance"
-      error: "Error response; caller cancellation rejects and worker sends no stale success"
+      error: "Error response; caller cancellation rejects immediately, terminal worker responses retire cleanup, and successful opens racing cancellation are closed without reaching the caller"
       auth: "none"
     target_contract:
       method: "TerrainSampler.sample(ElevationQuery, AbortSignal?) -> ElevationFrame"

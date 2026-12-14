@@ -39,6 +39,7 @@ void test("WebAssembly SNOW-17 matches independently compiled NOAA Fortran fixtu
       const date = new Date(Date.parse(fixture.start) + index * 86_400_000).toISOString().replace(".000Z", "Z");
       const result = await model.advance(forcing(config, [reference.temperature[index], reference.precipitation[index],
         fixture.elevation, fixture.pressure, 1]), { date, hours: 24 }, new AbortController().signal);
+      assert.equal(result.date, new Date(Date.parse(date) + 86_400_000).toISOString().replace(".000Z", "Z"));
       for (const [column, id] of ["swe", "depth", "runoff", "snowfall"].entries()) {
         const output = result.outputs[id];
         assert.ok(output.kind === "scalar");
@@ -104,7 +105,8 @@ void test("scenario reset cancels active and queued steps and preserves input ow
   };
   const manager = new ScenarioManager(fields, { fixture: () => Promise.resolve({
     metadata,
-    advance: (_inputs, step) => { advances++; return Promise.resolve({ date: step.date, outputs: {} }); },
+    advance: (_inputs, step) => { advances++; return Promise.resolve({ date: new Date(Date.parse(step.date) + step.hours * 3_600_000)
+      .toISOString().replace(".000Z", "Z"), outputs: {} }); },
     close: () => { closes++; }, reset: () => { resets++; },
   }) });
   const { scenarioId } = await manager.open(config);

@@ -36,6 +36,8 @@ The user explicitly approved this architecture on 2026-12-14. Contracts live in 
 
 The service allows two live scenarios with at most 262,144 cells apiece. Reset aborts the active operation and invalidates queued steps. Close cancels work, waits for the current operation, and releases model state while preserving the caller's ownership of shared input datasets. The SNOW-17 adapter computes into temporary state and commits only after cancellation and numerical checks succeed.
 
+Worker cancellation has a terminal acknowledgement. Reads and opens reject promptly; if an open completed just before cancellation, the client closes its late handle. An advance waits for the authoritative outcome: an already committed result or acknowledged cancellation. It cannot reject early and silently lose track of an advanced model clock. Result dates identify the end of the forcing interval; step dates identify its beginning. Consumers use their request signal to suppress obsolete display updates.
+
 ### Scientific candidate and remaining work
 
 NOAA's original SNOW-17 routines are vendored under Apache-2.0 and compiled through f2c/Emscripten to a 33 KiB WebAssembly module with fixed 64 MiB memory. The independent reference generator compiles the unmodified Fortran with gfortran and matching saved-local storage; see `models/snow17/README.md` for the upstream uninitialized-local caveat. Numeric fixtures exercise accumulation, refreezing, rain, melt, outflow and depth across season, latitude and elevation. Missing forcing invalidates affected cells until reset; units, geometry, parameters and clock continuity are checked explicitly.
@@ -51,3 +53,11 @@ NASA POWER's public climatology Zarr store was verified for CORS and decoded cod
 - `npm run test:browser`: production build and complete Chromium flow pass, including the real scenario worker/WASM lifecycle, native inspection, viewport reads and absence of scientific CacheStorage/IndexedDB/OPFS/localStorage entries. The 60-second animation gate records 3,310 frames at 16.8 ms p95 (limit 33 ms).
 - `npm run benchmark:terrain`: 512×256 cells, 10 warmups and 60 iterations; 11.96 ms p50, 28.89 ms p95.
 - `git diff --check`: clean. Existing large-bundle warnings remain. No push or deployment; this checkpoint does not complete the global snow/ice product or the blocked native Zarr path.
+
+## Cancellation and browser-memory checkpoint — 2026-12-14
+
+`npm test` now passes 55 tests, including late field/scenario handle cleanup, acknowledged advance cancellation and committed result dates. The final production Chromium flow passes at 3,314 frames over 60 seconds, with 16.8 ms p95.
+
+`npm run benchmark:fields` builds the production worker and measures Linux renderer-process RSS at 50 ms intervals, plus kernel process high-water counters. It exercises three sequential 100 MiB file transfer/open/probe/read/close cycles, direct browser access to the live 89 MB NetCDF with three 2047×2047 viewport reads, and two SNOW-17 scenarios at the 262,144-cell limit. Uploaded buffers are checked for transfer rather than copying; native/display values and maximum-grid outputs are verified.
+
+Two runs with Chromium 160.0.8195.19 recorded approximately 337–342 MiB during repeated 100 MiB file cycles and 537–540 MiB overall sampled peak. The final run's live-NetCDF phase sampled 508 MiB (515 MiB process high-water); RSS after terminating the scientific worker was 186 MiB, from an 82 MiB startup baseline. These are renderer-process measurements for this workload, including shared mappings, rather than a universal browser or mobile memory guarantee. The benchmark page isolates scientific workers and does not include terrain/globe GPU memory. Scientific bytes remain transient; no downloaded scientific input is written to disk by the benchmark.

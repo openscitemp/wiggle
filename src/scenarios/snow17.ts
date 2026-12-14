@@ -155,7 +155,7 @@ export class Snow17 implements ScenarioModel {
       this.mask = mask;
       this.nextDate = timestamp + step.hours * 3_600_000;
       this.generation++;
-      return { date: step.date, outputs };
+      return { date: new Date(this.nextDate).toISOString().replace(".000Z", "Z"), outputs };
     } finally { for (const pointer of allocations) this.api.free(pointer); }
   }
 

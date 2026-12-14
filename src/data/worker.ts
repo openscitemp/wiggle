@@ -71,12 +71,10 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       post({ id: request.id, ok: true, result });
     }
   } catch (error) {
-    if (!controller.signal.aborted) {
-      post({ id: request.id, ok: false, error: {
-        code: error instanceof FieldError ? error.code : undefined,
-        message: error instanceof Error ? error.message : String(error),
-      } });
-    }
+    post({ id: request.id, ok: false, error: {
+      code: controller.signal.aborted ? "cancelled" : error instanceof FieldError ? error.code : undefined,
+      message: controller.signal.aborted ? "Worker request cancelled." : error instanceof Error ? error.message : String(error),
+    } });
   } finally {
     pending.delete(request.id);
   }

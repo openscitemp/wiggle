@@ -15,6 +15,7 @@ export interface ScenarioDefinition {
 }
 
 export interface ScenarioStep {
+  /** Beginning of the forcing interval, in UTC. */
   date: string;
   hours: number;
   selections?: Readonly<Record<string, FieldSelection>>;
@@ -26,11 +27,13 @@ export interface OpenScenarioResult {
 }
 
 export interface ScenarioResult {
+  /** Committed simulation time at the end of the interval, in UTC. */
   date: string;
   outputs: Readonly<Record<string, FieldBatch>>;
 }
 
 export interface ScenarioService {
+  /** Cancellation returns the worker's committed result or rejects once cancellation is acknowledged. */
   advance(scenarioId: number, step: ScenarioStep, signal?: AbortSignal): Promise<ScenarioResult>;
   close(scenarioId: number): Promise<void>;
   open(definition: ScenarioDefinition, signal?: AbortSignal): Promise<OpenScenarioResult>;

@@ -7,6 +7,7 @@
     "prebuild": "tsx scripts/build-snow17.ts",
     "pretest": "tsx scripts/build-snow17.ts",
     "benchmark:terrain": "tsx scripts/benchmark-terrain.ts",
+    "benchmark:fields": "npm run build && node test/field-memory.ts",
     "build": "vite build",
     "dev": "vite",
     "check": "tsc",

@@ -161,11 +161,13 @@ async function scenarioWorker(page: Page): Promise<void> {
       await request("closeScenario", [scenario.scenarioId]);
       await request("closeField", [field.fieldId]);
       const values = [first, second, reset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
-      return { values, mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
+      return { values, dates: [first.date, second.date, reset.date],
+        mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
     } finally { worker.terminate(); }
   }, { url: `http://127.0.0.1:${address.port}/wiggle/assets/${workerFile}`,
     bytes: [...scenarioForcingFixture()], parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])) });
   assert.deepEqual(result.values, [10, 20, 10]);
+  assert.deepEqual(result.dates, ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z"]);
   assert.equal(result.mask.filter(value => value === 1).length, 3);
   assert.ok(result.provenance > 0);
 }
