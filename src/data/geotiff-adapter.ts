@@ -56,9 +56,10 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   }
 
   async loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array> {
-    const image = (await this.imageFor(asset.href)).image;
+    const sampler = await this.imageFor(asset.href);
+    const { image } = sampler;
     if (image.getWidth() !== expectation.width || image.getHeight() !== expectation.height
-      || !extentMatches(image.getBoundingBox() as Bounds, expectation.bounds)) {
+      || !extentMatches(sampler.mapper.bounds, expectation.bounds)) {
       throw new Error("The terrain overview does not match its declared grid.");
     }
     const raster = await image.readRasters({ samples: [0], interleave: true });

@@ -4,7 +4,7 @@ import { writeArrayBuffer } from "geotiff";
 import { test } from "vitest";
 import { createRasterAdapterFactory } from "../src/data/geotiff-adapter.ts";
 import { parseManifest } from "../src/data/manifest.ts";
-import { splitBoundsAtAntimeridian } from "../src/domain/geo.ts";
+import { splitBoundsAtAntimeridian, WORLD } from "../src/domain/geo.ts";
 import type {
   DataAdapterDefinition, DataSourceDefinition, RasterAdapter, RasterAsset, RasterSourceClient, SpatialAssetQuery,
   TerrainManifest,
@@ -16,6 +16,19 @@ const productionManifest: unknown = JSON.parse(await readFile(
   new URL("../manifests/terrain.json", import.meta.url),
   "utf8",
 ));
+
+void test("terrain overview validation shares point and area pixel-edge extents", async () => {
+  for (const mode of [1, 2]) {
+    const bytes = writeArrayBuffer(Float32Array.of(-1000, 1000, -100, 100), {
+      width: 2, height: 2, GTRasterTypeGeoKey: mode, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [180, 90, 0], ModelTiepoint: [0, 0, 0, mode === 1 ? -180 : -90, mode === 1 ? 90 : 45, 0],
+    });
+    const adapter = createRasterAdapterFactory(() => Promise.resolve(new Response(bytes)))({ type: "geotiff", wholeFile: true });
+    const asset = { href: "https://example.test/overview.tif" };
+    assert.deepEqual([...(await adapter.loadGrid(asset, { bounds: WORLD, width: 2, height: 2 }))], [-1000, 1000, -100, 100]);
+    assert.equal((await adapter.sampleGrid!(asset, Float64Array.of(-90), Float64Array.of(45)))[0], -1000);
+  }
+});
 
 function manifestWithSources(count: number): TerrainManifest {
   return {

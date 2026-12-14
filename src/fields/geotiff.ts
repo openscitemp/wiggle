@@ -134,7 +134,8 @@ export class GeoTiffFieldDataset implements FieldDataset {
       const samplers = [this.sampler];
       for (let index = 1, count = await this.tiff.getImageCount(); index < count; index++) {
         const image = await this.tiff.getImage(index);
-        if ((Number(image.getFileDirectory().getValue("NewSubfileType")) & 1) === 0) continue;
+        const flags = Number(image.getFileDirectory().getValue("NewSubfileType"));
+        if ((flags & 1) === 0 || (flags & 4) !== 0) continue;
         samplers.push(new GeoTiffSampler(image, false, this.image));
       }
       return samplers.sort((a, b) => b.image.getWidth() - a.image.getWidth());

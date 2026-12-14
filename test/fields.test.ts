@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import initFieldglass, { Handle } from "@fieldglass/wasm/full";
-import { fromArrayBuffer, writeArrayBuffer } from "geotiff";
+import { fromArrayBuffer, GeoTIFF, writeArrayBuffer } from "geotiff";
 import { beforeAll, test, vi } from "vitest";
 import { advectVector, collocateStaggered, rasterTopology, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
@@ -9,6 +9,7 @@ import { ByteLruCache } from "../src/fields/memory.ts";
 import { viewportRequests } from "../src/fields/viewport.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
 import { GeoTiffSampler } from "../src/fields/geotiff-grid.ts";
+import { GeoTiffFieldDataset } from "../src/fields/geotiff.ts";
 import { CopcDataset } from "../src/fields/points.ts";
 import { MAX_LOCAL_FILE_BYTES, type FieldReadRequest, type ScalarTile } from "../src/fields/protocols.ts";
 import { openByteSource, readBoundedResponse, type ByteSource } from "../src/fields/sources.ts";
@@ -280,6 +281,56 @@ void test("viewport reads preserve display detail, split the date line and bound
     assert.ok(parts.reduce((cells, part) => cells + (part.width ?? 0) * (part.height ?? 0), 0) <= 4_194_304);
   }
   assert.throws(() => viewportRequests({ bounds: [[170, -10, -170, 10]], height: 600, width: 1800 }), /ordered/u);
+});
+
+void test("default GeoTIFF reads preserve point and area sample centers", async () => {
+  for (const mode of [1, 2]) {
+    const bytes = writeArrayBuffer(Float32Array.of(11, 22, 33, 44), {
+      width: 2, height: 2, GTRasterTypeGeoKey: mode, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0],
+    });
+    const dataset = await GeoTiffFieldDataset.open({ kind: "file", name: "native-grid.tif", bytes });
+    try {
+      const tile = await dataset.read({}, 1);
+      assert.ok(tile.kind === "scalar");
+      assert.deepEqual(tile.bounds, mode === 1 ? [0, 0, 2, 2] : [-0.5, 0.5, 1.5, 2.5]);
+      assert.deepEqual([...tile.values], [11, 22, 33, 44]);
+      assert.ok(tile.mask.every(value => value === 1));
+      assert.deepEqual(tile.topology.kind === "regular" ? tile.topology.affine : [], mode === 1 ? [0.5, 1.5, 1, -1] : [0, 2, 1, -1]);
+    } finally { dataset.close(); }
+  }
+});
+
+void test("point and area overviews retain the source extent and ignore reduced mask images", async () => {
+  for (const mode of [1, 2]) {
+    const encode = (width: number, values: Float32Array): ArrayBuffer => writeArrayBuffer(values, {
+      width, height: width, GTRasterTypeGeoKey: mode, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, mode === 1 ? 4 : 3, 0],
+    });
+    const bytes = encode(4, Float32Array.from({ length: 16 }, (_, index) => index % 4 + 10 * Math.floor(index / 4)));
+    const tiffs = await Promise.all([bytes, encode(2, Float32Array.of(5.5, 7.5, 25.5, 27.5)), encode(2, new Float32Array(4).fill(777))]
+      .map(bytes => fromArrayBuffer(bytes)));
+    const images = await Promise.all(tiffs.map(tiff => tiff.getImage()));
+    images[1].getFileDirectory().actualizedFields.set(254, 1);
+    images[2].getFileDirectory().actualizedFields.set(254, 5);
+    const count = vi.spyOn(GeoTIFF.prototype, "getImageCount").mockResolvedValue(3);
+    const image = vi.spyOn(GeoTIFF.prototype, "getImage").mockImplementation((index = 0) => Promise.resolve(images[index]));
+    try {
+      const dataset = await GeoTiffFieldDataset.open({ kind: "file", name: "overviews.tif", bytes });
+      try {
+        const tile = await dataset.read({ width: 2, height: 2 }, 1);
+        assert.ok(tile.kind === "scalar");
+        assert.deepEqual(tile.bounds, mode === 1 ? [0, 0, 4, 4] : [-0.5, -0.5, 3.5, 3.5]);
+        assert.deepEqual([...tile.values], [5.5, 7.5, 25.5, 27.5]);
+        assert.ok(tile.mask.every(value => value === 1));
+        assert.equal((await dataset.probe({ longitude: mode === 1 ? 0.5 : 0, latitude: mode === 1 ? 3.5 : 3 })).value, 0);
+      } finally { dataset.close(); }
+    } finally {
+      image.mockRestore();
+      count.mockRestore();
+      for (const tiff of tiffs) await tiff.close();
+    }
+  }
 });
 
 void test("native GeoTIFF inspection retains a cell erased by overview sampling", async () => {

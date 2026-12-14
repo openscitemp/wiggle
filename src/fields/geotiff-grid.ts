@@ -77,7 +77,8 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
       edges.push([width * fraction, 0], [width * fraction, height],
         [0, height * fraction], [width, height * fraction]);
     }
-    const geographic = edges.map(([column, row]) => this.toGeographic(this.sourceAt(column, row)))
+    const half = area ? 0 : 0.5;
+    const geographic = edges.map(([column, row]) => this.toGeographic(this.sourceAt(column - half, row - half)))
       .filter(point => point.every(Number.isFinite));
     if (geographic.length === 0) throw new FieldError("invalid-metadata", "GeoTIFF extent cannot be transformed to longitude/latitude.");
     this.bounds = [Math.min(...geographic.map(point => point[0])), Math.min(...geographic.map(point => point[1])),
@@ -89,6 +90,10 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     const matrix = transform(reference);
     const sx = reference.getWidth() / image.getWidth();
     const sy = reference.getHeight() / image.getHeight();
+    if (!reference.pixelIsArea()) {
+      matrix[0] += (matrix[1] * (sx - 1) + matrix[2] * (sy - 1)) / 2;
+      matrix[3] += (matrix[4] * (sx - 1) + matrix[5] * (sy - 1)) / 2;
+    }
     matrix[1] *= sx;
     matrix[4] *= sx;
     matrix[2] *= sy;

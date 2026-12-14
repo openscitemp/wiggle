@@ -7,6 +7,7 @@ import { createRasterAdapter } from "../src/data/geotiff-adapter.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
 import { openField } from "../src/fields/open.ts";
 import { MAX_LOCAL_FILE_BYTES } from "../src/fields/protocols.ts";
+import { WORLD } from "../src/domain/geo.ts";
 
 const ORIGIN = "https://openscitemp.github.io";
 const manifest = parseManifest(JSON.parse(await readFile(
@@ -47,7 +48,10 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
     }
     await response.body?.cancel();
   }));
-  const values = await createRasterAdapter(source.adapter).sampleGrid?.(
+  const adapter = createRasterAdapter(source.adapter);
+  if (source === manifest.overview) await adapter.loadGrid(asset, { bounds: WORLD,
+    width: manifest.overview.width, height: manifest.overview.height });
+  const values = await adapter.sampleGrid?.(
     asset, Float64Array.of(longitude), Float64Array.of(latitude),
   );
   assert.ok(values, `${source.name} could not open its probe asset.`);
