@@ -1,15 +1,19 @@
-import { FlatView } from "./flat-view.js";
-import { GlobeView } from "./globe-view.js";
-import { SectionView } from "./section-view.js";
-import { ATLANTIC, Terrain } from "./terrain.js";
+import { FlatView } from "./flat-view.js?v=6";
+import { GlobeView } from "./globe-view.js?v=6";
+import { SectionView } from "./section-view.js?v=6";
+import { ATLANTIC, loadAtlantic, Terrain } from "./terrain.js?v=6";
+import { duringLoad } from "./loading.js";
 
 const byId = (id) => document.getElementById(id);
-const terrainSource = new URL("./terrain/etopo-2022.json", import.meta.url);
+const terrainSource = new URL("./terrain/etopo-2022.json?v=6", import.meta.url);
 const landmarks = [
   { name: "Mid-Atlantic Ridge", longitude: -35, latitude: ATLANTIC.latitude },
   { name: "Carolina shelf", longitude: -76, latitude: ATLANTIC.latitude },
   { name: "Western Atlantic basin", longitude: -60, latitude: ATLANTIC.latitude },
   { name: "Mariana Trench", longitude: 142.2, latitude: 11.3 },
+  { name: "Golden Gate", longitude: -122.4784, latitude: 37.818 },
+  { name: "Swiss Alps", longitude: 7.962, latitude: 46.548 },
+  { name: "Mount Everest", longitude: 86.925, latitude: 27.9881 },
   { name: "New York", type: "city", longitude: -74, latitude: 40.71 },
   { name: "Rotterdam", type: "city", longitude: 4.48, latitude: 51.92 },
   { name: "Mumbai", type: "city", longitude: 72.88, latitude: 19.08 },
@@ -27,7 +31,6 @@ function start(terrain) {
   let selection = landmarks[0];
   let inspected;
   let profileRequest;
-  let profileGrid;
   let frame = 0;
 
   const number = byId("water-number");
@@ -41,8 +44,6 @@ function start(terrain) {
     input.max = terrain.maxWaterLevel;
     input.value = 0;
   }
-  byId("water-min").textContent = `${signedMeters.format(terrain.minWaterLevel)} m`;
-  byId("water-max").textContent = `${signedMeters.format(terrain.maxWaterLevel)} m`;
   for (const [i, landmark] of landmarks.entries()) {
     place.add(new Option(landmark.name, String(i)));
   }
@@ -52,44 +53,35 @@ function start(terrain) {
     return latitude === ATLANTIC.latitude && longitude >= ATLANTIC.west && longitude <= ATLANTIC.east;
   }
 
-  function samplingGrid() {
-    if (!terrain.info.sourceUrl) return terrain;
-    if (profileGrid && onTransect(selection)) return profileGrid;
-    if (mode === "section") {
-      profileRequest ??= terrain.nativeSampler([ATLANTIC.west, ATLANTIC.latitude, ATLANTIC.east, ATLANTIC.latitude])
-        .then((grid) => {
-          profileGrid = grid;
-          section.setTerrain(grid);
-          redraw();
-        }, () => {});
-      return terrain;
-    }
-    if (tools.matches(":popover-open") && inspected?.point !== selection) {
+  function measure() {
+    if (terrain.sources.length > 1 && (mode === "section" || tools.matches(":popover-open"))
+      && inspected?.point !== selection) {
       const sample = inspected = { point: selection };
       const { longitude, latitude } = selection;
-      terrain.nativeSampler([longitude, latitude, longitude, latitude]).then((grid) => {
-        sample.grid = grid;
+      terrain.inspect(longitude, latitude).then(reading => {
+        sample.reading = reading;
         if (inspected === sample) redraw();
       }, () => {});
     }
-    return inspected?.point === selection && inspected.grid ? inspected.grid : terrain;
+    return (inspected?.point === selection && inspected.reading)
+      || { elevation: terrain.elevationAt(selection.longitude, selection.latitude), source: terrain.overview };
   }
 
   function draw() {
     frame = 0;
     const { longitude, latitude } = selection;
-    const grid = samplingGrid();
-    const value = grid.elevationAt(longitude, latitude);
+    const { elevation: value, source } = measure();
+    const resolution = source.arcSeconds < 60 ? `${source.arcSeconds}″` : `${source.arcSeconds / 60}′`;
     const clearance = value - waterLevel;
     const distance = Math.abs(clearance);
     byId("coordinates").textContent = `${coordinate(latitude, "S", "N")}, ${coordinate(longitude, "W", "E")}`;
-    byId("sample-grid").textContent = `Terrain elevation (${Number(grid.info.resolutionArcMinutes.toPrecision(3))}′)`;
+    byId("sample-grid").textContent = `Elevation (${resolution})`;
     byId("sample-height").textContent = `${signedMeters.format(value)} m`;
+    byId("sample-source").textContent = source.name;
     byId("sample-status").textContent = clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline";
     byId("sample-clearance").textContent = clearance === 0
       ? "At the water level"
       : `${distance < 1 ? "<1" : distanceMeters.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
-    byId("current-level").textContent = `${signedMeters.format(waterLevel)} m`;
     if (mode === "section") section.draw(waterLevel, longitude, value);
     else maps[mode].draw(waterLevel, selection);
   }
@@ -123,17 +115,17 @@ function start(terrain) {
     if (isSection && !onTransect(selection)) {
       select(landmarks[0]);
     }
+    if (isSection && terrain.sources.length > 1) {
+      profileRequest ??= loadAtlantic(terrain).then(samples => {
+        section.setSamples(samples);
+        redraw();
+      });
+    }
     byId("flat-map").hidden = next !== "flat";
     byId("map-panel").hidden = next !== "globe";
     byId("section-panel").hidden = !isSection;
     byId("zoom-controls").hidden = isSection;
     byId("projection-control").hidden = next !== "flat";
-    byId("line-key").textContent = isSection ? "Water level" : "Atlantic transect";
-    byId("view-description").textContent = {
-      flat: "World map",
-      globe: "Spherical relief",
-      section: "Atlantic · 35° N",
-    }[next];
     for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.view === next));
     redraw();
   }
@@ -151,7 +143,6 @@ function start(terrain) {
   byId("zoom-in").addEventListener("click", () => maps[mode]?.zoom(1.35));
   byId("zoom-out").addEventListener("click", () => maps[mode]?.zoom(1 / 1.35));
   byId("reset-view").addEventListener("click", () => maps[mode]?.reset());
-  byId("water-reset").addEventListener("click", () => setWaterLevel(0));
   range.addEventListener("input", () => setWaterLevel(range.valueAsNumber));
   number.addEventListener("input", () => {
     if (number.validity.valid && Number.isFinite(number.valueAsNumber)) setWaterLevel(number.valueAsNumber, false);
@@ -168,21 +159,26 @@ function start(terrain) {
     maps.globe.focus(point);
   });
 
-  byId("source").textContent = terrain.info.name;
-  byId("source").href = terrain.info.citationUrl;
-  byId("grid-details").textContent = `Global · ${terrain.info.resolutionArcMinutes}′ overview · ${terrain.info.verticalDatum}`;
-  byId("loading").hidden = true;
+  const attribution = new Map(terrain.sources.map(source => [source.name, source]));
+  for (const { name, citationUrl, notice } of attribution.values()) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.textContent = name;
+    link.href = citationUrl;
+    item.append(link);
+    if (notice) item.append(` · ${notice}`);
+    byId("source").append(item);
+  }
   byId("controls").disabled = false;
   byId("tools-toggle").disabled = false;
-  byId("projection").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
 }
 
 try {
-  start(await Terrain.load(terrainSource));
+  await duringLoad(async () => start(await Terrain.load(terrainSource, duringLoad)));
 } catch (error) {
-  byId("loading").setAttribute("role", "alert");
-  byId("loading").textContent = `Wiggle could not open the Earth view. ${error.message}`;
+  byId("error").textContent = `Wiggle could not open the Earth view. ${error.message}`;
+  byId("error").hidden = false;
   console.error(error);
 }

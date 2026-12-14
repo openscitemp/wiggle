@@ -1,9 +1,11 @@
-import { ATLANTIC, EARTH_RADIUS_M } from "./terrain.js";
+import { ATLANTIC, EARTH_RADIUS_M } from "./terrain.js?v=6";
+import { duringLoad } from "./loading.js";
 
 const HEIGHT_SCALE = 8;
 const TILE_SIZE = 33;
 const HOME = { longitude: -32, latitude: 19 };
 const HOME_HEIGHT = 2.7 * EARTH_RADIUS_M;
+const MIN_ZOOM_DISTANCE = 350;
 
 export class GlobeView {
   constructor(target, terrain, landmarks, select) {
@@ -13,7 +15,7 @@ export class GlobeView {
     this.select = select;
     this.center = HOME;
     this.marker = target.querySelector("#globe-marker");
-    this.loading = target.querySelector("#globe-loading");
+    this.error = target.querySelector("#globe-error");
   }
 
   async start() {
@@ -25,7 +27,7 @@ export class GlobeView {
       tilingScheme,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level), level),
+      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level)),
     });
     const globe = new C.Globe(ellipsoid);
     this.widget = new C.CesiumWidget(this.target.querySelector("#globe-surface"), {
@@ -54,7 +56,7 @@ export class GlobeView {
     context.fillStyle = colors;
     context.fillRect(0, 0, ramp.width, 1);
     globe.material = C.Material.fromType("ElevationRamp", { image: ramp });
-    scene.screenSpaceCameraController.minimumZoomDistance = 20000;
+    scene.screenSpaceCameraController.minimumZoomDistance = MIN_ZOOM_DISTANCE;
     scene.screenSpaceCameraController.maximumZoomDistance = HOME_HEIGHT;
     this.sea = scene.primitives.add(new C.Primitive({
       asynchronous: false,
@@ -92,29 +94,14 @@ export class GlobeView {
       scene.requestRender();
     });
     scene.postRender.addEventListener(() => this.placeMarker());
-    this.loading.hidden = true;
     this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
   }
 
-  async loadTile(rectangle, level) {
+  loadTile(rectangle) {
     const { west, south, east, north } = rectangle;
     const bounds = [west, south, east, north].map(this.cesium.Math.toDegrees);
-    let elevationAt = this.terrain.elevationAt;
-    if (level >= 7 && this.terrain.info.sourceUrl) {
-      try {
-        ({ elevationAt } = await this.terrain.nativeSampler(bounds));
-      } catch {
-        // Cesium can still render the overview where a source range is unavailable.
-      }
-    }
-    const heights = new Float32Array(TILE_SIZE * TILE_SIZE);
-    for (let i = 0; i < heights.length; i++) {
-      const x = (i % TILE_SIZE) / (TILE_SIZE - 1);
-      const y = Math.floor(i / TILE_SIZE) / (TILE_SIZE - 1);
-      heights[i] = elevationAt(bounds[0] + x * (bounds[2] - bounds[0]), bounds[3] - y * (bounds[3] - bounds[1]));
-    }
-    return heights;
+    return duringLoad(() => this.terrain.tile(bounds, TILE_SIZE, TILE_SIZE, true));
   }
 
   surfacePoint({ longitude, latitude }) {
@@ -136,9 +123,9 @@ export class GlobeView {
     this.waterLevel = waterLevel;
     this.selection = selection;
     if (!this.widget) {
-      this.ready ??= this.start().catch(error => {
-        this.loading.textContent = `The globe could not open. ${error.message}`;
-        this.loading.setAttribute("role", "alert");
+      this.ready ??= duringLoad(() => this.start()).catch(error => {
+        this.error.textContent = `The globe could not open. ${error.message}`;
+        this.error.hidden = false;
       });
       return;
     }
@@ -178,7 +165,7 @@ export class GlobeView {
     if (!this.widget) return;
     const { camera, scene } = this.widget;
     const height = camera.positionCartographic.height;
-    const next = Math.min(HOME_HEIGHT, Math.max(20000, height / factor));
+    const next = Math.min(HOME_HEIGHT, Math.max(MIN_ZOOM_DISTANCE, height / factor));
     camera.zoomIn(height - next);
     scene.requestRender();
   }

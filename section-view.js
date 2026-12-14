@@ -1,5 +1,5 @@
-import { ATLANTIC, EARTH_RADIUS_M, sampleAtlantic } from "./terrain.js";
-import { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "./vendor/rendering.min.js?v=4";
+import { ATLANTIC, EARTH_RADIUS_M, sampleAtlantic } from "./terrain.js?v=6";
+import { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "./vendor/rendering.min.js?v=5";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -12,7 +12,7 @@ export class SectionView {
   constructor(surface, terrain, select) {
     this.surface = surface;
     this.select = select;
-    this.setTerrain(terrain);
+    this.setSamples(sampleAtlantic(terrain));
     surface.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
@@ -21,8 +21,8 @@ export class SectionView {
     });
   }
 
-  setTerrain(terrain) {
-    this.rock = sampleAtlantic(terrain).map(({ longitude, elevation }) => ({ x: distance(longitude), y: elevation }));
+  setSamples(samples) {
+    this.rock = samples.map(({ longitude, elevation }) => ({ x: distance(longitude), y: elevation }));
   }
 
   selectAt(longitude) {
@@ -50,7 +50,7 @@ export class SectionView {
         elements: { line: { borderWidth: 1.5 }, point: { radius: 0 } },
         events: ["click"],
         onClick: ({ x }, _elements, chart) => this.selectAt(ATLANTIC.west + chart.scales.x.getValueForPixel(x) / kmPerDegree),
-        layout: { padding: { top: 12, right: 10, left: 10 } },
+        layout: { padding: { top: 68, right: 10, bottom: 8, left: 10 } },
         scales: {
           x: {
             type: "linear", min: 0, max: sectionKm,

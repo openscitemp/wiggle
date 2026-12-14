@@ -11,5 +11,55 @@
   "width": 2160,
   "height": 1080,
   "file": "etopo-2022.i16",
-  "sha256": "615f9191a998d15d56e53594f38a1d7a377dcb2a272df5e408f9c2645a98fe81"
+  "sha256": "615f9191a998d15d56e53594f38a1d7a377dcb2a272df5e408f9c2645a98fe81",
+  "sources": [
+    {
+      "name": "NOAA Coastal Relief Model",
+      "citationUrl": "https://www.ncei.noaa.gov/products/coastal-relief-model",
+      "surface": "Coastal ground and seabed",
+      "arcSeconds": 1,
+      "bounds": [-122.59, 37.73, -122.43, 37.89],
+      "url": "golden-gate.tif",
+      "originalUrl": "https://www.ngdc.noaa.gov/mgg/global/relief/CRM/data/geotiff/crm_vol7_2024.tif",
+      "sha256": "6471c33d6617d7afeec330e4bd6b776a01ed768bbb5d577d092d169a06f97244"
+    },
+    {
+      "name": "Copernicus GLO-30",
+      "citationUrl": "https://registry.opendata.aws/copernicus-dem/",
+      "notice": "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+      "surface": "Inland digital surface",
+      "arcSeconds": 1,
+      "bounds": [7.809862, 46.470139, 7.989861, 46.650138],
+      "url": "swiss-alps.tif",
+      "originalUrl": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E007_00_DEM/Copernicus_DSM_COG_10_N46_00_E007_00_DEM.tif",
+      "sha256": "4b6bafd0c63df5e8e4f145953e92696d57bb0a612d4ef078f3d27dd050af0481"
+    },
+    {
+      "name": "Copernicus GLO-30",
+      "citationUrl": "https://registry.opendata.aws/copernicus-dem/",
+      "notice": "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+      "surface": "Inland digital surface",
+      "arcSeconds": 1,
+      "bounds": [86.809862, 27.830139, 86.989861, 27.990138],
+      "url": "himalaya.tif",
+      "originalUrl": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E086_00_DEM/Copernicus_DSM_COG_10_N27_00_E086_00_DEM.tif",
+      "sha256": "657272cc1618d84131de621e6042d1af5b6b6f05854886b97c8a924ae7e87b12"
+    },
+    {
+      "name": "NOAA ETOPO 2022",
+      "citationUrl": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+      "surface": "Global land and seafloor",
+      "arcSeconds": 15,
+      "degreesPerTile": 15,
+      "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_{tile}_surface.tif"
+    },
+    {
+      "name": "NOAA ETOPO 2022",
+      "citationUrl": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
+      "surface": "Global land and seafloor",
+      "arcSeconds": 60,
+      "bounds": [-180, -90, 180, 90],
+      "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif"
+    }
+  ]
 }

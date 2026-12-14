@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
-const overview = { ...manifest, sourceUrl: undefined };
+const overview = { ...manifest, sourceUrl: undefined, sources: [] };
 const publishedUrl = process.env.WIGGLE_URL;
 const screenshots = process.env.WIGGLE_SCREENSHOTS;
 const modes = ["Flat map", "Globe", "Cross-section"];
@@ -26,7 +26,16 @@ const server = createServer(async (request, response) => {
   }
   try {
     const body = await readFile(file);
-    response.writeHead(200, { "Content-Type": mime[extname(file)] || "application/octet-stream" }).end(body);
+    const headers = { "Content-Type": mime[extname(file)] || "application/octet-stream" };
+    const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range);
+    if (range) {
+      const start = Number(range[1]);
+      const end = Math.min(Number(range[2]), body.length - 1);
+      if (start > end) return response.writeHead(416).end();
+      return response.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${body.length}` })
+        .end(body.subarray(start, end + 1));
+    }
+    response.writeHead(200, headers).end(body);
   } catch {
     response.writeHead(404).end();
   }
@@ -52,7 +61,7 @@ async function openTools(page) {
 async function verifySample(page, { elevation, coverage, level, coordinates }) {
   assert.equal(await page.locator("#sample-height").innerText(), elevation);
   assert.equal(await page.locator("#sample-status").innerText(), coverage);
-  assert.equal(await page.locator("#current-level").innerText(), level);
+  assert.equal(Number(await page.locator("#water-number").inputValue()), parseInt(level, 10));
   assert.equal(await page.locator("#coordinates").innerText(), coordinates);
 }
 
@@ -131,10 +140,17 @@ try {
     if (message.type() === "error") errors.push(message.text());
   });
   let replacement = { info: overview };
-  await page.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: replacement.info }));
+  const boot = Promise.withResolvers();
+  await page.route("**/terrain/etopo-2022.json*", async (route) => {
+    await boot.promise;
+    await route.fulfill({ json: replacement.info });
+  });
   await page.route("**/terrain/etopo-2022.i16", (route) =>
     replacement.data ? route.fulfill({ body: replacement.data }) : route.continue());
-  await page.goto(url);
+  const navigation = page.goto(url);
+  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor();
+  boot.resolve();
+  await navigation;
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
   assert.ok(await page.evaluate(() => document.elementFromPoint(1170, 380).closest("#flat-map")));
@@ -181,8 +197,8 @@ try {
   console.log("Two water levels agree in all three views at two Atlantic locations.");
 
   await chooseView(page, "Flat map");
-  await page.getByLabel("Flat map projection").selectOption("equal-earth");
   await openTools(page);
+  await page.getByLabel("Flat map projection").selectOption("equal-earth");
   await location.selectOption({ label: "Carolina shelf" });
   await settled(page);
   await verifySample(page, {
@@ -191,11 +207,12 @@ try {
   const [red, , blue] = await markerPixel(page);
   assert.ok(red > blue, "Equal Earth renders the same exposed location");
   if (screenshots) await page.screenshot({ path: `${screenshots}/equal-earth.png` });
+  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 680, height: 850 });
-  const toolbar = await page.locator(".view-tools").boundingBox();
+  const toolbar = await page.locator("#tools-toggle").boundingBox();
   const views = await page.getByRole("navigation", { name: "Terrain view" }).boundingBox();
-  assert.ok(toolbar.y + toolbar.height <= views.y, "tools and view switcher have separate rows at tablet width");
+  assert.ok(views.x + views.width <= toolbar.x, "tools and view switcher share one overlay row");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await chooseView(page, "Globe");
@@ -207,14 +224,13 @@ try {
   await page.keyboard.press("Escape");
   await page.locator("#terrain-tools").waitFor({ state: "hidden" });
   await chooseView(page, "Cross-section");
-  const profile = await page.locator("#profile").boundingBox();
-  const attribution = await page.locator(".map-info").boundingBox();
-  assert.ok(profile.y + profile.height <= attribution.y, "profile labels clear the legend and attribution");
+  assert.deepEqual(await page.locator("#profile").boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+  assert.equal(await page.locator("footer").count(), 0);
   if (screenshots) await page.screenshot({ path: `${screenshots}/mobile-section.png`, fullPage: true });
   console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
 
   const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await touch.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: overview }));
+  await touch.route("**/terrain/etopo-2022.json*", (route) => route.fulfill({ json: overview }));
   await touch.goto(url);
   await touch.locator("#loading").waitFor({ state: "hidden" });
   const input = await touch.context().newCDPSession(touch);
@@ -238,6 +254,12 @@ try {
     await settled(touch);
     return touch.locator("#coordinates").textContent();
   }
+  async function mapControl(name) {
+    await openTools(touch);
+    await touch.getByRole("button", { name, exact: true }).tap();
+    await touch.keyboard.press("Escape");
+    await settled(touch);
+  }
   const fitted = await inspectAtProbe();
   await pinch(30, 95);
   const zoomed = await inspectAtProbe();
@@ -245,10 +267,11 @@ try {
   assert.equal(await touch.evaluate(() => visualViewport.scale), 1);
   await pinch(95, 25);
   assert.notEqual(await inspectAtProbe(), zoomed, "pinching inward zooms the map back out");
-  await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
+  await mapControl("Fit map to view");
   assert.equal(await inspectAtProbe(), fitted);
   await chooseView(touch, "Globe");
-  await touch.locator("#globe-loading").waitFor({ state: "hidden" });
+  await touch.locator("#globe-surface canvas").first().waitFor();
+  await touch.getByRole("progressbar").waitFor({ state: "hidden" });
   const globeFitted = await inspectAtProbe();
   await pinch(30, 95);
   assert.notEqual(await inspectAtProbe(), globeFitted, "Cesium pinch zooms the globe");
@@ -264,9 +287,9 @@ try {
   await touch.waitForFunction(() => visualViewport.scale > 1.2);
   await pinch(95, 25);
   await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
-  await touch.getByRole("button", { name: "Zoom in", exact: true }).tap();
+  await mapControl("Zoom in");
   assert.notEqual(await inspectAtProbe(), fitted);
-  await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
+  await mapControl("Fit map to view");
   assert.equal(await inspectAtProbe(), fitted);
   await openTools(touch);
   const fontSizes = await touch.locator("#water-number, #place, #projection").evaluateAll(
@@ -274,9 +297,9 @@ try {
   );
   assert.ok(fontSizes.every((size) => size >= 16), "phone inputs and selects use at least 16px");
   await touch.setViewportSize({ width: 320, height: 640 });
-  const brand = await touch.locator(".brand").boundingBox();
-  const viewTools = await touch.locator(".view-tools").boundingBox();
-  assert.ok(brand.x + brand.width <= viewTools.x, "the 16px projection selector fits on narrow phones");
+  const mobileViews = await touch.getByRole("navigation", { name: "Terrain view" }).boundingBox();
+  const mobileTools = await touch.locator("#tools-toggle").boundingBox();
+  assert.ok(mobileViews.x + mobileViews.width <= mobileTools.x, "the view controls fit on narrow phones");
   await touch.close();
   console.log("OpenLayers and Cesium handle pinch zoom, and the browser can exit page magnification.");
 
@@ -311,34 +334,48 @@ try {
   console.log("The same loading and view paths render both the displaced and reshaped test terrain.");
 
   const sourceUrl = new URL("terrain/native-test.tif", url).href;
-  const width = 720;
-  const height = 360;
+  const width = 8;
+  const height = 8;
+  const bounds = [-76 - 4 / 60, 35 - 4 / 60, -76 + 4 / 60, 35 + 4 / 60];
   const native = new Float32Array(width * height).fill(-2000);
-  native.set([-600, 200], 109 * width + 207);
-  native.set([400, 800], 110 * width + 207);
-  const file = Buffer.from(writeArrayBuffer(native, { width, height, GTRasterTypeGeoKey: 1 }));
+  native.set([-600, 200], 3 * width + 3);
+  native.set([400, 800], 4 * width + 3);
+  const file = Buffer.from(writeArrayBuffer(native, {
+    width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [1 / 60, 1 / 60, 0],
+    ModelTiepoint: [0, 0, 0, bounds[0], bounds[3], 0],
+  }));
+  const uncork = Promise.withResolvers();
   let ranges = 0;
   await page.route(sourceUrl, async (route) => {
     const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range);
     const start = Number(first);
     const end = Math.min(Number(last), file.length - 1);
     ranges++;
+    await uncork.promise;
     await route.fulfill({
       status: 206,
       headers: { "Content-Range": `bytes ${start}-${end}/${file.length}` },
       body: file.subarray(start, end + 1),
     });
   });
-  replacement = { info: { ...manifest, sourceUrl } };
+  replacement = { info: { ...overview, sources: [{
+    name: "Test GeoTIFF", citationUrl: manifest.citationUrl, url: sourceUrl,
+    bounds, arcSeconds: 60,
+  }] } };
   await page.reload();
   await page.locator("#loading").waitFor({ state: "hidden" });
   assert.equal(ranges, 0, "overview startup stays independent of native terrain requests");
+  await openTools(page);
+  await location.selectOption({ label: "Carolina shelf" });
+  await page.getByRole("progressbar").waitFor();
+  uncork.resolve();
   for (const mode of ["Flat map", "Cross-section", "Globe"]) {
     await chooseView(page, mode);
     await openTools(page);
     await location.selectOption({ label: "Carolina shelf" });
     await page.waitForFunction(() => document.querySelector("#sample-height").textContent === "+200 m");
-    assert.match(await page.locator("#sample-grid").textContent(), /30′/);
+    assert.match(await page.locator("#sample-grid").textContent(), /1′/);
     for (const level of [150, 300]) {
       await number.fill(String(level));
       await number.press("Tab");

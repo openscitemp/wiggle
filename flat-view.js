@@ -1,21 +1,25 @@
 import {
-  CircleStyle, DataTileSource, Feature, Fill, GeoMap, GeoTIFFSource, getPointResolution, Interaction,
+  CircleStyle, DataTileSource, Feature, Fill, GeoMap, getPointResolution, getProjection, Interaction,
   LineString, Point, Polygon, proj4, registerProjection, Stroke, Style, TileGrid,
   transform, VectorLayer, VectorSource, View, WebGLTileLayer,
-} from "./vendor/rendering.min.js?v=4";
+} from "./vendor/rendering.min.js?v=5";
 
-import { ATLANTIC } from "./terrain.js";
+import { ATLANTIC } from "./terrain.js?v=6";
+import { WORLD } from "./elevation-sources.js";
+import { duringLoad } from "./loading.js";
 
 const GEOGRAPHIC = "EPSG:4326";
-const WORLD = [-180, -90, 180, 90];
+const TILE_SIZE = 128;
 const EQUAL_EARTH = "EPSG:8857";
 proj4.defs(EQUAL_EARTH, "+proj=eqearth +lon_0=0 +datum=WGS84 +units=m +no_defs");
 registerProjection(proj4);
 const [east] = transform([180, 0], GEOGRAPHIC, EQUAL_EARTH);
 const [, north] = transform([0, 90], GEOGRAPHIC, EQUAL_EARTH);
+const equalEarthExtent = [-east, -north, east, north];
+getProjection(EQUAL_EARTH).setExtent(equalEarthExtent);
 const views = {
   equirectangular: [GEOGRAPHIC, WORLD],
-  "equal-earth": [EQUAL_EARTH, [-east, -north, east, north]],
+  "equal-earth": [EQUAL_EARTH, equalEarthExtent],
 };
 const latitudes = Array.from({ length: 37 }, (_, index) => -90 + 5 * index);
 const worldOutline = new Polygon([[
@@ -37,17 +41,29 @@ function geographic({ longitude, latitude }) {
 export class FlatView {
   constructor(target, terrain, landmarks, select) {
     const { width, height } = terrain.info;
+    const overview = new DataTileSource({
+      projection: GEOGRAPHIC, tileSize: [width, height], bandCount: 1, interpolate: true, wrapX: false,
+      tileGrid: new TileGrid({ extent: WORLD, resolutions: [360 / width], tileSize: [width, height] }),
+      loader: () => terrain.heights,
+    });
+    const reliefStyle = () => ({ variables: { water: 0 }, color: terrainColor });
+    this.relief = new WebGLTileLayer({ source: overview, style: reliefStyle() });
+    const tileGrid = new TileGrid({
+      extent: WORLD,
+      tileSize: TILE_SIZE,
+      resolutions: Array.from({ length: 19 }, (_, zoom) => 180 / (TILE_SIZE * 2 ** zoom)),
+    });
     const source = new DataTileSource({
       projection: GEOGRAPHIC,
-      tileSize: [width, height],
-      tileGrid: new TileGrid({ extent: WORLD, resolutions: [360 / width], tileSize: [width, height] }),
+      tileSize: TILE_SIZE,
+      tileGrid,
       bandCount: 1,
       interpolate: true,
       wrapX: false,
-      loader: () => terrain.heights,
+      loader: (z, x, y, { signal }) => duringLoad(() =>
+        terrain.tile(tileGrid.getTileCoordExtent([z, x, y]), TILE_SIZE, TILE_SIZE, false, signal)),
     });
-    this.relief = new WebGLTileLayer({ source, style: { variables: { water: 0 }, color: terrainColor } });
-    this.detailUrl = terrain.info.sourceUrl;
+    this.detail = new WebGLTileLayer({ source, style: reliefStyle(), visible: false });
     this.waterLevel = 0;
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
@@ -63,7 +79,8 @@ export class FlatView {
     this.map = new GeoMap({
       target,
       controls: [],
-      layers: [this.relief, new VectorLayer({ source: this.annotations, style: city, className: "ol-layer flat-annotations" })],
+      layers: [this.relief, this.detail,
+        new VectorLayer({ source: this.annotations, style: city, className: "ol-layer flat-annotations" })],
     });
     this.map.addInteraction(new Interaction({
       handleEvent: ({ originalEvent }) =>
@@ -73,6 +90,11 @@ export class FlatView {
     this.setProjection("equirectangular");
     this.map.on("change:size", () => {
       if (this.map.getView().getResolution() >= this.fitResolution) this.reset();
+    });
+    this.map.on("moveend", () => {
+      const view = this.map.getView();
+      const resolution = getPointResolution(view.getProjection(), view.getResolution(), view.getCenter(), "degrees");
+      this.detail.setVisible(terrain.sources.length > 1 && resolution < 1 / 30);
     });
     this.map.on("click", ({ coordinate }) => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(coordinate)) return;
@@ -90,25 +112,6 @@ export class FlatView {
         ).join(", ")})`
         : "";
     });
-    this.map.on("moveend", () => this.updateDetail());
-  }
-
-  updateDetail() {
-    const view = this.map.getView();
-    const resolution = getPointResolution(view.getProjection(), view.getResolution(), view.getCenter(), "degrees");
-    const close = resolution < 1 / 30;
-    if (close && this.detailUrl && !this.detail) {
-      this.detail = new WebGLTileLayer({
-        source: new GeoTIFFSource({
-          sources: [{ url: this.detailUrl }],
-          projection: GEOGRAPHIC,
-          normalize: false,
-        }),
-        style: { variables: { water: this.waterLevel }, color: terrainColor },
-      });
-      this.map.getLayers().insertAt(1, this.detail);
-    }
-    this.detail?.setVisible(close);
   }
 
   setProjection(name) {
@@ -152,7 +155,7 @@ export class FlatView {
     if (this.waterLevel !== waterLevel) {
       this.waterLevel = waterLevel;
       this.relief.updateStyleVariables({ water: waterLevel });
-      this.detail?.updateStyleVariables({ water: waterLevel });
+      this.detail.updateStyleVariables({ water: waterLevel });
     }
     this.selection.getGeometry().setCoordinates(transform(geographic(selection), GEOGRAPHIC, this.projection));
   }
