@@ -391,6 +391,19 @@ try {
     }
   }
   assert.ok(ranges > 0, "the source uses HTTP range reads");
+  await chooseView(page, "Flat map");
+  await openTools(page);
+  await page.getByLabel("Flat map projection").selectOption("equal-earth");
+  await page.getByRole("button", { name: "Zoom in", exact: true }).evaluate(button => {
+    for (let i = 0; i < 14; i++) button.click();
+  });
+  await location.selectOption({ label: "Carolina shelf" });
+  await number.fill("150");
+  await number.press("Tab");
+  await settled(page);
+  await page.getByRole("progressbar").waitFor({ state: "hidden" });
+  const [detailRed, , detailBlue] = await markerPixel(page);
+  assert.ok(detailRed > detailBlue, "Equal Earth draws the exposed detail tile over the submerged overview");
   assert.deepEqual(errors, []);
   console.log("Range-loaded GeoTIFF elevations agree in all three views and are drawn in the Atlantic profile.");
 } finally {

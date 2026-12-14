@@ -56,8 +56,13 @@ def prepare(source, destination):
         "sha256": hashlib.sha256(binary).hexdigest(),
     }
     destination.mkdir(parents=True, exist_ok=True)
+    manifest_file = destination / "etopo-2022.json"
+    if manifest_file.exists():
+        existing = json.loads(manifest_file.read_text())
+        if "sources" in existing:
+            manifest["sources"] = existing["sources"]
     (destination / manifest["file"]).write_bytes(binary)
-    (destination / "etopo-2022.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Wrote {WIDTH} × {HEIGHT} elevations, {heights.min():.0f} to {heights.max():.0f} m")
 
 

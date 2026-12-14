@@ -9,6 +9,7 @@ import { WORLD } from "./elevation-sources.js";
 import { duringLoad } from "./loading.js";
 
 const GEOGRAPHIC = "EPSG:4326";
+const METERS_PER_DEGREE = getProjection(GEOGRAPHIC).getMetersPerUnit();
 const TILE_SIZE = 128;
 const EQUAL_EARTH = "EPSG:8857";
 proj4.defs(EQUAL_EARTH, "+proj=eqearth +lon_0=0 +datum=WGS84 +units=m +no_defs");
@@ -93,8 +94,8 @@ export class FlatView {
     });
     this.map.on("moveend", () => {
       const view = this.map.getView();
-      const resolution = getPointResolution(view.getProjection(), view.getResolution(), view.getCenter(), "degrees");
-      this.detail.setVisible(terrain.sources.length > 1 && resolution < 1 / 30);
+      const metres = getPointResolution(view.getProjection(), view.getResolution(), view.getCenter(), "m");
+      this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
     });
     this.map.on("click", ({ coordinate }) => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(coordinate)) return;

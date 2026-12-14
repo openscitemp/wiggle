@@ -35,8 +35,9 @@ export class Terrain {
     this.sources = [this.overview, ...this.mosaic.sources];
     this.heights = new Float32Array(width * height);
     const input = new DataView(data);
-    let min = 0;
-    let max = 0;
+    // The global overview smooths extremes still present in the finer grids.
+    let min = this.mosaic.sources.length ? -11000 : 0;
+    let max = this.mosaic.sources.length ? 9000 : 0;
     for (let i = 0; i < this.heights.length; i++) {
       const elevation = input.getInt16(2 * i, true);
       this.heights[i] = elevation;

@@ -15,6 +15,7 @@ test("the checked-in NOAA grid has global coverage and signed elevations", () =>
   assert.equal(info.width * info.resolutionArcMinutes, 360 * 60);
   assert.equal(info.height * info.resolutionArcMinutes, 180 * 60);
   assert.equal(terrain.overview.arcSeconds, 600);
+  assert.ok(terrain.maxWaterLevel >= 8738, "the water control reaches above the Everest source grid");
   assert.ok(terrain.elevationAt(-60, 35) < -4000, "Atlantic abyssal plain");
   assert.ok(terrain.elevationAt(142.2, 11.3) < -9000, "Mariana Trench");
   assert.ok(terrain.elevationAt(86.9, 28) > 4500, "Himalayan terrain");

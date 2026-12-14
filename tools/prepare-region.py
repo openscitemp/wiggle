@@ -13,6 +13,10 @@ def crop(source, bounds, destination):
             # Some publishers omit the vertical GeoKey and document EGM2008 in their metadata.
             if raster.crs.to_epsg() not in (4326, 9518):
                 raise ValueError("Expected a WGS84 source documented in EGM2008")
+            left, bottom, right, top = raster.bounds
+            west, south, east, north = bounds
+            if not (left <= west < east <= right and bottom <= south < north <= top):
+                raise ValueError("The crop must fall within the source bounds")
             window = from_bounds(*bounds, raster.transform).round_offsets().round_lengths()
             data = raster.read(1, window=window, masked=True)
             with rasterio.open(

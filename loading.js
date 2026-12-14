@@ -1,6 +1,6 @@
 const pending = new Set();
 
-export function setLoading(key, busy) {
+function setLoading(key, busy) {
   if (busy) pending.add(key);
   else pending.delete(key);
   document.getElementById("loading").hidden = pending.size === 0;
