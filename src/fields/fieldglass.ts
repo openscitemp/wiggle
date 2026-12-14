@@ -1,10 +1,11 @@
 import initFieldglass, { open, openStore, type FieldHandle, type Handle, type VariableInfo } from "@fieldglass/wasm/full";
-import { WORLD, type Bounds } from "../domain/geo.ts";
+import { WORLD } from "../domain/geo.ts";
 import { contoursFromRaster } from "./contours.ts";
+import { rasterTopology } from "./coordinates.ts";
 import {
   FieldError, type FieldAxis, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest,
   type FieldProbe, type FieldProbeRequest,
-  type FieldTopology, type FieldVariable, type ScalarTile,
+  type FieldVariable, type ScalarTile,
 } from "./protocols.ts";
 import { readBoundedResponse, type ByteSource } from "./sources.ts";
 import { ByteLruCache } from "./memory.ts";
@@ -75,15 +76,6 @@ function asFloat32(values: Float32Array | Float64Array): Float32Array {
   return values instanceof Float32Array ? values : Float32Array.from(values);
 }
 
-function outputTopology(bounds: Bounds, width: number, height: number): Extract<FieldTopology, { kind: "regular" }> {
-  const [west, south, east, north] = bounds;
-  return {
-    affine: [west, north, width > 1 ? (east - west) / (width - 1) : 0,
-      height > 1 ? (south - north) / (height - 1) : 0],
-    crs: "EPSG:4326", height, kind: "regular", width,
-  };
-}
-
 function range(values: Float32Array, mask: Uint8Array): [number, number] {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -108,9 +100,45 @@ function probe(handle: Handle, field: FieldHandle, request: FieldProbeRequest): 
   };
 }
 
+function validateCoordinates(handle: Handle, field: FieldHandle, variable: VariableInfo, request: FieldReadRequest, checked: Set<number>): void {
+  if (checked.has(variable.index) || field.georef().kind !== "latlon") return;
+  for (const alongDim of [variable.defaultXDim, variable.defaultYDim]) {
+    const { coordinates } = handle.decodeLine({ variable: variable.index, alongDim,
+      sliceIndices: sliceIndices(variable, request) }, { dtype: "f32" });
+    if (!coordinates || coordinates.length < 3) continue;
+    const first = coordinates[0];
+    const last = coordinates[coordinates.length - 1];
+    const tolerance = 2e-7 * Math.max(1, Math.abs(first), Math.abs(last));
+    if (coordinates.some((value, index) => !Number.isFinite(value)
+      || Math.abs(value - (first + (last - first) * index / (coordinates.length - 1))) > tolerance)) {
+      throw new FieldError("unsupported", "Unevenly spaced geographic axes require Fieldglass coordinate-aware geometry; sampling them as a regular grid would shift the data.");
+    }
+  }
+  checked.add(variable.index);
+}
+
+function warp(handle: Handle, field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
+  const width = request.width ?? 512;
+  const height = request.height ?? 256;
+  const bounds = request.bounds ?? WORLD;
+  checkDimensions(width, height);
+  if (width < 2 || height < 2) {
+    throw new FieldError("unsupported", "Fieldglass pixel-center rasters need at least two rows and columns; native cell inspection uses probe.");
+  }
+  const topology = rasterTopology(bounds, width, height);
+  const [x, y, dx, dy] = topology.affine;
+  const warped = handle.warp(field, {
+    bilinear: request.resampling !== "nearest", bounds: [y + dy * (height - 1), y, x, x + dx * (width - 1)], height, width,
+  });
+  const [min, max] = range(warped.values, warped.mask);
+  return { bounds, generation, height, kind: "scalar", mask: warped.mask, max, min, topology,
+    units: field.units() ?? undefined, values: warped.values, width };
+}
+
 export class FieldglassDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly variables: VariableInfo[];
+  private readonly coordinatesChecked = new Set<number>();
 
   private constructor(private readonly handle: Handle, name: string) {
     if (handle.addressing() !== "variables") throw new FieldError("unsupported", "Expected a NetCDF or Zarr variable dataset.");
@@ -136,9 +164,12 @@ export class FieldglassDataset implements FieldDataset {
     signal?.throwIfAborted();
     await ready();
     signal?.throwIfAborted();
+    let handle: Handle | undefined;
     try {
-      return new FieldglassDataset(open(bytes), source.name);
+      handle = open(bytes);
+      return new FieldglassDataset(handle, source.name);
     } catch (error) {
+      handle?.close();
       fail(error);
     }
   }
@@ -151,8 +182,12 @@ export class FieldglassDataset implements FieldDataset {
     await Promise.resolve();
     signal?.throwIfAborted();
     try {
-      const field = this.decode(this.variable(request.variableId), request);
-      try { return probe(this.handle, field, request); }
+      const variable = this.variable(request.variableId);
+      const field = this.decode(variable, request);
+      try {
+        validateCoordinates(this.handle, field, variable, request, this.coordinatesChecked);
+        return probe(this.handle, field, request);
+      }
       finally { field.close(); }
     } catch (error) { fail(error); }
   }
@@ -168,6 +203,7 @@ export class FieldglassDataset implements FieldDataset {
       if (request.kind === "section") return this.section(variable, request, generation);
       const first = this.decode(variable, request);
       try {
+        validateCoordinates(this.handle, first, variable, request, this.coordinatesChecked);
         if (request.kind === "contours" && request.contourLevels?.length) {
           const levels = Float64Array.from(request.contourLevels ?? []);
           const positions: number[] = [];
@@ -180,7 +216,7 @@ export class FieldglassDataset implements FieldDataset {
           }
           return { generation, kind: "lines", positions: Float32Array.from(positions), values: Float32Array.from(values) };
         }
-        const scalar = this.warp(first, request, generation);
+        const scalar = warp(this.handle, first, request, generation);
         return request.kind === "contours" || request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels ?? [], generation) : scalar;
       } finally {
@@ -204,23 +240,6 @@ export class FieldglassDataset implements FieldDataset {
       xDim: variable.defaultXDim,
       sliceIndices: sliceIndices(variable, request),
     }, { dtype: "f32" });
-  }
-
-  private warp(field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
-    const width = request.width ?? 512;
-    const height = request.height ?? 256;
-    const bounds = request.bounds ?? WORLD;
-    checkDimensions(width, height);
-    const [west, south, east, north] = bounds;
-    const warped = this.handle.warp(field, { bilinear: true, bounds: [south, north, west, east], height, width });
-    const actual: Bounds = [warped.bounds[2], warped.bounds[0], warped.bounds[3], warped.bounds[1]];
-    const values = warped.values;
-    const [min, max] = range(values, warped.mask);
-    return {
-      bounds: actual, generation, height: warped.height, kind: "scalar", mask: warped.mask, max, min,
-      topology: outputTopology(actual, warped.width, warped.height), units: field.units() ?? undefined,
-      values, width: warped.width,
-    };
   }
 
   private section(variable: VariableInfo, request: FieldReadRequest, generation: number): FieldBatch {
@@ -269,7 +288,7 @@ async function fetchObject(root: URL, key: string, signal?: AbortSignal): Promis
   }
   let response: Response;
   try {
-    response = await fetch(new URL(key, root), { credentials: "omit", signal });
+    response = await fetch(new URL(key, root), { cache: "no-store", credentials: "omit", signal });
   } catch (error) {
     throw new FieldError("transport", `Zarr object ${key} could not be fetched: ${String(error)}`);
   }
@@ -286,6 +305,7 @@ export class ZarrDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly handle: Handle;
   private readonly variables: VariableInfo[];
+  private readonly coordinatesChecked = new Set<number>();
   private readonly chunks = new ByteLruCache<string, Uint8Array | null>(32 * 1_024 * 1_024, undefined, 8192);
   private readonly lifetime = new AbortController();
 
@@ -341,6 +361,7 @@ export class ZarrDataset implements FieldDataset {
       const variable = this.variable(request.variableId);
       const first = await this.window(variable, request, signal);
       try {
+        validateCoordinates(first.handle, first.field, variable, request, this.coordinatesChecked);
         if (request.kind === "contours" && request.contourLevels?.length) {
           const positions: number[] = [];
           const values: number[] = [];
@@ -352,7 +373,7 @@ export class ZarrDataset implements FieldDataset {
           }
           return { generation, kind: "lines", positions: Float32Array.from(positions), values: Float32Array.from(values) };
         }
-        const scalar = this.warp(first.handle, first.field, request, generation);
+        const scalar = warp(first.handle, first.field, request, generation);
         return request.kind === "contours" || request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels ?? [], generation) : scalar;
       } finally {
@@ -417,22 +438,6 @@ export class ZarrDataset implements FieldDataset {
       decodeHandle.close();
       return fail(error);
     }
-  }
-
-  private warp(handle: Handle, field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
-    const width = request.width ?? 512;
-    const height = request.height ?? 256;
-    const bounds = request.bounds ?? WORLD;
-    checkDimensions(width, height);
-    const [west, south, east, north] = bounds;
-    const warped = handle.warp(field, { bilinear: true, bounds: [south, north, west, east], height, width });
-    const actual: Bounds = [warped.bounds[2], warped.bounds[0], warped.bounds[3], warped.bounds[1]];
-    const [min, max] = range(warped.values, warped.mask);
-    return {
-      bounds: actual, generation, height: warped.height, kind: "scalar", mask: warped.mask, max, min,
-      topology: outputTopology(actual, warped.width, warped.height), units: field.units() ?? undefined,
-      values: warped.values, width: warped.width,
-    };
   }
 
 }

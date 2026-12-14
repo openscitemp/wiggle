@@ -19,6 +19,7 @@ export interface FieldAxis {
 }
 
 export type FieldTopology =
+  // Affine origins identify the first sample center; integer grid indices identify samples.
   | { affine: [x0: number, y0: number, dx: number, dy: number]; crs: string; height: number; kind: "regular"; width: number }
   | { crs: string; height: number; kind: "affine";
     transform: [x0: number, xx: number, xy: number, y0: number, yx: number, yy: number]; width: number }
@@ -71,6 +72,7 @@ export interface FieldSampler {
     latitudes: Float64Array,
     sample: number,
     signal?: AbortSignal,
+    resampling?: "linear" | "nearest",
   ): Promise<ScalarGrid>;
 }
 
@@ -104,9 +106,11 @@ export interface FieldReadRequest extends FieldSelection {
   height?: number;
   kind?: "scalar" | "vector" | "contours" | "features" | "points" | "section";
   width?: number;
+  resampling?: "linear" | "nearest";
 }
 
 export interface ScalarTile {
+  /** Outer geographic pixel bounds; samples lie at pixel centers. */
   bounds: Bounds;
   generation: number;
   height: number;

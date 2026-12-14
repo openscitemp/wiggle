@@ -4,9 +4,13 @@ side_effects:
     effect: "Makes live public HTTP requests with the deployed Wiggle Origin header."
     must_preserve: true
   - source_loc: "scripts/check-sources.ts:55"
-    effect: "Probes all overview and detail sources concurrently and prints a verified-source count."
+    effect: "Probes all overview and detail sources concurrently, then an 89 MB scientific NetCDF source, before printing the verified-source count."
     must_preserve: true
 branches:
+  - source_loc: "scripts/check-sources.ts:59"
+    condition: "The scientific source opens successfully."
+    behavior: "Compare its native WOA18 nitrate probe with the reference value and a co-registered rendered cell."
+    must_preserve: true
   - source_loc: "scripts/check-sources.ts:38"
     condition: "Source adapter requires the complete file."
     behavior: "Send HEAD; otherwise request bytes 0-15."

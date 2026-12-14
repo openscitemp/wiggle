@@ -150,8 +150,8 @@ async function scenarioWorker(page: Page): Promise<void> {
     try {
       const field = await request("openField", [{ kind: "file", name: "forcing.nc", bytes: Uint8Array.from(bytes).buffer }]);
       const scenario = await request("openScenario", [{ model: "snow17", parameters,
-        grid: { bounds: [0, 50, 1, 51], width: 2, height: 2 }, inputs: Object.fromEntries(field.metadata.variables.map(variable =>
-          [variable.name, { field, selection: { variableId: variable.id } }])) }]);
+        grid: { bounds: [-0.5, 49.5, 1.5, 51.5], width: 2, height: 2 }, inputs: Object.fromEntries(field.metadata.variables.map(variable =>
+          [variable.name, { field, selection: { variableId: variable.id }, resampling: variable.name === "land_mask" ? "nearest" : "linear" }])) }]);
       const first = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 24 }]);
       const second = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-02T00:00:00Z", hours: 24,
         selections: { temperature: { variableId: field.metadata.variables.find(variable => variable.name === "temperature")?.id, indices: { time: 1 } },

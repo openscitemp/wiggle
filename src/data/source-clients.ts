@@ -162,7 +162,7 @@ class S3SourceClient implements RasterSourceClient {
     if (!pending) {
       const listing = new URL(this.endpoint);
       listing.search = new URLSearchParams({ "list-type": "2", prefix: key }).toString();
-      pending = this.fetcher(listing).then(async (response) => {
+      pending = this.fetcher(listing, { cache: "no-store", credentials: "omit" }).then(async (response) => {
         if (!response.ok) throw new Error(`S3 discovery failed with HTTP ${response.status}.`);
         const xml = await response.text();
         return xml.includes(`<Key>${key}</Key>`) ? { bounds, href: new URL(key, this.endpoint).href } : null;
@@ -227,7 +227,7 @@ class StacSourceClient implements RasterSourceClient {
       bbox: searchableBounds.join(","),
       limit: String(limit),
     }).toString();
-    const response = await this.fetcher(url, { signal });
+    const response = await this.fetcher(url, { cache: "no-store", credentials: "omit", signal });
     if (!response.ok) throw new Error(`STAC search failed with HTTP ${response.status}.`);
     const collection = record(await response.json(), "STAC feature collection");
     if (!Array.isArray(collection.features)) throw new Error("STAC features must be an array.");

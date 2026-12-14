@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { FieldMetadata, FieldVariable, ScientificFieldService } from "../src/fields/protocols.ts";
-import { axisText, fieldReading, fieldRequest, nativeSize, openLayer } from "../src/ui/scientific-layer.ts";
+import type { FieldMetadata, FieldVariable, ScientificFieldService, ScalarTile } from "../src/fields/protocols.ts";
+import { axisText, fieldReading, fieldRequest, nativeSize, openLayer, sharedScalarRange } from "../src/ui/scientific-layer.ts";
 
 const variable: FieldVariable = {
   name: "Temperature", kind: "scalar", id: "T",
@@ -35,6 +35,17 @@ void test("layer requests preserve shared axes, omit unrelated dimensions and us
 void test("native readings preserve small scientific values and missing data", () => {
   assert.equal(fieldReading({ value: 0.0000123456789, units: "m" }), "0.000012345679 m");
   assert.equal(fieldReading({ value: null }), "No data at this location");
+});
+
+void test("date-line raster parts share one scientific color range without no-data changing it", () => {
+  const tile: ScalarTile = { bounds: [170, -1, 180, 1], generation: 1, width: 2, height: 1, kind: "scalar",
+    topology: metadata.topology, min: 10, max: 20, values: Float32Array.of(10, 20), mask: Uint8Array.of(1, 1) };
+  const second = { ...tile, min: 100, max: 200, values: Float32Array.of(100, 200) };
+  const empty = { ...tile, min: 0, max: 0, mask: Uint8Array.of(0, 0) };
+  const result = sharedScalarRange([tile, second, empty]);
+  assert.ok(result.every(batch => batch.kind === "scalar" && batch.min === 10 && batch.max === 200));
+  assert.equal(tile.max, 20);
+  assert.equal(result[0].kind === "scalar" ? result[0].values : undefined, tile.values);
 });
 
 void test("late open results are closed on cancellation", async () => {

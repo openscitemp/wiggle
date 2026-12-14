@@ -1,48 +1,19 @@
-import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient } from "geotiff";
+import { fromArrayBuffer } from "geotiff";
 import { intersectsBounds, type Bounds } from "../domain/geo.ts";
-import { detachFetcher, type Fetcher } from "../common/fetch.ts";
+import type { Fetcher } from "../common/fetch.ts";
 import { GeoTiffSampler } from "../fields/geotiff-grid.ts";
+import { openRemoteGeoTiff } from "../fields/geotiff-http.ts";
+import { readBoundedResponse } from "../fields/sources.ts";
 import type {
   DataAdapterDefinition, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
 } from "./protocols.ts";
 import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
 import { optionalBoolean } from "../common/validation.ts";
 
-class AdapterResponse extends BaseResponse {
-  constructor(private readonly response: Response) {
-    super();
-  }
-
-  get status(): number {
-    return this.response.status;
-  }
-
-  getHeader(name: string): string | undefined {
-    return this.response.headers.get(name) ?? undefined;
-  }
-
-  getData(): Promise<ArrayBuffer> {
-    return this.response.arrayBuffer();
-  }
-}
-
-class AdapterClient extends BaseClient {
-  private readonly fetcher: Fetcher;
-
-  constructor(url: string, fetcher: Fetcher) {
-    super(url);
-    this.fetcher = detachFetcher(fetcher);
-  }
-
-  async request(options: RequestInit = {}): Promise<BaseResponse> {
-    return new AdapterResponse(await this.fetcher(this.url, options));
-  }
-}
-
 async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher, zeroIsNoData: boolean): Promise<GeoTiffSampler> {
   const tiff = wholeFile
     ? await fromArrayBuffer(await fetchFile(url, fetcher))
-    : await fromCustomClient(new AdapterClient(url, fetcher), { cacheSize: 32 });
+    : await openRemoteGeoTiff(url, fetcher);
   const image = await tiff.getImage();
   const keys = image.getGeoKeys();
   const [dx, dy] = image.getResolution();
@@ -55,9 +26,9 @@ async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher, zero
 }
 
 async function fetchFile(url: string, fetcher: Fetcher): Promise<ArrayBuffer> {
-  const response = await fetcher(url);
+  const response = await fetcher(url, { cache: "no-store", credentials: "omit" });
   if (!response.ok) throw new Error(`Terrain request failed with HTTP ${response.status}.`);
-  return response.arrayBuffer();
+  return (await readBoundedResponse(response)).buffer;
 }
 
 function extentMatches(first: Bounds, second: Bounds): boolean {

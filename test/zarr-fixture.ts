@@ -33,7 +33,7 @@ export const zarrObjects = new Map<string, Buffer>([
   ["time/0", littleEndianFloats([0, 6])],
   ["pressure/0", littleEndianFloats([1000, 500])],
   ["lat/0", littleEndianFloats([34.5, 35.5])],
-  ["lon/0", littleEndianFloats([-120, -40, 0])],
+  ["lon/0", littleEndianFloats([-120, -60, 0])],
   ["air_temperature/0.0.0.0", littleEndianFloats([280, 281, 282, 283, 284, 285])],
   ["air_temperature/0.1.0.0", littleEndianFloats([270, 271, 272, 273, 274, 275])],
   ["air_temperature/1.0.0.0", littleEndianFloats([286, 287, 288, 289, 290, 291])],

@@ -18,7 +18,7 @@ const metadata: FieldMetadata = { defaultKind: "scalar", format: "derived", id: 
   provenance: [], topology: { crs: "EPSG:4326", kind: "mesh" }, variables: [] };
 
 function definition(latitude: number): ScenarioDefinition {
-  return { model: "snow17", grid: { bounds: [0, latitude, 1, latitude + 1], width: 2, height: 2 },
+  return { model: "snow17", grid: { bounds: [-0.5, latitude - 0.5, 1.5, latitude + 1.5], width: 2, height: 2 },
     parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])),
     inputs: Object.fromEntries(["temperature", "precipitation", "elevation", "pressure", "land_mask"]
       .map(name => [name, { field: { fieldId: 1, metadata }, selection: {} }])) };

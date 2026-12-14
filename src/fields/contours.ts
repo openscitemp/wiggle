@@ -13,8 +13,10 @@ export function contoursFromRaster(tile: ScalarTile, levels: readonly number[], 
     return { generation, kind: "lines", positions: new Float32Array(), values: new Float32Array() };
   }
   const [west, south, east, north] = tile.bounds;
-  const xAt = (column: number): number => west + (east - west) * column / (width - 1);
-  const yAt = (row: number): number => north + (south - north) * row / (height - 1);
+  const affine = tile.topology.kind === "regular" ? tile.topology.affine
+    : [west + (east - west) / width / 2, north + (south - north) / height / 2, (east - west) / width, (south - north) / height];
+  const xAt = (column: number): number => affine[0] + affine[2] * column;
+  const yAt = (row: number): number => affine[1] + affine[3] * row;
   const positions: number[] = [];
   const values: number[] = [];
   const add = (level: number, first: [number, number], second: [number, number]): void => {

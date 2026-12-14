@@ -3,7 +3,7 @@ import { Alert, Button } from "@mui/material";
 import { useStore } from "zustand";
 import { FieldError, type ScientificFieldService } from "../fields/protocols.ts";
 import { viewportRequests } from "../fields/viewport.ts";
-import { axisText, fieldRequest, nativeSize, openLayer, sliceAxes, type FieldControls } from "./scientific-layer.ts";
+import { axisText, fieldRequest, nativeSize, openLayer, sharedScalarRange, sliceAxes, type FieldControls } from "./scientific-layer.ts";
 import type { TerrainController } from "./terrain-controller.ts";
 import type { ViewName } from "./ui-url.ts";
 
@@ -55,7 +55,7 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
     void (async () => {
       const batches = [];
       for (const window of windows) batches.push(await service.read(fieldId, window, abort.signal));
-      return batches;
+      return sharedScalarRange(batches);
     })().then(batches => {
       if (abort.signal.aborted) return;
       const ids = batches.map((_, index) => index === 0 ? id : `${id}:part:${index}`);

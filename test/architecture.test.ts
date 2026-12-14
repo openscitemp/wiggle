@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { ESLint } from "eslint";
+import tseslint from "typescript-eslint";
 import { test } from "vitest";
 
-const eslint = new ESLint({ cwd: new URL("..", import.meta.url).pathname });
+const eslint = new ESLint({ cwd: new URL("..", import.meta.url).pathname,
+  overrideConfig: tseslint.configs.disableTypeChecked });
 
 async function violations(source: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(source, { filePath });

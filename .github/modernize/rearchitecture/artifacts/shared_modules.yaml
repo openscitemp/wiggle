@@ -103,7 +103,7 @@ modules:
     god_class: false
     split_candidate: false
     migration_strategy: copy
-    notes: "Worker datasets own source/axis/read semantics; page controllers and all renderers consume only normalized metadata, layer IDs/styles, and transferable batch unions."
+    notes: "Worker datasets own source/axis/read semantics; page controllers and all renderers consume only normalized metadata, layer IDs/styles, and transferable batch unions. Rendered scalar bounds are pixel edges; affine origins identify sample centers. Requests may select linear or nearest sampling."
 
   - name: scientific-scenario-contracts
     kind: dto

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import initFieldglass from "@fieldglass/wasm/full";
+import initFieldglass, { Handle } from "@fieldglass/wasm/full";
 import { fromArrayBuffer, writeArrayBuffer } from "geotiff";
 import { beforeAll, test, vi } from "vitest";
-import { advectVector, collocateStaggered, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
+import { advectVector, collocateStaggered, rasterTopology, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
 import { viewportRequests } from "../src/fields/viewport.ts";
@@ -12,7 +12,7 @@ import { GeoTiffSampler } from "../src/fields/geotiff-grid.ts";
 import { CopcDataset } from "../src/fields/points.ts";
 import { MAX_LOCAL_FILE_BYTES, type FieldReadRequest, type ScalarTile } from "../src/fields/protocols.ts";
 import { openByteSource, readBoundedResponse, type ByteSource } from "../src/fields/sources.ts";
-import { atmosphereOceanFixture, curvilinearVectorFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
+import { atmosphereOceanFixture, curvilinearVectorFixture, netcdfFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
 
 const WKT = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH]]";
@@ -182,6 +182,31 @@ void test("the byte cache evicts by bytes and entry count and disposes values", 
   assert.deepEqual(disposed, [2, 4, 1, 3]);
 });
 
+void test("concurrent field opens reserve the bounded source budget", async () => {
+  const manager = new ScientificFieldManager();
+  const bytes = new TextEncoder().encode(JSON.stringify({ type: "FeatureCollection", features: [
+    { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [0, 0] } },
+  ] })).buffer;
+  const results = await Promise.allSettled(Array.from({ length: 4 }, () => manager.open({ kind: "file", name: "point.geojson", bytes })));
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 3);
+  const rejected = results.find(result => result.status === "rejected");
+  assert.ok(rejected?.status === "rejected" && rejected.reason instanceof Error && rejected.reason.message.includes("Close an open scientific layer"));
+  manager.closeAll();
+});
+
+void test("unsupported NetCDF metadata releases its parsed handle", async () => {
+  const bytes = Uint8Array.from(netcdfFixture({ lat: 2 }, [
+    { name: "lat", dimensions: ["lat"], attributes: { units: "degrees_north" }, values: [34.5, 35.5] },
+  ])).buffer;
+  const close = vi.spyOn(Handle.prototype, "close");
+  try {
+    for (let index = 0; index < 3; index++) {
+      await assert.rejects(openField({ kind: "file", name: "coordinates.nc", bytes }), /no drawable two-dimensional variables/u);
+    }
+    assert.equal(close.mock.calls.length, 3);
+  } finally { close.mockRestore(); }
+});
+
 void test("staggered components collocate and rotate into east/north", () => {
   const [east, north] = collocateStaggered(Float32Array.of(0, 2, 2, 4), 2,
     Float32Array.of(0, 2, 4), 1, 1, 2);
@@ -285,7 +310,7 @@ void test("large GeoTIFF sampling splits native decode windows and honors cancel
   const image = await tiff.getImage();
   const reads = vi.spyOn(image, "readRasters");
   const sampler = new GeoTiffSampler(image);
-  const sampled = await sampler.sampleBounds([0.005, 0.005, 29.995, 19.995], 4, 4, 0);
+  const sampled = await sampler.sampleBounds([0.005, 0.005, 29.995, 19.995], 8, 8, 0);
   assert.ok(sampled.values.every(value => value === 17));
   assert.ok(reads.mock.calls.length > 1);
   for (const [options] of reads.mock.calls) {
@@ -326,7 +351,7 @@ void test("periodic PixelIsPoint rasters interpolate across the source seam with
     assert.equal((await manager.probe(opened.fieldId, { longitude: -1, latitude: 1 })).value, 11);
     const tile = await manager.read(opened.fieldId, { bounds: [-2, 0, -1, 1], width: 2, height: 2 });
     assert.ok(tile.kind === "scalar" && tile.mask.every(value => value === 1));
-    const expected = dx === 90 ? 11 + 33 / 90 : 11 + 22 / 120;
+    const expected = dx === 90 ? 11 + 33 * 1.25 / 90 : 11 + 22 * 1.25 / 120;
     assert.ok(Math.abs(tile.values[1] - expected) < 0.0001);
     await manager.close(opened.fieldId);
   }
@@ -347,14 +372,59 @@ void test("Zarr windows share bounded encoded chunks and isolate overlapping rea
     const [first, second] = await Promise.all([dataset.read({ ...request, indices: { time: 0 } }, 1),
       dataset.read({ ...request, indices: { time: 1 } }, 2)]);
     assert.ok(first.kind === "scalar" && second.kind === "scalar");
-    assert.equal(first.values[0], 283);
-    assert.equal(second.values[0], 289);
+    assert.ok(Math.abs(first.values[0] - (280 + 3 * 0.75 + 1 / 3)) < 0.0001);
+    assert.ok(Math.abs(second.values[0] - (286 + 3 * 0.75 + 1 / 3)) < 0.0001);
     await dataset.read({ ...request, indices: { time: 0 } }, 3);
     assert.equal(requests.filter(key => key === "air_temperature/0.0.0.0").length, 1);
     await assert.rejects(dataset.read({ ...request, bounds: [1, -1, 2, 1] }, 4), /interpolation-aware window/u);
     await assert.rejects(dataset.read({ ...request, bounds: [-80, 34.5, 0, 35.5] }, 4), /interpolation-aware window/u);
     dataset.close();
     await assert.rejects(dataset.read(request, 5));
+  } finally { fetch.mockRestore(); }
+});
+
+void test("bounded responses validate declared lengths and allow decoded HTTP bodies", async () => {
+  const body = Uint8Array.of(1, 2, 3);
+  assert.deepEqual([...await readBoundedResponse(new Response(body, { headers: { "content-length": "3" } }))], [1, 2, 3]);
+  await assert.rejects(readBoundedResponse(new Response(body, { headers: { "content-length": "4" } })), /ended before/u);
+  await assert.rejects(readBoundedResponse(new Response(body, { headers: { "content-length": "2" } })), /exceeded its declared/u);
+  assert.deepEqual([...await readBoundedResponse(new Response(body,
+    { headers: { "content-length": "2", "content-encoding": "gzip" } }))], [1, 2, 3]);
+  let cancelled = false;
+  const response = new Response(new ReadableStream({ cancel: () => { cancelled = true; } }), { headers: { "content-length": "4" } });
+  await assert.rejects(readBoundedResponse(response, 3), /3 bytes/u);
+  assert.equal(cancelled, true);
+});
+
+void test("a missing HEAD length uses one bounded full response and scientific requests bypass HTTP storage", async () => {
+  const methods: string[] = [];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, options) => {
+    assert.equal(options?.cache, "no-store");
+    methods.push(options?.method ?? "GET");
+    return Promise.resolve(options?.method === "HEAD" ? new Response(null)
+      : new Response(Uint8Array.of(1, 2, 3), { headers: { "content-length": "3" } }));
+  });
+  try {
+    const source = await openByteSource({ kind: "url", url: "https://example.test/dynamic.nc" });
+    assert.equal(source.size, 3);
+    assert.deepEqual([...await source.readAll()], [1, 2, 3]);
+    assert.deepEqual(methods, ["HEAD", "GET"]);
+  } finally { fetch.mockRestore(); }
+});
+
+void test("remote TIFFs without range support use one bounded transient file", async () => {
+  const bytes = writeArrayBuffer(Float32Array.of(1, 2, 3, 4), { width: 2, height: 2,
+    GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326, ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0] });
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, options) => {
+    assert.equal(options?.cache, "no-store");
+    return Promise.resolve(new Response(bytes, { headers: { "content-length": String(bytes.byteLength) } }));
+  });
+  try {
+    const dataset = await openField({ kind: "url", url: "https://example.test/full.tif" });
+    assert.equal((await dataset.probe?.({ longitude: 0.5, latitude: 1.5 }))?.value, 1);
+    assert.equal((await dataset.probe?.({ longitude: 1.5, latitude: 0.5 }))?.value, 4);
+    assert.equal(fetch.mock.calls.length, 1);
+    dataset.close();
   } finally { fetch.mockRestore(); }
 });
 
@@ -484,11 +554,73 @@ void test("CF staggered component scalars interpolate independently onto one out
   const north = await dataset.read({ bounds: [-20, -10, 20, 10], height: 2, kind: "scalar", variableId: v, width: 3 }, 1);
   assert.ok(east.kind === "scalar" && east.mask.every(value => value === 1));
   assert.ok(north.kind === "scalar" && north.mask.every(value => value === 1));
-  assert.deepEqual(east.kind === "scalar" ? Array.from(east.values, Math.round) : [], [-20, 0, 20, -20, 0, 20]);
-  assert.deepEqual(north.kind === "scalar" ? Array.from(north.values, Math.round) : [], [10, 10, 10, -10, -10, -10]);
+  assert.deepEqual(Array.from(east.values, Math.round), [-13, 0, 13, -13, 0, 13]);
+  assert.deepEqual(Array.from(north.values, Math.round), [5, 5, 5, -5, -5, -5]);
   await assert.rejects(dataset.read({ kind: "vector", variableId: u, vectorVariableId: v }, 2),
     /deferred until Fieldglass exposes their component frame/u);
   dataset.close();
+});
+
+void test("GeoTIFF and CF rasters register values and contours at the same pixel centers", async () => {
+  const manager = new ScientificFieldManager();
+  const tiff = await manager.open({ kind: "file", name: "linear.tif", bytes: writeArrayBuffer(Float32Array.of(-30, -10, 10, 30, -30, -10, 10, 30), {
+    width: 4, height: 2, GTRasterTypeGeoKey: 2, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [20, 20, 0], ModelTiepoint: [0, 0, 0, -30, 10, 0],
+  }) });
+  const cf = await manager.open({ kind: "file", name: "linear.nc", bytes: Uint8Array.from(staggeredVectorFixture()).buffer });
+  const request: FieldReadRequest = { bounds: [-20, -10, 20, 10], width: 3, height: 2 };
+  const cfVariable = cf.metadata.variables.find(variable => variable.name === "u")?.id;
+  for (const [field, variableId] of [[tiff, "0"], [cf, cfVariable]] as const) {
+    const tile = await manager.read(field.fieldId, { ...request, variableId });
+    assert.ok(tile.kind === "scalar");
+    assert.deepEqual(tile.topology, rasterTopology(request.bounds!, 3, 2));
+    for (let index = 0; index < tile.values.length; index++) {
+      const longitude = -20 + (index % 3 + 0.5) * 40 / 3;
+      assert.ok(Math.abs(tile.values[index] - longitude) < 0.00001);
+    }
+    assert.ok(Math.abs(scalarAt(tile, -20, 10)! + 40 / 3) < 0.00001);
+    assert.equal(scalarAt(tile, -21, 10), undefined);
+    const contour = contoursFromRaster(tile, [5]);
+    assert.equal(contour.positions.length, 4);
+    assert.deepEqual([...contour.positions], [5, 5, 5, -5]);
+    const nearest = await manager.read(field.fieldId, { ...request, variableId, resampling: "nearest" });
+    assert.ok(nearest.kind === "scalar");
+    assert.deepEqual([...nearest.values], [-10, 10, 10, -10, 10, 10]);
+    await manager.close(field.fieldId);
+  }
+});
+
+void test("uneven CF and Zarr axes are refused before rendering or native inspection", async () => {
+  const bytes = netcdfFixture({ lat: 2, lon: 3 }, [
+    { name: "lat", dimensions: ["lat"], attributes: { units: "degrees_north" }, values: [34.5, 35.5] },
+    { name: "lon", dimensions: ["lon"], attributes: { units: "degrees_east" }, values: [-120, -40, 0] },
+    { name: "value", dimensions: ["lat", "lon"], values: [280, 281, 282, 283, 284, 285] },
+  ]);
+  const cf = await openField({ kind: "file", name: "uneven.nc", bytes: Uint8Array.from(bytes).buffer });
+  await assert.rejects(cf.read({ width: 3, height: 2 }, 1), /Unevenly spaced geographic axes/u);
+  await assert.rejects(cf.probe!({ longitude: -100, latitude: 35.25 }), /Unevenly spaced geographic axes/u);
+  cf.close();
+  const objects = new Map(zarrObjects);
+  const longitudes = Buffer.alloc(12);
+  [-120, -40, 0].forEach((value, index) => longitudes.writeFloatLE(value, index * 4));
+  objects.set("lon/0", longitudes);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(url => {
+    const key = new URL(url instanceof Request ? url.url : url).pathname.replace("/uneven.zarr/", "");
+    const body = objects.get(key);
+    return Promise.resolve(new Response(body ? Uint8Array.from(body) : null, { status: body ? 200 : 404 }));
+  });
+  try {
+    const zarr = await openField({ kind: "url", url: "https://example.test/uneven.zarr/" });
+    await assert.rejects(zarr.read({ bounds: [-120, 34.5, 0, 35.5], width: 3, height: 2 }, 1), /Unevenly spaced geographic axes/u);
+    zarr.close();
+  } finally { fetch.mockRestore(); }
+});
+
+void test("Fieldglass refuses single-row display warps while retaining native probes", async () => {
+  const cf = await openField({ kind: "file", name: "linear.nc", bytes: Uint8Array.from(staggeredVectorFixture()).buffer });
+  await assert.rejects(cf.read({ bounds: [-20, -10, 20, 10], width: 3, height: 1 }, 1), /at least two rows and columns/u);
+  assert.equal((await cf.probe!({ longitude: -10, latitude: 10 })).value, -10);
+  cf.close();
 });
 
 void test("format-preserving contour and point fixtures decode through the same contract", async () => {

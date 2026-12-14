@@ -58,7 +58,7 @@ export class ScenarioManager implements ScenarioService {
         const inputs: Record<string, ScalarTile> = {};
         for (const [name, input] of Object.entries(slot.definition.inputs)) {
           const batch = await this.fields.read(input.field.fieldId,
-            { ...input.selection, ...step.selections?.[name], ...slot.definition.grid, kind: "scalar" }, combined);
+            { ...input.selection, ...step.selections?.[name], ...slot.definition.grid, kind: "scalar", resampling: input.resampling }, combined);
           if (batch.kind !== "scalar") throw new FieldError("invalid-metadata", `Scenario input ${name} must be scalar.`);
           inputs[name] = batch;
         }

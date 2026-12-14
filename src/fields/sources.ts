@@ -9,17 +9,23 @@ export interface ByteSource {
 
 export async function readBoundedResponse(
   response: Response, limit = MAX_LOCAL_FILE_BYTES, label = "Scientific source",
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const tooLarge = (): FieldError => new FieldError("size-limit",
     `${label} exceeds ${limit === MAX_LOCAL_FILE_BYTES ? "100 MB" : `${limit.toLocaleString("en")} bytes`}.`);
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > limit) throw tooLarge();
+  const header = response.headers.get("content-length");
+  const declared = header === null ? Number.NaN : Number(header);
+  if (Number.isFinite(declared) && declared > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
   if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > limit) throw tooLarge();
     return bytes;
   }
   const reader = response.body.getReader();
+  const buffer = Number.isSafeInteger(declared) && declared >= 0 && !response.headers.has("content-encoding")
+    ? new Uint8Array(declared) : undefined;
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -28,11 +34,20 @@ export async function readBoundedResponse(
       if (next.done) break;
       length += next.value.byteLength;
       if (length > limit) throw tooLarge();
-      chunks.push(next.value);
+      if (buffer) {
+        if (length > buffer.byteLength) throw new FieldError("transport", `${label} exceeded its declared Content-Length.`);
+        buffer.set(next.value, length - next.value.byteLength);
+      } else chunks.push(next.value);
     }
   } catch (error) {
     await reader.cancel().catch(() => undefined);
     throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  if (buffer) {
+    if (length !== buffer.byteLength) throw new FieldError("transport", `${label} ended before its declared Content-Length.`);
+    return buffer;
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
@@ -78,9 +93,10 @@ class HttpByteSource implements ByteSource {
 
   static async open(url: string, signal?: AbortSignal): Promise<HttpByteSource> {
     try {
-      const response = await fetch(url, { method: "HEAD", credentials: "omit", signal });
-      const size = Number(response.headers.get("content-length"));
-      if (response.ok && Number.isSafeInteger(size) && size >= 0) {
+      const response = await fetch(url, { method: "HEAD", cache: "no-store", credentials: "omit", signal });
+      const header = response.headers.get("content-length");
+      const size = header === null ? Number.NaN : Number(header);
+      if (response.ok && Number.isSafeInteger(size) && size >= 0 && !response.headers.has("content-encoding")) {
         return new HttpByteSource(response.url || url, size, true);
       }
     } catch {
@@ -88,7 +104,7 @@ class HttpByteSource implements ByteSource {
     }
     let response: Response;
     try {
-      response = await fetch(url, { credentials: "omit", headers: { range: "bytes=0-0" }, signal });
+      response = await fetch(url, { cache: "no-store", credentials: "omit", headers: { range: "bytes=0-0" }, signal });
     } catch (error) {
       throw new FieldError("transport", `Scientific source could not be opened: ${String(error)}`);
     }
@@ -111,6 +127,7 @@ class HttpByteSource implements ByteSource {
     if (length === 0) return new Uint8Array();
     if (!this.ranges) return (await this.full(signal)).slice(offset, offset + length);
     const response = await fetch(this.name, {
+      cache: "no-store",
       credentials: "omit",
       headers: { range: `bytes=${offset}-${offset + length - 1}` },
       signal,
@@ -136,7 +153,7 @@ class HttpByteSource implements ByteSource {
 
   private async full(signal?: AbortSignal): Promise<Uint8Array> {
     if (this.complete) return this.complete;
-    const response = await fetch(this.name, { credentials: "omit", signal });
+    const response = await fetch(this.name, { cache: "no-store", credentials: "omit", signal });
     if (!response.ok) throw new FieldError("transport", `Scientific source returned HTTP ${response.status}.`);
     const bytes = await readBoundedResponse(response);
     if (bytes.byteLength !== this.size) throw new FieldError("transport", "Scientific source changed size while loading.");

@@ -9,7 +9,7 @@ export interface ScenarioGrid {
 
 export interface ScenarioDefinition {
   grid: ScenarioGrid;
-  inputs: Readonly<Record<string, { field: OpenFieldResult; selection: FieldSelection }>>;
+  inputs: Readonly<Record<string, { field: OpenFieldResult; selection: FieldSelection; resampling?: "linear" | "nearest" }>>;
   model: string;
   parameters: Readonly<Record<string, number>>;
 }

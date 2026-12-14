@@ -53,7 +53,7 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     readonly crs: string,
     private readonly fromGeographic: Project,
     private readonly toGeographic: Project,
-    area = image.pixelIsArea(),
+    private readonly area = image.pixelIsArea(),
   ) {
     const [x0, xx, xy, y0, yx, yy] = matrix;
     this.determinant = xx * yy - xy * yx;
@@ -63,9 +63,11 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     const width = image.getWidth();
     const height = image.getHeight();
     this.longitudeCenter = this.sourceAt((width - (area ? 0 : 1)) / 2, (height - (area ? 0 : 1)) / 2)[0];
+    const centerX = x0 + (area ? (xx + xy) / 2 : 0);
+    const centerY = y0 + (area ? (yx + yy) / 2 : 0);
     this.topology = xy === 0 && yx === 0
-      ? { affine: [x0, y0, xx, yy], crs, height, kind: "regular", width }
-      : { crs, height, kind: "affine", transform: matrix, width };
+      ? { affine: [centerX, centerY, xx, yy], crs, height, kind: "regular", width }
+      : { crs, height, kind: "affine", transform: [centerX, xx, xy, centerY, yx, yy], width };
     this.axisAlignedGeographic = crs === "EPSG:4326" && xy === 0 && yx === 0;
     this.periodicColumns = this.axisAlignedGeographic && Math.abs(Math.abs(xx * width) - 360) < 1e-7 ? width
       : this.axisAlignedGeographic && !area && Math.abs(Math.abs(xx * (width - 1)) - 360) < 1e-7 ? width - 1 : 0;
@@ -102,9 +104,10 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     const [x0, xx, xy, y0, yx, yy] = this.matrix;
     const dx = x - x0;
     const dy = y - y0;
-    let column = (dx * yy - dy * xy) / this.determinant;
+    const half = this.area ? 0.5 : 0;
+    let column = (dx * yy - dy * xy) / this.determinant - half;
     if (this.periodicColumns) column = (column % this.periodicColumns + this.periodicColumns) % this.periodicColumns;
-    return [column, (dy * xx - dx * yx) / this.determinant];
+    return [column, (dy * xx - dx * yx) / this.determinant - half];
   }
 
   private sourceAt(column: number, row: number): [number, number] {
@@ -139,23 +142,25 @@ export class GeoTiffSampler implements FieldSampler {
   }
 
   async sampleBounds(
-    bounds: Bounds, width: number, height: number, sample: number, signal?: AbortSignal,
+    bounds: Bounds, width: number, height: number, sample: number, signal?: AbortSignal, resampling: "linear" | "nearest" = "linear",
   ): Promise<ScalarGrid> {
     validDimensions(width, height);
-    return this.sampleGrid(Float64Array.from(axis(bounds[0], bounds[2], width, true)),
-      Float64Array.from(axis(bounds[3], bounds[1], height, true)), sample, signal);
+    return this.sampleGrid(Float64Array.from(axis(bounds[0], bounds[2], width, false)),
+      Float64Array.from(axis(bounds[3], bounds[1], height, false)), sample, signal, resampling);
   }
 
   async sampleGrid(
-    longitudes: Float64Array, latitudes: Float64Array, sample: number, signal?: AbortSignal,
+    longitudes: Float64Array, latitudes: Float64Array, sample: number, signal?: AbortSignal, resampling: "linear" | "nearest" = "linear",
   ): Promise<ScalarGrid> {
+    signal?.throwIfAborted();
     validDimensions(longitudes.length, latitudes.length);
     const width = longitudes.length;
     const height = latitudes.length;
     const separable = this.mapper.axisAlignedGeographic;
     const columns = new Float64Array(separable ? width : width * height);
     const rows = new Float64Array(separable ? height : columns.length);
-    const half = this.reference.pixelIsArea() ? 0.5 : 0;
+    const area = this.reference.pixelIsArea();
+    const nearest = resampling === "nearest";
     const period = this.mapper.periodicColumns;
     let left = Number.POSITIVE_INFINITY;
     let top = Number.POSITIVE_INFINITY;
@@ -163,14 +168,14 @@ export class GeoTiffSampler implements FieldSampler {
     let bottom = Number.NEGATIVE_INFINITY;
     if (separable) {
       for (let column = 0; column < width; column++) {
-        let value = this.mapper.pixelAt(longitudes[column] ?? 0, 0)[0] - half;
+        let value = this.mapper.pixelAt(longitudes[column] ?? 0, 0)[0];
         if (period) value = (value % period + period) % period;
         columns[column] = value;
         left = Math.min(left, value);
         right = Math.max(right, value);
       }
       for (let row = 0; row < height; row++) {
-        const value = this.mapper.pixelAt(0, latitudes[row] ?? 0)[1] - half;
+        const value = this.mapper.pixelAt(0, latitudes[row] ?? 0)[1];
         rows[row] = value;
         top = Math.min(top, value);
         bottom = Math.max(bottom, value);
@@ -179,8 +184,8 @@ export class GeoTiffSampler implements FieldSampler {
       for (let column = 0; column < width; column++) {
         const index = row * width + column;
         const point = this.mapper.pixelAt(longitudes[column] ?? 0, latitudes[row] ?? 0);
-        columns[index] = point[0] - half;
-        rows[index] = point[1] - half;
+        columns[index] = point[0];
+        rows[index] = point[1];
         if (Number.isFinite(columns[index]) && Number.isFinite(rows[index])) {
           left = Math.min(left, columns[index] ?? left);
           top = Math.min(top, rows[index] ?? top);
@@ -203,7 +208,7 @@ export class GeoTiffSampler implements FieldSampler {
       for (const [start, end] of [[0, middle], [middle, splitX ? width : height]]) {
         signal?.throwIfAborted();
         const part = await this.sampleGrid(splitX ? longitudes.subarray(start, end) : longitudes,
-          splitX ? latitudes : latitudes.subarray(start, end), sample, signal);
+          splitX ? latitudes : latitudes.subarray(start, end), sample, signal, resampling);
         for (let row = 0; row < part.height; row++) {
           const target = splitX ? row * width + start : (row + start) * width;
           values.set(part.values.subarray(row * part.width, (row + 1) * part.width), target);
@@ -227,17 +232,17 @@ export class GeoTiffSampler implements FieldSampler {
     };
     if (separable) {
       for (let row = 0; row < height; row++) {
-        const y = samplePosition(rows[row] ?? -1, imageHeight - 1, half !== 0);
+        const y = samplePosition(rows[row] ?? -1, imageHeight - 1, area);
         if (y < 0 || y > imageHeight - 1) continue;
-        const sourceRow = Math.floor(y);
+        const sourceRow = nearest ? Math.round(y) : Math.floor(y);
         const south = Math.min(imageHeight - 1, sourceRow + 1);
-        const ry = y - sourceRow;
+        const ry = nearest ? 0 : y - sourceRow;
         for (let column = 0; column < width; column++) {
-          const x = period ? columns[column] : samplePosition(columns[column] ?? -1, imageWidth - 1, half !== 0);
+          const x = period ? columns[column] : samplePosition(columns[column] ?? -1, imageWidth - 1, area);
           if (x < 0 || (!period && x > imageWidth - 1)) continue;
-          const sourceColumn = Math.floor(x);
+          const sourceColumn = nearest ? Math.round(x) % (period || imageWidth) : Math.floor(x);
           const east = period && sourceColumn + 1 === imageWidth ? 0 : Math.min(imageWidth - 1, sourceColumn + 1);
-          const rx = x - sourceColumn;
+          const rx = nearest ? 0 : x - sourceColumn;
           const northwest = read(sourceColumn, sourceRow);
           const northeast = rx === 0 ? northwest : read(east, sourceRow);
           const north = rx === 0 ? northwest : northwest + (northeast - northwest) * rx;
@@ -257,11 +262,11 @@ export class GeoTiffSampler implements FieldSampler {
       return { height, mask, values, width };
     }
     for (let index = 0; index < values.length; index++) {
-      const x = samplePosition(columns[index] ?? -1, imageWidth - 1, half !== 0);
-      const y = samplePosition(rows[index] ?? -1, imageHeight - 1, half !== 0);
+      const x = samplePosition(columns[index] ?? -1, imageWidth - 1, area);
+      const y = samplePosition(rows[index] ?? -1, imageHeight - 1, area);
       if (!Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > imageWidth - 1 || y > imageHeight - 1) continue;
-      const value = bilinear(read, x, y, Math.min(imageWidth - 1, Math.floor(x) + 1),
+      const value = nearest ? read(Math.round(x), Math.round(y)) : bilinear(read, x, y, Math.min(imageWidth - 1, Math.floor(x) + 1),
         Math.min(imageHeight - 1, Math.floor(y) + 1));
       if (!Number.isFinite(value)) continue;
       values[index] = value;

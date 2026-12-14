@@ -1,4 +1,5 @@
 import { FieldError, type FieldMetadata, type ScalarTile } from "../fields/protocols.ts";
+import { rasterTopology } from "../fields/coordinates.ts";
 import type { ScenarioDefinition, ScenarioModel, ScenarioResult, ScenarioStep } from "./protocols.ts";
 
 // NOAA-OWP/snow17 0228bca51b3ed3aea28c81a963879dd0ff74453f, Anderson (2006).
@@ -58,19 +59,18 @@ export class Snow17 implements ScenarioModel {
       if (!Object.hasOwn(definition.inputs, name)) throw new FieldError("invalid-request", `SNOW-17 requires ${name} forcing.`);
     }
     const { bounds, height, width } = definition.grid;
-    if (bounds[1] < 0 && p.mfmax !== p.mfmin) {
+    if (bounds[1] + (bounds[3] - bounds[1]) / height / 2 < 0 && p.mfmax !== p.mfmin) {
       throw new FieldError("unsupported", "SNOW-17's built-in seasonal melt curve is Northern Hemisphere only; Southern Hemisphere use requires a validated parameterization.");
     }
     this.parameters = Float32Array.from(parameterNames, name => p[name]);
     this.state = new Float32Array(width * height * 20);
     this.mask = new Uint8Array(width * height).fill(1);
-    this.latitudes = Float32Array.from(this.mask, (_, index) => bounds[3] - (bounds[3] - bounds[1]) * Math.floor(index / width) / (height - 1));
+    this.latitudes = Float32Array.from(this.mask, (_, index) => bounds[3] - (bounds[3] - bounds[1]) * (Math.floor(index / width) + 0.5) / height);
     this.metadata = {
       defaultKind: "scalar", format: "derived", id: "snow17", name: "SNOW-17 land snow scenario",
       provenance: [{ id: "snow17", label: "NOAA SNOW-17 · Anderson (2006)", url: SNOW17_REFERENCE },
         ...Object.values(definition.inputs).flatMap(input => input.field.metadata.provenance)],
-      topology: { affine: [bounds[0], bounds[3], (bounds[2] - bounds[0]) / (width - 1),
-        (bounds[1] - bounds[3]) / (height - 1)], crs: "EPSG:4326", height, kind: "regular", width },
+      topology: rasterTopology(bounds, width, height),
       variables: variables.map(variable => ({ ...variable, axes: [], kind: "scalar" })),
     };
   }

@@ -7,7 +7,7 @@ contracts:
     contract:
       method: "openScenario/advanceScenario/resetScenario/closeScenario/cancel"
       path: "DedicatedWorker postMessage"
-      request: "ScenarioDefinition with grid, model, numeric parameters and open-field forcing bindings; ScenarioStep with exact UTC hour, duration and selections"
+      request: "ScenarioDefinition with pixel-area grid, model, numeric parameters and open-field forcing bindings (selection plus linear/nearest sampling); ScenarioStep with exact UTC hour, duration and selections"
       response: "OpenScenarioResult or ScenarioResult with current date and transferable FieldBatch outputs"
       error: "Typed field errors; aborted and reset generations cannot publish success"
       auth: "existing page-to-worker capability"

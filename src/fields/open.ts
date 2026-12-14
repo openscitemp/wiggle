@@ -28,7 +28,7 @@ function cloneBatch(batch: FieldBatch): FieldBatch {
 function requestKey(fieldId: number, request: FieldReadRequest): string {
   const indices = Object.entries(request.indices ?? {}).sort(([first], [second]) => first.localeCompare(second));
   return JSON.stringify([fieldId, request.kind, request.variableId, request.vectorVariableId, request.bounds,
-    request.width, request.height, request.contourLevels, indices]);
+    request.width, request.height, request.contourLevels, indices, request.resampling]);
 }
 
 function atIndex(request: FieldReadRequest, axis: string, index: number): FieldReadRequest {
@@ -129,17 +129,23 @@ export class ScientificFieldManager implements ScientificFieldService {
   private readonly prefetches = new Map<number, { abort: AbortController; timer: ReturnType<typeof setTimeout> }>();
   private generation = 0;
   private nextId = 0;
+  private opening = 0;
 
   async open(source: FieldSource, signal?: AbortSignal): Promise<OpenFieldResult> {
-    if (this.datasets.size >= 3) throw new FieldError("size-limit", "Close an open scientific layer before opening another one.");
-    const dataset = await openField(source, signal);
-    if (signal?.aborted) {
-      dataset.close();
-      signal.throwIfAborted();
+    if (this.datasets.size + this.opening >= 3) throw new FieldError("size-limit", "Close an open scientific layer before opening another one.");
+    this.opening++;
+    try {
+      const dataset = await openField(source, signal);
+      if (signal?.aborted) {
+        dataset.close();
+        signal.throwIfAborted();
+      }
+      const fieldId = ++this.nextId;
+      this.datasets.set(fieldId, dataset);
+      return { fieldId, metadata: dataset.metadata };
+    } finally {
+      this.opening--;
     }
-    const fieldId = ++this.nextId;
-    this.datasets.set(fieldId, dataset);
-    return { fieldId, metadata: dataset.metadata };
   }
 
   async read(fieldId: number, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch> {

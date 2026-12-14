@@ -1,4 +1,12 @@
 import type { FieldTopology, ScalarTile, VectorTile } from "./protocols.ts";
+import type { Bounds } from "../domain/geo.ts";
+
+export function rasterTopology(bounds: Bounds, width: number, height: number): Extract<FieldTopology, { kind: "regular" }> {
+  const [west, south, east, north] = bounds;
+  const dx = (east - west) / width;
+  const dy = (south - north) / height;
+  return { affine: [west + dx / 2, north + dy / 2, dx, dy], crs: "EPSG:4326", height, kind: "regular", width };
+}
 
 export function regularCell(topology: Extract<FieldTopology, { kind: "regular" }>, x: number, y: number): [number, number] {
   const [x0, y0, dx, dy] = topology.affine;
@@ -46,8 +54,9 @@ export function rotateGridVectors(east: Float32Array, north: Float32Array, angle
 
 export function vectorAt(tile: VectorTile, longitude: number, latitude: number): [number, number] | undefined {
   if (tile.topology.kind !== "regular") return undefined;
+  if (longitude < tile.bounds[0] || longitude > tile.bounds[2] || latitude < tile.bounds[1] || latitude > tile.bounds[3]) return undefined;
   const [x, y] = regularCell(tile.topology, longitude, latitude);
-  if (x < 0 || y < 0 || x > tile.width - 1 || y > tile.height - 1) return undefined;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
   const column = Math.min(tile.width - 1, Math.max(0, Math.round(x)));
   const row = Math.min(tile.height - 1, Math.max(0, Math.round(y)));
   const index = row * tile.width + column;
@@ -57,8 +66,9 @@ export function vectorAt(tile: VectorTile, longitude: number, latitude: number):
 
 export function scalarAt(tile: ScalarTile, longitude: number, latitude: number): number | undefined {
   if (tile.topology.kind !== "regular") return undefined;
+  if (longitude < tile.bounds[0] || longitude > tile.bounds[2] || latitude < tile.bounds[1] || latitude > tile.bounds[3]) return undefined;
   const [x, y] = regularCell(tile.topology, longitude, latitude);
-  if (x < 0 || y < 0 || x > tile.width - 1 || y > tile.height - 1) return undefined;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
   const column = Math.min(tile.width - 1, Math.max(0, Math.round(x)));
   const row = Math.min(tile.height - 1, Math.max(0, Math.round(y)));
   const index = row * tile.width + column;

@@ -1,6 +1,6 @@
 import { ATLANTIC } from "../domain/geo.ts";
 import {
-  FieldError, MAX_LOCAL_FILE_BYTES, type FieldAxis, type FieldMetadata, type FieldReadRequest, type FieldProbe,
+  FieldError, MAX_LOCAL_FILE_BYTES, type FieldAxis, type FieldMetadata, type FieldReadRequest, type FieldProbe, type FieldBatch,
   type FieldSource, type FieldVariable, type ScientificFieldService,
 } from "../fields/protocols.ts";
 import type { ViewName } from "./ui-url.ts";
@@ -53,6 +53,14 @@ export function fieldRequest(metadata: FieldMetadata, view: ViewName, controls: 
 export function fieldReading(sample: FieldProbe): string {
   return sample.value === null ? "No data at this location"
     : `${sample.value.toLocaleString("en", { maximumSignificantDigits: 8 })}${sample.units ? ` ${sample.units}` : ""}`;
+}
+
+export function sharedScalarRange(batches: FieldBatch[]): FieldBatch[] {
+  const visible = batches.filter(batch => batch.kind === "scalar").filter(batch => batch.mask.includes(1));
+  if (visible.length === 0) return batches;
+  const min = Math.min(...visible.map(batch => batch.min));
+  const max = Math.max(...visible.map(batch => batch.max));
+  return batches.map(batch => batch.kind === "scalar" ? { ...batch, min, max } : batch);
 }
 
 export function nativeSize(metadata: FieldMetadata, variable?: FieldVariable): string {

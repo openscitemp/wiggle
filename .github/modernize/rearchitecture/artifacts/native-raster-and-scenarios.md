@@ -6,19 +6,29 @@ Status: implementation in the deferred scientific fields worktree. This is not a
 
 `FieldViewport` supplies visible geographic bounds and physical display dimensions. Flat map and globe publish movement/settled notifications through `ViewAdapter` and `TerrainController`; React field controls cancel superseded reads and publish only complete current results. Date-line parts retain generic layer IDs and share visibility and opacity. The native probe path is independent of display resampling and preserves small scientific values and masks.
 
+Rendered tile bounds describe outer pixel edges; affine origins identify the first sample center. GeoTIFF sampling, Fieldglass warps, contour positions and scenario grids use this convention. Continuous values use linear interpolation; forcing bindings can request nearest-neighbor sampling for categorical masks. Single-row/column Fieldglass display warps are explicitly unsupported; native cell inspection uses `probe`. Date-line scalar parts share a color range.
+
 GeoTIFF/COG display reads select the finest suitable declared overview. A source decode window contains at most 4,194,304 cells; a decoded TIFF block may contain at most 128 MiB. Native probes always address the original image. File opening and raster requests propagate cancellation. A real 100 MiB TIFF fixture is accepted and inspected.
 
 Geographic TIFFs map queries into the source's longitude range, including 0–360 and regional date-line grids. Full global regular grids interpolate across their source seam, including PixelIsPoint grids with a duplicate endpoint. PixelIsArea coverage extends to the raster border. These rules live in the shared mapper/sampler used by terrain and overlays.
 
 Zarr encoded objects use a transient 32 MiB / 8192-entry LRU. Each decode owns its store handle and object snapshot, avoiding cross-read handle invalidation. Closing the dataset cancels its pending fetches. No scientific bytes are persisted.
 
+Scientific HTTP requests use `cache: no-store` and omit credentials. A known uncompressed Content-Length is filled directly into one bounded buffer, including on servers without byte ranges; absent lengths and compressed responses remain bounded while streaming. Terrain and overlays share the same bounded GeoTIFF HTTP client.
+
+The live-source gate additionally opens the dataset library's 89,199,981-byte WOA18 nitrate NetCDF, verifies browser CORS, and compares a native probe with a co-registered display cell. A Node measurement with explicit garbage collection between stages reported 327–333 MiB RSS and 172 MiB Fieldglass linear memory for open/probe/repeated reads. This is a reproducible sample, not a browser peak-memory guarantee; Fieldglass linear memory retains its high-water allocation after handles close.
+
 ### Required Fieldglass change
 
 Installed version: `@fieldglass/wasm` 0.6.2. `planWindow()` selects cells whose centers are inside a box; an empty plan means only that it holds no centers. `decodeWindow()` decodes exactly that plan. Metadata exposes no axis-only point location or interpolation-halo planning operation. A tight viewport can therefore omit all cells or a needed neighbor even while intersecting the source.
 
-Reproduction: the shared Zarr fixture has latitude centers 34.5, 35.5 and longitude centers -120, -40, 0. Bounds selecting only the last two longitude centers omit the western neighbor needed to sample points toward the western edge. A NASA POWER climatology read at [-0.5,-0.5,0.5,0.5] likewise returned a masked western column despite surrounding valid source cells. The production adapter now refuses plans that do not cover the full source grid, rather than labeling these omissions as no-data. Native Zarr inspection returns unsupported. Existing full-source scalar/contour reads remain available.
+Reproduction: the shared regular Zarr fixture has latitude centers 34.5, 35.5 and longitude centers -120, -60, 0. Bounds selecting only the last two longitude centers omit the western neighbor needed to sample points toward the western edge. A NASA POWER climatology read at [-0.5,-0.5,0.5,0.5] likewise returned a masked western column despite surrounding valid source cells. The production adapter now refuses plans that do not cover the full source grid, rather than labeling these omissions as no-data. Native Zarr inspection returns unsupported. Existing full-source scalar/contour reads remain available.
+
+Separate reproduction: longitude coordinates [-120,-40,0] are reported by `decodeLine`, while the decoded field's `georef()` describes a regular 60-degree spacing. Interior probes/warps therefore shift values. The adapter validates one-dimensional geographic coordinates through the existing line API once per variable, rejects uneven axes, and releases the field on failure. Supporting those grids requires coordinate-aware Fieldglass geometry; Wiggle does not invent a regular approximation.
 
 Requested extension: authoritative native point location/probing and window planning with interpolation neighbors, supported without parsing coordinate attributes in Wiggle or decoding unrelated variable data. The user has been asked whether to approve this extension or keep these capabilities explicitly incomplete. Earlier vector and physical Zarr-axis deferrals remain in force.
+
+The proposed boundary is confined to Fieldglass: extend window planning to include the nearest cell or bilinear neighbors even when the requested box contains no cell centers; expose native point reads over that plan; and preserve or reject uneven coordinate geometry explicitly. Wiggle would supply fetched coordinate/chunk bytes through the existing store API and consume the resulting native probe or normalized raster. Acceptance requires native point and tight-viewport fixtures (including source edges, masks and date-line wrapping), correct interpolation of uneven axes or an explicit unsupported error, and no full-variable decode merely to locate coordinates. This does not approve vector frames or physical Zarr time/vertical axes.
 
 ## Generic ScenarioService
 
@@ -33,3 +43,11 @@ NOAA's original SNOW-17 routines are vendored under Apache-2.0 and compiled thro
 This adapter requires explicit temperature, timestep precipitation, elevation, pressure, binary land mask and all 22 model parameters. It has no calibrated global defaults or default forcing configuration. NOAA's built-in seasonal melt curve is Northern Hemisphere only; unsupported Southern Hemisphere use is rejected. It models seasonal land snow and its refrozen water, not ocean sea ice or glacier dynamics. The user has been asked to clarify the intended ice scope. A complete global model choice, authoritative forcing integration, seasonal/elevation validation and essential user controls are still required before the snow/ice goal is complete. No historical catalogue or observation replay has been added.
 
 NASA POWER's public climatology Zarr store was verified for CORS and decoded codec support, but its physical climatology coordinates and tight native sampling cannot bypass the Fieldglass boundaries. NOAA PSL's probed daily climatology file lacked browser CORS headers. Neither source is silently treated as current weather.
+
+## Verified checkpoint — 2026-12-14
+
+- `npm test`: TypeScript, ESLint and all 54 tests pass, including numeric reference fixtures, native 100 MiB input, coordinate registration, categorical sampling, source reservations and handle cleanup.
+- `npm run test:sources`: five live terrain sources and the 89 MB scientific NetCDF source pass CORS/decoding checks.
+- `npm run test:browser`: production build and complete Chromium flow pass, including the real scenario worker/WASM lifecycle, native inspection, viewport reads and absence of scientific CacheStorage/IndexedDB/OPFS/localStorage entries. The 60-second animation gate records 3,310 frames at 16.8 ms p95 (limit 33 ms).
+- `npm run benchmark:terrain`: 512×256 cells, 10 warmups and 60 iterations; 11.96 ms p50, 28.89 ms p95.
+- `git diff --check`: clean. Existing large-bundle warnings remain. No push or deployment; this checkpoint does not complete the global snow/ice product or the blocked native Zarr path.

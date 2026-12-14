@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import initFieldglass from "@fieldglass/wasm/full";
 import { parseManifest } from "../src/data/manifest.ts";
 import type { RasterSourceDefinition } from "../src/data/protocols.ts";
 import { createRasterAdapter } from "../src/data/geotiff-adapter.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
+import { openField } from "../src/fields/open.ts";
+import { MAX_LOCAL_FILE_BYTES } from "../src/fields/protocols.ts";
 
 const ORIGIN = "https://openscitemp.github.io";
 const manifest = parseManifest(JSON.parse(await readFile(
@@ -51,5 +54,25 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
   assert.ok(Number.isFinite(values[0]), `${source.name} returned no elevation at its probe.`);
 }
 
+async function probeScientificRaster(): Promise<void> {
+  const url = "https://www.ncei.noaa.gov/data/oceans/woa/WOA18/DATA/nitrate/netcdf/all/1.00/woa18_all_n01_01.nc";
+  const signal = AbortSignal.timeout(60_000);
+  const response = await corsFetch(url, { method: "HEAD", signal });
+  const size = Number(response.headers.get("content-length"));
+  assert.ok(size > 80 * 1_024 * 1_024 && size <= MAX_LOCAL_FILE_BYTES, "Expected a scientific input near the 100 MB limit.");
+  await initFieldglass({ module_or_path: await readFile(new URL("../node_modules/@fieldglass/wasm/full/fieldglass_wasm_bg.wasm", import.meta.url)) });
+  const dataset = await openField({ kind: "url", url }, signal);
+  try {
+    const variableId = dataset.metadata.variables.find(variable => variable.name === "n_an")?.id;
+    assert.ok(variableId, "WOA18 nitrate variable is missing.");
+    const native = await dataset.probe?.({ longitude: -64.5, latitude: 32.5, variableId }, signal);
+    assert.ok(native?.value !== null && native?.value !== undefined && Math.abs(native.value - 0.4507778883) < 0.000001);
+    const tile = await dataset.read({ bounds: [-65.5, 31.5, -63.5, 33.5], width: 3, height: 3, variableId }, 1, signal);
+    assert.ok(tile.kind === "scalar" && tile.mask[4] === 1 && tile.values[4] === native.value,
+      "Native source inspection and the co-registered display cell must agree.");
+  } finally { dataset.close(); }
+}
+
 await Promise.all([manifest.overview, ...manifest.sources].map(probe));
-console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources.`);
+await probeScientificRaster();
+console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources and an 89 MB scientific NetCDF source.`);
