@@ -17,9 +17,12 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: main
+      - name: Check out the SHA-256 repository
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin refs/heads/main
+          git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -29,12 +32,20 @@ jobs:
       - run: npm test
       - run: npm run test:sources
       - run: npm run test:browser
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_branch: dist
-          publish_dir: ./dist
-          force_orphan: true
+      - name: Publish the orphan dist branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh auth setup-git
+          publish_directory="$(mktemp -d)"
+          cp -a dist/. "$publish_directory/"
+          cd "$publish_directory"
+          git init --object-format=sha256
+          git switch --orphan dist
+          git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -m "Deploy ${GITHUB_SHA}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin dist
       - name: Serve the dist branch with GitHub Pages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
