@@ -17,6 +17,7 @@ import TileGrid from "ol/tilegrid/TileGrid.js";
 import proj4 from "proj4";
 import { ViewLoadController } from "../common/view-load.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
+import { LAND_SNOW, SNOW_COLOR } from "../domain/snow.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { SnowCoverage, TerrainModel } from "../data/protocols.ts";
 
@@ -53,10 +54,8 @@ const sampleSpan: ExpressionValue = ["clamp", ["*", 2 * Math.SQRT2, ["resolution
 const northwestSlope: ExpressionValue = ["/", ["-", ["band", 1, -1, -1], ["band", 1, 1, 1]], sampleSpan];
 const light: ExpressionValue = ["clamp", ["+", 235, ["*", 150, northwestSlope]], 150, 255];
 const shadedTerrain: ExpressionValue = ["*", terrainColor, ["color", light]];
-const snowVisible: ExpressionValue = ["all", [">=", ["band", 1], 1],
-  [">", ["band", 2], ["var", "water"]]];
-const snowColor: ExpressionValue = ["case", snowVisible,
-  ["case", [">", ["band", 3], 0], "#c8e9ff", ["color", 248, 252, 255, 0.82]],
+const snowColor: ExpressionValue = ["case", ["==", ["band", 1], LAND_SNOW],
+  ["color", SNOW_COLOR[0], SNOW_COLOR[1], SNOW_COLOR[2], SNOW_COLOR[3] / 255],
   ["color", 0, 0, 0, 0],
 ];
 
@@ -75,15 +74,12 @@ export class FlatMapView {
   private readonly relief: WebGLTileLayer;
   private readonly requests = new ViewLoadController(() => void this.constrainZoom());
   private readonly selection: Feature<Point>;
-  private snow?: SnowCoverage;
   private readonly snowLayer: WebGLTileLayer;
-  private readonly snowSource: DataTileSource;
   private waterLevel = 0;
 
   constructor(
     target: HTMLElement,
     private readonly terrain: TerrainModel,
-    snowSize: { height: number; width: number },
     landmarks: GeoPoint[],
     select: (point: GeoPoint) => void,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
@@ -129,40 +125,7 @@ export class FlatMapView {
       visible: false,
       style: { variables: { water: 0, metersPerUnit: METERS_PER_DEGREE }, color: shadedTerrain },
     });
-    this.snowSource = new DataTileSource({
-      projection: GEOGRAPHIC,
-      tileSize: [snowSize.width, snowSize.height],
-      bandCount: 3,
-      interpolate: true,
-      wrapX: false,
-      tileGrid: new TileGrid({
-        extent: WORLD,
-        resolutions: [360 / snowSize.width],
-        tileSize: [snowSize.width, snowSize.height],
-      }),
-      loader: () => {
-        const snow = this.snow;
-        if (!snow) return new Float32Array(snowSize.width * snowSize.height * 3);
-        const values = new Float32Array(snow.width * snow.height * 3);
-        for (let row = 0; row < snow.height; row++) {
-          const latitude = 90 - (row + 0.5) * 180 / snow.height;
-          for (let column = 0; column < snow.width; column++) {
-            const cell = row * snow.width + column;
-            const target = cell * 3;
-            const longitude = -180 + (column + 0.5) * 360 / snow.width;
-            values[target] = snow.snowWaterEquivalent[cell] ?? Number.NaN;
-            values[target + 1] = this.terrain.elevationAt(longitude, latitude);
-            values[target + 2] = snow.persistent[cell] ?? 0;
-          }
-        }
-        return values;
-      },
-    });
-    this.snowLayer = new WebGLTileLayer({
-      source: this.snowSource,
-      visible: false,
-      style: { variables: { water: 0 }, color: snowColor },
-    });
+    this.snowLayer = new WebGLTileLayer({ visible: false, style: { color: snowColor } });
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
     ]));
@@ -286,8 +249,16 @@ export class FlatMapView {
   }
 
   setSnow(snow: SnowCoverage | undefined): void {
-    this.snow = snow;
-    this.snowSource.clear();
+    this.snowLayer.setSource(snow ? new DataTileSource({
+      projection: GEOGRAPHIC,
+      tileSize: [snow.width, snow.height],
+      bandCount: 1,
+      interpolate: false,
+      wrapX: false,
+      tileGrid: new TileGrid({ extent: WORLD, resolutions: [360 / snow.width],
+        tileSize: [snow.width, snow.height] }),
+      loader: () => Float32Array.from(snow.values),
+    }) : null);
     this.snowLayer.setVisible(snow !== undefined);
   }
 
@@ -297,7 +268,6 @@ export class FlatMapView {
       this.waterLevel = waterLevel;
       this.relief.updateStyleVariables({ water: waterLevel });
       this.detail.updateStyleVariables({ water: waterLevel });
-      this.snowLayer.updateStyleVariables({ water: waterLevel });
     }
     this.selection.getGeometry()?.setCoordinates(transform(coordinates(selection), GEOGRAPHIC, this.projection));
   }

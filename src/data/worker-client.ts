@@ -1,9 +1,9 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SnowFrame, SnowModel, SnowQuery, SourceMetadata, SourceState,
+  ElevationFrame, ElevationQuery, LoadTracker, SnowDataset, SourceMetadata, SourceState,
   TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
-import type { SnowBootstrap, TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
+import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -47,31 +47,8 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
   }
 }
 
-class WorkerSnow implements SnowModel {
-  readonly height: number;
-  readonly modelCitationUrl: string;
-  readonly modelName: string;
-  readonly source: SourceMetadata;
-  readonly width: number;
-
-  constructor(
-    bootstrap: SnowBootstrap,
-    private readonly requestSample: (query: SnowQuery, signal?: AbortSignal) => Promise<SnowFrame>,
-  ) {
-    this.width = bootstrap.width;
-    this.height = bootstrap.height;
-    this.modelName = bootstrap.modelName;
-    this.modelCitationUrl = bootstrap.modelCitationUrl;
-    this.source = bootstrap.source;
-  }
-
-  sample(query: SnowQuery, signal?: AbortSignal): Promise<SnowFrame> {
-    return this.requestSample(query, signal);
-  }
-}
-
 export interface WorkerData {
-  snow: SnowModel;
+  snow: SnowDataset;
   terrain: TerrainModel;
 }
 
@@ -131,7 +108,11 @@ export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL,
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
-    const snow = new WorkerSnow(bootstrap.snow, (query, signal) => request("snow", [query], signal));
+    const snow: SnowDataset = {
+      ...bootstrap.snow,
+      overview: (day, signal) => request("snowOverview", [day], signal),
+      at: (day, location, signal) => request("snowAt", [day, location], signal),
+    };
     return { terrain, snow };
   } catch (error) {
     worker.terminate();

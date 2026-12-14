@@ -2,7 +2,7 @@ import {
   Chart, Filler, LineController, LineElement, LinearScale, PointElement, type Point,
 } from "chart.js";
 import { ATLANTIC, EARTH_RADIUS_M, type GeoPoint } from "../domain/geo.ts";
-import { snowIndex } from "../domain/snow.ts";
+import { LAND_SNOW, snowPosition } from "../domain/snow.ts";
 import type { SnowCoverage } from "../data/protocols.ts";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
@@ -90,9 +90,9 @@ export class CrossSectionView {
     const coverage = this.snow;
     snow.data = coverage ? this.rock.flatMap((point, index) => {
       const longitudeAtPoint = this.longitudes[index];
-      if (longitudeAtPoint === undefined || typeof point.y !== "number" || point.y < waterLevel) return [];
-      const cell = snowIndex(coverage, longitudeAtPoint, ATLANTIC.latitude);
-      return (coverage.snowWaterEquivalent[cell] ?? 0) >= 1 ? [point] : [];
+      if (longitudeAtPoint === undefined || !Number.isFinite(point.y)) return [];
+      const [row, column] = snowPosition(coverage.width, coverage.height, longitudeAtPoint, ATLANTIC.latitude);
+      return coverage.values[row * coverage.width + column] === LAND_SNOW ? [point] : [];
     }) : [];
     chosen.data = [{ x: distance(longitude), y: elevation }];
     this.chart.update("none");

@@ -1,4 +1,4 @@
-import type { Bounds, GridInfo } from "../domain/geo.ts";
+import type { Bounds, GeoPoint, GridInfo } from "../domain/geo.ts";
 
 export interface DriverDefinition {
   readonly [property: string]: unknown;
@@ -74,16 +74,13 @@ export interface TerrainManifest {
   sources: RasterSourceDefinition[];
 }
 
-export interface ClimateSourceDefinition extends SourceMetadata {
-  precipitationVariable: string;
-  serviceUrl: string;
-  temperatureVariable: string;
-}
-
 export interface SnowManifest {
-  modelCitationUrl: string;
-  modelName: string;
-  source: ClimateSourceDefinition;
+  year: number;
+  source: {
+    catalogUrl: string;
+    citationUrl: string;
+    name: string;
+  };
 }
 
 export interface RasterAsset {
@@ -127,19 +124,10 @@ export interface ElevationFrame {
   values: Float32Array;
 }
 
-export interface SnowQuery {
-  dayOfYear: number;
-  latitudes: Float64Array;
-  longitudes: Float64Array;
-}
-
-export interface SnowFrame {
-  persistent: Uint8Array;
-  snowDays: Uint16Array;
-  snowWaterEquivalent: Float32Array;
-}
-
-export interface SnowCoverage extends SnowFrame {
+export interface SnowCoverage {
+  assetUrl: string;
+  nativeArcSeconds: number;
+  values: Uint8Array<ArrayBuffer>;
   height: number;
   width: number;
 }
@@ -171,11 +159,9 @@ export interface TerrainModel {
   sourceStates(): Promise<SourceState[]>;
 }
 
-export interface SnowModel {
-  readonly height: number;
-  readonly modelCitationUrl: string;
-  readonly modelName: string;
+export interface SnowDataset {
   readonly source: SourceMetadata;
-  readonly width: number;
-  sample(query: SnowQuery, signal?: AbortSignal): Promise<SnowFrame>;
+  readonly year: number;
+  overview(day: number, signal?: AbortSignal): Promise<SnowCoverage | null>;
+  at(day: number, location: GeoPoint, signal?: AbortSignal): Promise<number>;
 }

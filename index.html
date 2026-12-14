@@ -68,14 +68,13 @@
           <section id="snow-widget" class="widget" aria-labelledby="snow-title" hidden>
             <h2 id="snow-title">Snow and ice</h2>
             <div class="snow-date-row">
-              <output id="snow-date" for="snow-day">15 January</output>
+              <output id="snow-date" for="snow-day"></output>
               <small id="snow-status" class="subtle">Off</small>
             </div>
-            <label for="snow-day" class="sr-only">Day of year for seasonal snow</label>
+            <label for="snow-day" class="sr-only">Date of satellite observation</label>
             <input id="snow-day" type="range" min="1" max="365" step="1" value="15">
-            <p class="subtle">Land snow from <a id="snow-source">NASA POWER climate normals</a>, using the
-              <a id="snow-model">CHELSA-BIOCLIM+ model</a>. Blue indicates persistent modeled cover; glacier flow
-              and sea ice are not simulated.</p>
+            <p class="subtle">White shows land snow and ice from <a id="snow-source">NOAA AutoSnow</a>.
+              <a id="snow-asset" hidden>Download this day's native data</a></p>
           </section>
 
           <section id="inspect-widget" class="widget inspect-panel" aria-labelledby="inspect-title" hidden>

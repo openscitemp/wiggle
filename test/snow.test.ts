@@ -1,53 +1,48 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "vitest";
-import { parseSnowManifest } from "../src/data/manifest.ts";
-import { ClimateSnowDataset } from "../src/data/snow-dataset.ts";
-import { simulateSnow } from "../src/data/snow-model.ts";
+import { AutoSnowDataset } from "../src/data/snow-dataset.ts";
+import { LAND_SNOW, snowObservationDate, snowReading } from "../src/domain/snow.ts";
+import { snowCatalog, snowFixture, snowJanuaryAsset, snowJulyAsset, snowManifest } from "./snow-fixture.ts";
 
-const snowManifest: unknown = JSON.parse(await readFile(
-  new URL("../manifests/snow.json", import.meta.url),
-  "utf8",
-));
-
-void test("the snow catalogue uses all resolution published by its climate source", async () => {
-  const manifest = parseSnowManifest(snowManifest);
-  assert.equal(manifest.source.arcSeconds, 1_800);
-  assert.match(manifest.source.serviceUrl, /^https:\/\/gis\.earthdata\.nasa\.gov\//u);
-  assert.equal(manifest.modelCitationUrl, "https://doi.org/10.5194/essd-14-5573-2022");
-  const dataset = await ClimateSnowDataset.load(new URL("https://example.test/snow.json"),
-    () => Promise.resolve(new Response(JSON.stringify(snowManifest))));
-  assert.deepEqual([dataset.width, dataset.height], [720, 360]);
-});
-
-void test("the model keeps warm climates snow-free", () => {
-  assert.deepEqual(simulateSnow(Array(12).fill(10), Array(12).fill(100), 15), {
-    persistent: false,
-    snowDays: 0,
-    snowWaterEquivalent: 0,
+void test("daily observations keep dates, north-to-south rows and missing classes distinct", async () => {
+  const winter = await snowFixture(Uint8Array.of(0, 1, LAND_SNOW, 100, 3, 1, 1, 110));
+  const summer = await snowFixture(Uint8Array.of(0, 1, 1, 100, 3, 1, LAND_SNOW, 110));
+  let januaryRequests = 0;
+  let julyRequests = 0;
+  const dataset = await AutoSnowDataset.load(new URL("https://example.test/manifests/snow.json"), input => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path === "/manifests/snow.json") return Promise.resolve(Response.json(snowManifest));
+    if (path === "/snow/") return Promise.resolve(new Response(snowCatalog));
+    if (path.endsWith(snowJanuaryAsset)) {
+      januaryRequests++;
+      return Promise.resolve(new Response(new Uint8Array(winter)));
+    }
+    if (path.endsWith(snowJulyAsset)) {
+      julyRequests++;
+      return Promise.resolve(julyRequests === 1 ? new Response(null, { status: 503 })
+        : new Response(new Uint8Array(summer)));
+    }
+    throw new Error(`Unexpected request: ${path}`);
   });
-});
+  const north = { longitude: 45, latitude: 45 };
+  const south = { longitude: 45, latitude: -45 };
 
-void test("the model recognizes persistent cold cover without inventing snow when precipitation is absent", () => {
-  assert.deepEqual(simulateSnow(Array(12).fill(-10), Array(12).fill(10), 200), {
-    persistent: true,
-    snowDays: 365,
-    snowWaterEquivalent: 120,
-  });
-  assert.deepEqual(simulateSnow(Array(12).fill(-10), Array(12).fill(0), 200), {
-    persistent: false,
-    snowDays: 0,
-    snowWaterEquivalent: 0,
-  });
-});
+  const january = await dataset.overview(15);
+  assert.equal(january?.values[2], LAND_SNOW);
+  assert.equal(january?.values[6], 1);
+  assert.equal(await dataset.at(15, north), LAND_SNOW);
+  assert.equal(await dataset.at(15, south), 1);
+  assert.equal(januaryRequests, 1);
+  assert.equal(await dataset.at(15, { longitude: 180, latitude: -90 }), 3);
+  assert.equal(snowReading(await dataset.at(15, { longitude: 135, latitude: 45 })), "Land cover undetermined");
 
-void test("the modeled seasonal snow accumulates in winter and melts in summer", () => {
-  const temperature = [-8, -6, -1, 5, 10, 15, 18, 17, 11, 5, -1, -6];
-  const precipitation = Array(12).fill(40);
-  const winter = simulateSnow(temperature, precipitation, 15);
-  const summer = simulateSnow(temperature, precipitation, 196);
-  assert.ok(winter.snowWaterEquivalent >= 1);
-  assert.equal(winter.persistent, false);
-  assert.ok(winter.snowDays > 0 && winter.snowDays < 365);
-  assert.equal(summer.snowWaterEquivalent, 0);
+  await assert.rejects(dataset.overview(202), /HTTP 503/u);
+  assert.equal(await dataset.overview(278), null);
+  const july = await dataset.overview(202);
+  assert.equal(july?.values[2], 1);
+  assert.equal(july?.values[6], LAND_SNOW);
+  assert.equal(await dataset.at(202, north), 1);
+  assert.equal(await dataset.at(202, south), LAND_SNOW);
+  assert.equal(julyRequests, 2);
+  assert.equal(snowObservationDate(2025, 202).toISOString().slice(0, 10), "2025-07-21");
 });

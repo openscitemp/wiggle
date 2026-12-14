@@ -1,6 +1,7 @@
 import type * as Cesium from "cesium";
 import { ViewLoadController } from "../common/view-load.ts";
 import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
+import { LAND_SNOW, SNOW_COLOR } from "../domain/snow.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { SnowCoverage, TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
@@ -62,7 +63,6 @@ export class GlobeView {
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
-    const waterChanged = this.waterLevel !== waterLevel;
     this.waterLevel = waterLevel;
     this.selection = selection;
     if (!this.widget || !this.cesium || !this.sea || !this.transect) {
@@ -85,7 +85,6 @@ export class GlobeView {
     }));
     this.widget.resize();
     this.widget.scene.requestRender();
-    if (waterChanged && this.snow) void this.updateSnowOverlay();
   }
 
   setSnow(snow: SnowCoverage | undefined): void {
@@ -253,27 +252,15 @@ export class GlobeView {
     const context = canvas.getContext("2d");
     if (!context) return;
     const image = context.createImageData(snow.width, snow.height);
-    for (let row = 0; row < snow.height; row++) {
-      const latitude = 90 - (row + 0.5) * 180 / snow.height;
-      for (let column = 0; column < snow.width; column++) {
-        const cell = row * snow.width + column;
-        const equivalent = snow.snowWaterEquivalent[cell] ?? 0;
-        const longitude = -180 + (column + 0.5) * 360 / snow.width;
-        if (!(equivalent >= 1) || this.terrain.elevationAt(longitude, latitude) <= this.waterLevel) continue;
-        const pixel = cell * 4;
-        const permanent = (snow.persistent[cell] ?? 0) > 0;
-        image.data[pixel] = permanent ? 200 : 248;
-        image.data[pixel + 1] = permanent ? 233 : 252;
-        image.data[pixel + 2] = 255;
-        image.data[pixel + 3] = permanent ? 242 : 210;
-      }
+    for (let cell = 0; cell < snow.values.length; cell++) {
+      if (snow.values[cell] === LAND_SNOW) image.data.set(SNOW_COLOR, cell * 4);
     }
     context.putImageData(image, 0, 0);
     try {
       const provider = await this.cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL("image/png"), {
         rectangle: this.cesium.Rectangle.fromDegrees(-180, -90, 180, 90),
         ellipsoid: this.ellipsoid,
-        credit: "NASA POWER climate normals",
+        credit: "NOAA NESDIS AutoSnow (GMASI)",
       });
       if (revision !== this.snowRevision || !this.widget) return;
       this.snowLayer = layers.addImageryProvider(provider);
