@@ -1,21 +1,12 @@
 import {
-  geoEquirectangular, geoEqualEarth, Mesh, OrthographicCamera, PlaneGeometry,
+  Mesh, OrthographicCamera, PlaneGeometry,
   Scene, Vector3, WebGLRenderer,
-} from "./vendor/rendering.min.js";
+} from "./vendor/rendering.min.js?v=2";
 import { ATLANTIC, wrapLongitude } from "./terrain.js";
 import { createTerrainMaterial, GLOBE_HEIGHT_SCALE } from "./terrain-material.js";
 
 const RAD = Math.PI / 180;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-
-const projections = {
-  equirectangular: geoEquirectangular(),
-  "equal-earth": geoEqualEarth(),
-};
-for (const projection of Object.values(projections)) {
-  projection.translate([0, 0]).scale(1);
-  projection.scale(1 / projection([180, 0])[0]);
-}
 
 function globePoint(longitude, latitude, radius = 1) {
   const lon = longitude * RAD;
@@ -27,7 +18,7 @@ function globePoint(longitude, latitude, radius = 1) {
   );
 }
 
-export class MapView {
+export class GlobeView {
   constructor(surface, overlay, terrain, landmarks, { select, redraw }) {
     this.surface = surface;
     this.overlay = overlay;
@@ -46,9 +37,7 @@ export class MapView {
     // Globe vertices are transformed into a sphere in the vertex shader.
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
-    this.mode = "flat";
     this.reset();
-    this.setProjection("equirectangular");
 
     overlay.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary || event.button !== 0) return;
@@ -88,66 +77,29 @@ export class MapView {
   }
 
   reset() {
-    this.flat = { x: 0, y: 0, zoom: 1 };
     this.globe = { longitude: -32, latitude: 19, zoom: 1 };
     this.redraw();
   }
 
   zoom(factor) {
-    const view = this[this.mode];
-    view.zoom = clamp(view.zoom * factor, 1, 8);
-    if (this.mode === "flat" && this.flat.zoom === 1) this.flat.x = this.flat.y = 0;
+    this.globe.zoom = clamp(this.globe.zoom * factor, 1, 8);
     this.redraw();
   }
 
   focus(point) {
     this.globe.longitude = point.longitude;
     this.globe.latitude = point.latitude;
-    if (this.flat.zoom > 1) {
-      const [x, y] = this.flatProjection([point.longitude, point.latitude]);
-      this.flat.x = x;
-      this.flat.y = -y;
-    }
-    this.redraw();
-  }
-
-  setProjection(name) {
-    const projection = projections[name];
-    if (this.flatProjection) {
-      const centre = this.flatProjection.invert([this.flat.x, -this.flat.y]);
-      const [x, y] = projection(centre);
-      if (Number.isFinite(x) && Number.isFinite(y)) {
-        this.flat.x = clamp(x, -0.99, 0.99);
-        this.flat.y = clamp(-y, -0.49, 0.49);
-      }
-    }
-    this.flatProjection = projection;
-    this.flatHeight = -projection([0, 90])[1];
-    const { position, uv } = this.flatGeometry.attributes;
-    for (let i = 0; i < position.count; i++) {
-      const longitude = (uv.getX(i) - 0.5) * 360;
-      const latitude = (uv.getY(i) - 0.5) * 180;
-      const [x, y] = projection([longitude, latitude]);
-      position.setXY(i, x, -y);
-    }
-    position.needsUpdate = true;
     this.redraw();
   }
 
   pan(dx, dy) {
-    if (this.mode === "globe") {
-      const scale = 115 / Math.min(this.width, this.height) / this.globe.zoom;
-      this.globe.longitude = wrapLongitude(this.globe.longitude - dx * scale);
-      this.globe.latitude = clamp(this.globe.latitude + dy * scale, -89.9, 89.9);
-    } else if (this.flat.zoom > 1) {
-      const scale = (this.camera.top - this.camera.bottom) / this.height;
-      this.flat.x = clamp(this.flat.x - dx * scale, -0.99, 0.99);
-      this.flat.y = clamp(this.flat.y + dy * scale, -0.49, 0.49);
-    }
+    const scale = 115 / Math.min(this.width, this.height) / this.globe.zoom;
+    this.globe.longitude = wrapLongitude(this.globe.longitude - dx * scale);
+    this.globe.latitude = clamp(this.globe.latitude + dy * scale, -89.9, 89.9);
     this.redraw();
   }
 
-  draw(mode, waterLevel, selection) {
+  draw(waterLevel, selection) {
     const width = this.overlay.clientWidth;
     const height = this.overlay.clientHeight;
     if (!width || !height) return;
@@ -162,30 +114,17 @@ export class MapView {
       this.overlay.height = Math.round(height * deviceScale);
       this.canvas.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
     }
-    this.mode = mode;
     this.waterLevel = waterLevel;
-    const spherical = mode === "globe";
-    this.mesh.geometry = spherical ? this.sphereGrid : this.flatGeometry;
-    this.material.uniforms.globe.value = spherical;
     this.material.uniforms.waterLevel.value = waterLevel;
 
     const aspect = width / height;
-    const fitHeight = spherical
-      ? Math.max(1.14, 1.14 / aspect)
-      : Math.max(this.flatHeight + 0.06, 1.07 / aspect);
-    const halfHeight = fitHeight / this[mode].zoom;
+    const halfHeight = Math.max(1.14, 1.14 / aspect) / this.globe.zoom;
     this.camera.left = -halfHeight * aspect;
     this.camera.right = halfHeight * aspect;
     this.camera.bottom = -halfHeight;
     this.camera.top = halfHeight;
-    if (spherical) {
-      this.camera.position.copy(globePoint(this.globe.longitude, this.globe.latitude, 3));
-      this.camera.lookAt(0, 0, 0);
-    } else {
-      const { x, y } = this.flat;
-      this.camera.position.set(x, y, 3);
-      this.camera.lookAt(x, y, 0);
-    }
+    this.camera.position.copy(globePoint(this.globe.longitude, this.globe.latitude, 3));
+    this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();
     this.renderer.render(this.scene, this.camera);
     this.drawOverlay(selection);
@@ -199,16 +138,6 @@ export class MapView {
 
   locationAt(x, y) {
     const point = new Vector3(x / this.width * 2 - 1, 1 - y / this.height * 2, 0);
-    if (this.mode === "flat") {
-      point.unproject(this.camera);
-      const [longitude, latitude] = this.flatProjection.invert([point.x, -point.y]);
-      if (!Number.isFinite(longitude) || !Number.isFinite(latitude)
-        || Math.abs(longitude) > 180 || Math.abs(latitude) > 90) return null;
-      const [x, y] = this.flatProjection([longitude, latitude]);
-      // The inverse can wrap longitudes outside the projected outline.
-      return Math.hypot(point.x - x, point.y + y) < 0.0001 ? { longitude, latitude } : null;
-    }
-
     const origin = point.setZ(-1).unproject(this.camera);
     const direction = this.camera.getWorldDirection(new Vector3());
     const nearest = -origin.dot(direction);
@@ -228,14 +157,8 @@ export class MapView {
   }
 
   screenPoint({ longitude, latitude }) {
-    let point;
-    if (this.mode === "flat") {
-      const [x, y] = this.flatProjection([longitude, latitude]);
-      point = new Vector3(x, -y, 0);
-    } else {
-      point = globePoint(longitude, latitude, this.surfaceRadius(longitude, latitude));
-      if (point.dot(this.camera.position) <= 0) return null;
-    }
+    const point = globePoint(longitude, latitude, this.surfaceRadius(longitude, latitude));
+    if (point.dot(this.camera.position) <= 0) return null;
     point.project(this.camera);
     return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
   }

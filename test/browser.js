@@ -54,7 +54,10 @@ async function verifySample(page, { elevation, coverage, level, coordinates }) {
 }
 
 async function markerPixel(page, section = false) {
-  const [x, y] = await page.locator(section ? "#profile" : "#map-overlay").evaluate((canvas) => {
+  const flat = !section && await page.locator("#flat-map").isVisible();
+  const surface = section ? "#profile" : flat ? "#flat-map" : "#map-panel";
+  const marker = section ? "#profile" : flat ? "#flat-map .flat-annotations canvas" : "#map-overlay";
+  const [x, y] = await page.locator(marker).evaluate((canvas, surface) => {
     const width = canvas.width;
     const height = canvas.height;
     const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
@@ -70,11 +73,14 @@ async function markerPixel(page, section = false) {
       }
     }
     if (!count) throw new Error("The selected point has no rendered marker.");
-    return [sumX / count * canvas.clientWidth / width, sumY / count * canvas.clientHeight / height];
-  });
-  const image = await page.locator(section ? "#profile" : "#map-panel").screenshot({
+    const box = canvas.getBoundingClientRect();
+    const container = document.querySelector(surface).getBoundingClientRect();
+    return [box.x - container.x + sumX / count * box.width / width,
+      box.y - container.y + sumY / count * box.height / height];
+  }, surface);
+  const image = await page.locator(surface).screenshot({
     scale: "css",
-    style: "#map-overlay, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
+    style: "#map-overlay, .flat-annotations, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
   });
   return page.evaluate(async ({ png, x, y }) => {
     const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
@@ -117,8 +123,8 @@ try {
   });
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
-  assert.deepEqual(await page.locator("#map-panel").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
-  assert.equal(await page.evaluate(() => document.elementFromPoint(1170, 380).id), "map-overlay");
+  assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
+  assert.ok(await page.evaluate(() => document.elementFromPoint(1170, 380).closest("#flat-map")));
   await openTools(page);
   const location = page.getByLabel("Location", { exact: true });
   const number = page.getByLabel("Water level in metres");
@@ -213,17 +219,24 @@ try {
     }
     await gesture("touchEnd", 0);
   }
-  await pinch(30, 95);
-  await touch.waitForFunction(() => visualViewport.scale > 1.2, null, { timeout: 5000 });
-  await pinch(95, 25);
-  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
-
   async function inspectAtProbe() {
     await touch.touchscreen.tap(245, 422);
     await settled(touch);
     return touch.locator("#coordinates").textContent();
   }
   const fitted = await inspectAtProbe();
+  await pinch(30, 95);
+  const zoomed = await inspectAtProbe();
+  assert.notEqual(zoomed, fitted, "OpenLayers pinch zooms the map");
+  assert.equal(await touch.evaluate(() => visualViewport.scale), 1);
+  await pinch(95, 25);
+  assert.notEqual(await inspectAtProbe(), zoomed, "pinching inward zooms the map back out");
+  await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
+  assert.equal(await inspectAtProbe(), fitted);
+  await input.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.8 });
+  await touch.waitForFunction(() => visualViewport.scale > 1.2);
+  await pinch(95, 25);
+  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
   await touch.getByRole("button", { name: "Zoom in", exact: true }).tap();
   assert.notEqual(await inspectAtProbe(), fitted);
   await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
@@ -238,7 +251,7 @@ try {
   const viewTools = await touch.locator(".view-tools").boundingBox();
   assert.ok(brand.x + brand.width <= viewTools.x, "the 16px projection selector fits on narrow phones");
   await touch.close();
-  console.log("Touch pinch can zoom the page back out, and Fit restores the map zoom.");
+  console.log("OpenLayers handles map pinch and the browser can exit page magnification.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
   let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });

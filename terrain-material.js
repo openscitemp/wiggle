@@ -1,6 +1,6 @@
 import {
   DataTexture, FloatType, GLSL3, RedFormat, ShaderMaterial, Vector2,
-} from "./vendor/rendering.min.js";
+} from "./vendor/rendering.min.js?v=2";
 import { EARTH_RADIUS_M } from "./terrain.js";
 
 // Map and globe use the same cell-centred grid and interpolation as Terrain.elevationAt().
@@ -8,7 +8,6 @@ const sampleGrid = /* glsl */ `
   uniform sampler2D heights;
   uniform vec2 gridSize;
   uniform float waterLevel;
-  uniform bool globe;
   uniform float heightScale;
 
   float elevationAt(vec2 coordinate) {
@@ -40,7 +39,6 @@ export function createTerrainMaterial(terrain) {
       heights: { value: texture },
       gridSize: { value: new Vector2(width, height) },
       waterLevel: { value: 0 },
-      globe: { value: false },
       heightScale: { value: GLOBE_HEIGHT_SCALE },
     },
     vertexShader: /* glsl */ `
@@ -50,16 +48,12 @@ export function createTerrainMaterial(terrain) {
 
       void main() {
         coordinates = uv;
-        vec3 point = position;
-        sphereNormal = vec3(0.0, 0.0, 1.0);
-        if (globe) {
-          vec2 angles = (uv - 0.5) * vec2(6.28318531, 3.14159265);
-          sphereNormal = vec3(cos(angles.y) * sin(angles.x),
-                              sin(angles.y),
-                              cos(angles.y) * cos(angles.x));
-          float surface = max(elevationAt(uv), waterLevel);
-          point = sphereNormal * (1.0 + surface * heightScale);
-        }
+        vec2 angles = (uv - 0.5) * vec2(6.28318531, 3.14159265);
+        sphereNormal = vec3(cos(angles.y) * sin(angles.x),
+                            sin(angles.y),
+                            cos(angles.y) * cos(angles.x));
+        float surface = max(elevationAt(uv), waterLevel);
+        vec3 point = sphereNormal * (1.0 + surface * heightScale);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(point, 1.0);
       }
     `,
@@ -93,12 +87,10 @@ export function createTerrainMaterial(terrain) {
         vec2 grid = abs(fract((coordinates * vec2(12.0, 6.0)) - 0.5) - 0.5);
         vec2 line = 1.0 - smoothstep(vec2(0.0), max(fwidth(grid), vec2(0.0001)), grid);
         color = mix(color, vec3(0.66, 0.79, 0.84), 0.10 * max(line.x, line.y));
-        if (globe) {
-          vec3 normal = normalize(mat3(viewMatrix) * normalize(sphereNormal));
-          float light = 0.76 + 0.24 * max(0.0, dot(normal, normalize(vec3(-0.40, 0.53, 0.75))));
-          float rim = 0.18 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 4.0);
-          color = mix(color * light, vec3(0.38, 0.69, 0.76), rim);
-        }
+        vec3 normal = normalize(mat3(viewMatrix) * normalize(sphereNormal));
+        float light = 0.76 + 0.24 * max(0.0, dot(normal, normalize(vec3(-0.40, 0.53, 0.75))));
+        float rim = 0.18 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 4.0);
+        color = mix(color * light, vec3(0.38, 0.69, 0.76), rim);
         rgb = vec4(color, 1.0);
       }
     `,

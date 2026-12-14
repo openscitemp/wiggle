@@ -1,4 +1,5 @@
-import { MapView } from "./map-view.js";
+import { FlatView } from "./flat-view.js";
+import { GlobeView } from "./globe-view.js";
 import { SectionView } from "./section-view.js";
 import { ATLANTIC, Terrain } from "./terrain.js";
 
@@ -57,7 +58,7 @@ function start(terrain) {
       : `${distance < 1 ? "<1" : distanceMeters.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
     byId("current-level").textContent = `${signedMeters.format(waterLevel)} m`;
     if (mode === "section") section.draw(waterLevel, longitude);
-    else map.draw(mode, waterLevel, selection);
+    else maps[mode].draw(waterLevel, selection);
   }
 
   function redraw() {
@@ -71,7 +72,10 @@ function start(terrain) {
     redraw();
   }
 
-  const map = new MapView(byId("terrain-map"), byId("map-overlay"), terrain, landmarks, { select, redraw });
+  const maps = {
+    flat: new FlatView(byId("flat-map"), terrain, landmarks, select),
+    globe: new GlobeView(byId("terrain-map"), byId("map-overlay"), terrain, landmarks, { select, redraw }),
+  };
   const section = new SectionView(byId("profile"), terrain, select);
   new ResizeObserver(redraw).observe(stage);
 
@@ -82,7 +86,8 @@ function start(terrain) {
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) {
       select(landmarks[0]);
     }
-    byId("map-panel").hidden = isSection;
+    byId("flat-map").hidden = next !== "flat";
+    byId("map-panel").hidden = next !== "globe";
     byId("section-panel").hidden = !isSection;
     byId("zoom-controls").hidden = isSection;
     byId("projection-control").hidden = next !== "flat";
@@ -104,10 +109,10 @@ function start(terrain) {
   }
 
   for (const tab of tabs) tab.addEventListener("click", () => changeView(tab.dataset.view));
-  byId("projection").addEventListener("change", (event) => map.setProjection(event.target.value));
-  byId("zoom-in").addEventListener("click", () => map.zoom(1.35));
-  byId("zoom-out").addEventListener("click", () => map.zoom(1 / 1.35));
-  byId("reset-view").addEventListener("click", () => map.reset());
+  byId("projection").addEventListener("change", (event) => maps.flat.setProjection(event.target.value));
+  byId("zoom-in").addEventListener("click", () => maps[mode]?.zoom(1.35));
+  byId("zoom-out").addEventListener("click", () => maps[mode]?.zoom(1 / 1.35));
+  byId("reset-view").addEventListener("click", () => maps[mode]?.reset());
   byId("water-reset").addEventListener("click", () => setWaterLevel(0));
   range.addEventListener("input", () => setWaterLevel(range.valueAsNumber));
   number.addEventListener("input", () => {
@@ -121,7 +126,8 @@ function start(terrain) {
     const point = landmarks[Number(place.value)];
     if (mode === "section" && point.latitude !== ATLANTIC.latitude) changeView("flat");
     select(point);
-    map.focus(point);
+    maps.flat.focus(point);
+    maps.globe.focus(point);
   });
 
   byId("source").textContent = terrain.info.name;

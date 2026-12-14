@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#101820">
   <meta name="description" content="Explore global land and seafloor terrain at different water levels.">
   <title>Wiggle · Earth relief</title>
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./vendor/openlayers.css">
+  <link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body>
   <main id="stage" class="stage" aria-label="Earth visualization">
-    <div id="map-panel" class="map-panel">
+    <div id="flat-map" class="map-panel" tabindex="0" aria-label="Projected map. Pinch to zoom or click to inspect a location."></div>
+    <div id="map-panel" class="map-panel" hidden>
       <canvas id="terrain-map" aria-hidden="true"></canvas>
       <canvas id="map-overlay" tabindex="0" aria-label="Terrain map. Click to inspect a location. Use arrow keys to move the view."></canvas>
     </div>
@@ -112,6 +114,6 @@
       </div>
     </footer>
   </main>
-  <script type="module" src="./app.js?v=2"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
