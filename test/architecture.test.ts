@@ -16,6 +16,12 @@ void test("architecture lint allows contracts and rejects decoder-to-renderer co
   assert.ok((await violations(`import type { FieldglassDataset } from "../../../../src/fields/fieldglass.ts";\n`
     + "export type Forbidden = FieldglassDataset;\n", view)).some(message => message.includes("shared field batches")));
 
+  const controls = "src/ui/field-controls.tsx";
+  assert.deepEqual(await violations('import type { FieldLayer } from "../fields/protocols.ts";\n'
+    + "export type Allowed = FieldLayer;\n", controls), []);
+  assert.ok((await violations('import type { FieldglassDataset } from "../fields/fieldglass.ts";\n'
+    + "export type Forbidden = FieldglassDataset;\n", controls)).some(message => message.includes("shared field batches")));
+
   const decoder = "test/architecture-fixtures/src/fields/fieldglass.ts";
   assert.deepEqual(await violations(`import type { FieldDataset } from "../../../../src/fields/protocols.ts";\n`
     + "export type Allowed = FieldDataset;\n", decoder), []);
