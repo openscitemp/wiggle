@@ -83,6 +83,29 @@ void test("snow masks persist after missing forcing, reset restores state, and c
   model.close();
 });
 
+void test("snow carryover keeps its committed timestep until reset, and cancelled steps do not pin it", async () => {
+  const config = definition(50);
+  const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+  const signal = new AbortController().signal;
+  const snow = forcing(config, [-10, 10, 0, 1013.25, 1]);
+  const dry = forcing(config, [-10, 0, 0, 1013.25, 1]);
+  const step = { date: "2026-01-01T00:00:00Z", hours: 24 };
+  await model.advance(snow, step, signal);
+  await assert.rejects(model.advance(dry, { date: "2026-01-02T00:00:00Z", hours: 3 }, signal), /reset before changing its duration/u);
+  const retry = await model.advance(dry, { date: "2026-01-02T00:00:00Z", hours: 24 }, signal);
+  assert.ok(retry.outputs.swe.kind === "scalar" && retry.outputs.swe.values[2] === 10);
+  assert.ok(retry.outputs.runoff.kind === "scalar" && retry.outputs.runoff.values[2] === 0);
+  model.reset();
+  const abort = new AbortController();
+  const cancelled = model.advance(snow, step, abort.signal);
+  abort.abort(new Error("cancelled before commit"));
+  await assert.rejects(cancelled, /cancelled before commit/u);
+  const changed = await model.advance(snow, { ...step, hours: 3 }, signal);
+  assert.equal(changed.date, "2026-01-01T03:00:00Z");
+  assert.ok(changed.outputs.swe.kind === "scalar" && changed.outputs.swe.values[2] === 10);
+  model.close();
+});
+
 void test("scenario reset cancels active and queued steps and preserves input ownership", async () => {
   const config = definition(50);
   config.model = "fixture";

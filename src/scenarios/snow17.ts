@@ -43,6 +43,7 @@ export class Snow17 implements ScenarioModel {
   private state: Float32Array;
   private mask: Uint8Array;
   private nextDate?: number;
+  private hours?: number;
   private generation = 0;
 
   constructor(instance: WebAssembly.Instance, private readonly definition: ScenarioDefinition) {
@@ -81,6 +82,9 @@ export class Snow17 implements ScenarioModel {
       throw new FieldError("invalid-request", "SNOW-17 steps must be consecutive; reset before changing the simulation clock.");
     }
     if (![1, 2, 3, 4, 6, 8, 12, 24].includes(step.hours)) throw new FieldError("invalid-request", "SNOW-17 requires a timestep that divides 24 hours.");
+    if (this.hours !== undefined && step.hours !== this.hours) {
+      throw new FieldError("invalid-request", "SNOW-17 carryover depends on the timestep; reset before changing its duration.");
+    }
     const count = this.mask.length;
     const mask = this.mask.slice();
     for (const [name, units] of [["temperature", "C"], ["precipitation", "mm"], ["elevation", "m"], ["pressure", "hPa"], ["land_mask", "1"]]) {
@@ -154,6 +158,7 @@ export class Snow17 implements ScenarioModel {
       this.state = new Float32Array(this.api.memory.buffer, state, count * 20).slice();
       this.mask = mask;
       this.nextDate = timestamp + step.hours * 3_600_000;
+      this.hours = step.hours;
       this.generation++;
       return { date: new Date(this.nextDate).toISOString().replace(".000Z", "Z"), outputs };
     } finally { for (const pointer of allocations) this.api.free(pointer); }
@@ -163,6 +168,7 @@ export class Snow17 implements ScenarioModel {
     this.state.fill(0);
     this.mask.fill(1);
     this.nextDate = undefined;
+    this.hours = undefined;
   }
 
   close(): void {

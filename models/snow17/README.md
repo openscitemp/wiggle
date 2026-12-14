@@ -14,3 +14,5 @@ The build expands two Fortran 90 whole-array assignments into equivalent loops f
 `python3 scripts/snow17-reference.py` independently compiles the original Fortran with gfortran and emits synthetic numeric fixtures without using the C bridge. `test/scenarios.test.ts` compares the browser module's SWE, depth, outflow and snowfall against those fixtures for 56 steps across latitude, elevation, season, rain, freezing and melting cases. These checks establish implementation agreement, not global scientific calibration.
 
 The module has a fixed 64 MiB memory. A scenario is limited to 262,144 cells; the service allows two live scenarios. Steps compute on temporary state and commit only after cancellation and numeric checks succeed. Model state and forcing remain transient; no browser persistence is used.
+
+The carryover layout depends on the timestep. Its duration is fixed by the first successfully committed step; changing it requires reset. A cancelled step does not fix the duration.

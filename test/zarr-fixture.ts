@@ -47,4 +47,3 @@ export const zarrObjects = new Map<string, Buffer>([
   ["northward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.05, 0, 0, 0.4, 0])],
   ["northward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.08, 0, 0, 0.5, 0])],
 ]);
-
