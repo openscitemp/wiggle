@@ -9,7 +9,7 @@ import { ByteLruCache } from "../src/fields/memory.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
 import { CopcDataset } from "../src/fields/points.ts";
 import { MAX_LOCAL_FILE_BYTES, type FieldReadRequest, type ScalarTile } from "../src/fields/protocols.ts";
-import type { ByteSource } from "../src/fields/sources.ts";
+import { openByteSource, type ByteSource } from "../src/fields/sources.ts";
 import { atmosphereOceanFixture, curvilinearVectorFixture, netcdfFixture, staggeredVectorFixture } from "./scientific-fixtures.ts";
 
 const WKT = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH]]";
@@ -233,6 +233,13 @@ void test("CF atmospheric and ocean fields share time, vertical-section, and vec
   assert.deepEqual(section.kind === "section" ? Array.from(section.y) : [], [1000, 700, 300]);
   assert.ok(section.kind === "section" && Math.abs((section.values[0] ?? 0) - 272.0076) < 0.001,
     "The section should select the nearest source latitude to 35°N.");
+  for (const [name, expected] of [["eastward_sea_water_velocity", [0, 500]],
+    ["air_temperature_on_height", [0, 5000]]] as const) {
+    const vertical = await dataset.read({
+      bounds: [-83.5, 34, -1, 36], indices: { time: 1 }, kind: "section", variableId: variable(name),
+    }, 1);
+    assert.deepEqual(vertical.kind === "section" ? Array.from(vertical.y) : [], expected);
+  }
 
   for (const [east, north] of [["eastward_wind", "northward_wind"],
     ["eastward_sea_water_velocity", "northward_sea_water_velocity"]] as const) {
@@ -366,6 +373,12 @@ void test("local input validation and cancellation occur before decoding", async
   const [u, v] = dataset.metadata.variables.map(variable => variable.id);
   await assert.rejects(dataset.read({ kind: "vector", variableId: u, vectorVariableId: v }, 1), /CF standard_name/u);
   dataset.close();
+});
+
+void test("local decoders consume the transferred file buffer without another full-file copy", async () => {
+  const bytes = new ArrayBuffer(16);
+  const source = await openByteSource({ bytes, kind: "file", name: "local.nc" });
+  assert.equal((await source.readAll()).buffer, bytes);
 });
 
 void test("scientific views depend on shared batches, not format decoders, and data is never persisted", async () => {

@@ -4,8 +4,8 @@
   "environment": "Playwright Chromium, 1280x800, production build",
   "workload": "advancing time-indexed NetCDF vector pair, 720x360 field, 900 animated particles, flat map",
   "durationSeconds": 60,
-  "frames": 3504,
-  "p95Ms": 16.799999999999272,
+  "frames": 3492,
+  "p95Ms": 16.80000000000109,
   "acceptanceP95MsAtMost": 33,
   "result": "pass"
 }

@@ -29,7 +29,7 @@ class MemoryByteSource implements ByteSource {
 
   readAll(signal?: AbortSignal): Promise<Uint8Array> {
     signal?.throwIfAborted();
-    return Promise.resolve(this.bytes.slice());
+    return Promise.resolve(this.bytes);
   }
 }
 

@@ -75,22 +75,26 @@ export function atmosphereOceanFixture(): Buffer {
   const time = [0, 6];
   const pressure = [1000, 700, 300];
   const depth = [0, 500];
+  const height = [0, 5000];
   const lat = Array.from({ length: 19 }, (_, index) => -90 + index * 10);
   const lon = Array.from({ length: 36 }, (_, index) => -175 + index * 10);
   const atmospheric = (value: (t: number, p: number, latitude: number, longitude: number) => number): number[] =>
     time.flatMap((_, t) => pressure.flatMap((_, p) => lat.flatMap(latitude => lon.map(longitude => value(t, p, latitude, longitude)))));
   const ocean = (value: (t: number, z: number, latitude: number, longitude: number) => number): number[] =>
     time.flatMap((_, t) => depth.flatMap((_, z) => lat.flatMap(latitude => lon.map(longitude => value(t, z, latitude, longitude)))));
+  const elevated = (value: (t: number, z: number, latitude: number, longitude: number) => number): number[] =>
+    time.flatMap((_, t) => height.flatMap((_, z) => lat.flatMap(latitude => lon.map(longitude => value(t, z, latitude, longitude)))));
   const jet = (t: number, z: number, latitude: number, longitude: number): number => {
     const center = 31 + 0.16 * (longitude + 80) + t;
     const latitudeShape = Math.exp(-(((latitude - center) / 7) ** 2));
     const longitudeShape = Math.exp(-(((longitude + 55) / 32) ** 4));
     return 1.8 * latitudeShape * longitudeShape * (z === 0 ? 1 : 0.35);
   };
-  return netcdfFixture({ time: 2, pressure: 3, depth: 2, lat: 19, lon: 36 }, [
+  return netcdfFixture({ time: 2, pressure: 3, depth: 2, height: 2, lat: 19, lon: 36 }, [
     { name: "time", dimensions: ["time"], values: time, attributes: { axis: "T", calendar: "standard", standard_name: "time", units: "hours since 2000-01-01" } },
     { name: "pressure", dimensions: ["pressure"], values: pressure, attributes: { axis: "Z", positive: "down", standard_name: "air_pressure", units: "hPa" } },
     { name: "depth", dimensions: ["depth"], values: depth, attributes: { axis: "Z", positive: "down", standard_name: "depth", units: "m" } },
+    { name: "height", dimensions: ["height"], values: height, attributes: { axis: "Z", positive: "up", standard_name: "height", units: "m" } },
     { name: "lat", dimensions: ["lat"], values: lat, attributes: { axis: "Y", standard_name: "latitude", units: "degrees_north" } },
     { name: "lon", dimensions: ["lon"], values: lon, attributes: { axis: "X", standard_name: "longitude", units: "degrees_east" } },
     {
@@ -124,6 +128,11 @@ export function atmosphereOceanFixture(): Buffer {
       name: "northward_sea_water_velocity", dimensions: ["time", "depth", "lat", "lon"],
       attributes: { standard_name: "northward_sea_water_velocity", units: "m s-1" },
       values: ocean((t, z, latitude, longitude) => 0.28 * jet(t, z, latitude, longitude)),
+    },
+    {
+      name: "air_temperature_on_height", dimensions: ["time", "height", "lat", "lon"],
+      attributes: { standard_name: "air_temperature", units: "K" },
+      values: elevated((t, z, latitude) => 289 - z * 28 - Math.abs(latitude) * 0.4 + t),
     },
   ]);
 }
