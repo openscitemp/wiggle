@@ -1,7 +1,6 @@
-import { ATLANTIC, type GeoPoint } from "../domain/geo.ts";
-import { scalarAt } from "../fields/coordinates.ts";
+import { ATLANTIC } from "../domain/geo.ts";
 import {
-  FieldError, MAX_LOCAL_FILE_BYTES, type FieldAxis, type FieldLayer, type FieldMetadata, type FieldReadRequest,
+  FieldError, MAX_LOCAL_FILE_BYTES, type FieldAxis, type FieldMetadata, type FieldReadRequest, type FieldProbe, type FieldBatch,
   type FieldSource, type FieldVariable, type ScientificFieldService,
 } from "../fields/protocols.ts";
 import type { ViewName } from "./ui-url.ts";
@@ -35,13 +34,12 @@ export interface FieldControls {
 
 export function fieldRequest(metadata: FieldMetadata, view: ViewName, controls: FieldControls): FieldReadRequest {
   if (metadata.defaultKind === "features") return { kind: "features" };
-  if (metadata.defaultKind === "points") return { kind: "points", width: 1000, height: 500 };
+  if (metadata.defaultKind === "points") return { kind: "points" };
   const { variable, indices, contours } = controls;
   const request: FieldReadRequest = {
     variableId: variable?.id,
     indices: Object.fromEntries(sliceAxes(variable).map(axis =>
       [axis.name, Math.min(axis.length - 1, indices[axis.name] ?? 0)])),
-    width: 720,
   };
   if (view === "section") return {
     ...request, kind: "section",
@@ -49,18 +47,20 @@ export function fieldRequest(metadata: FieldMetadata, view: ViewName, controls: 
   };
   return {
     ...request, kind: contours ? "contours" : "scalar", contourLevels: contours ? [] : undefined,
-    bounds: [-180, -90, 180, 90], height: 360,
   };
 }
 
-export function fieldReading({ metadata, batch }: FieldLayer, point: GeoPoint) {
-  if (batch?.kind !== "scalar") return;
-  const value = scalarAt(batch, point.longitude, point.latitude);
-  return {
-    name: `${metadata?.name ?? "Layer"} · ${batch.width}×${batch.height} overview`,
-    value: value === undefined ? "No data at this location"
-      : `${value.toLocaleString("en", { maximumFractionDigits: 3 })}${batch.units ? ` ${batch.units}` : ""}`,
-  };
+export function fieldReading(sample: FieldProbe): string {
+  return sample.value === null ? "No data at this location"
+    : `${sample.value.toLocaleString("en", { maximumSignificantDigits: 8 })}${sample.units ? ` ${sample.units}` : ""}`;
+}
+
+export function sharedScalarRange(batches: FieldBatch[]): FieldBatch[] {
+  const visible = batches.filter(batch => batch.kind === "scalar").filter(batch => batch.mask.includes(1));
+  if (visible.length === 0) return batches;
+  const min = Math.min(...visible.map(batch => batch.min));
+  const max = Math.max(...visible.map(batch => batch.max));
+  return batches.map(batch => batch.kind === "scalar" ? { ...batch, min, max } : batch);
 }
 
 export function nativeSize(metadata: FieldMetadata, variable?: FieldVariable): string {

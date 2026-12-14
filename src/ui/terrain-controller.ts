@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createStore } from "zustand/vanilla";
 import type { GeoPoint } from "../domain/geo.ts";
-import type { FieldLayer } from "../fields/protocols.ts";
+import type { FieldLayer, FieldProbe, FieldViewport } from "../fields/protocols.ts";
 import { fieldReading } from "./scientific-layer.ts";
 import { duringLoad } from "./loading.ts";
 import { selectPoint, type UiStore } from "./state.ts";
@@ -15,6 +15,12 @@ interface ControllerState {
   fieldReadings: Record<string, { name: string; value: string }>;
   limits: Record<"flat" | "globe", { reached: boolean; resolution: number }>;
   errors: Partial<Record<ViewName, string>>;
+  viewport?: FieldViewport;
+}
+
+interface FieldInspector {
+  name: string;
+  read(point: GeoPoint, signal: AbortSignal): Promise<FieldProbe>;
 }
 
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -27,11 +33,34 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
     fieldReadings: {}, errors: {},
   }));
   const layers = new Map<string, FieldLayer>();
+  const inspectors = new Map<string, FieldInspector>();
+  const fieldInspections = new Map<string, { abort: AbortController; inspector: FieldInspector; point: GeoPoint }>();
+  function cancelFieldInspections(): void {
+    for (const pending of fieldInspections.values()) pending.abort.abort();
+    fieldInspections.clear();
+  }
   function readings(): ControllerState["fieldReadings"] {
     const result: ControllerState["fieldReadings"] = {};
-    for (const layer of layers.values()) {
-      const sample = fieldReading(layer, ui.getState().point);
-      if (sample) result[layer.id] = sample;
+    const { point, widgets } = ui.getState();
+    if (!widgets.includes("inspect")) { cancelFieldInspections(); return result; }
+    for (const [id, inspector] of inspectors) {
+      const previous = fieldInspections.get(id);
+      if (previous?.inspector === inspector && previous.point.longitude === point.longitude && previous.point.latitude === point.latitude) {
+        result[id] = status.getState().fieldReadings[id];
+        continue;
+      }
+      previous?.abort.abort();
+      const pending = { abort: new AbortController(), inspector, point };
+      fieldInspections.set(id, pending);
+      const name = `${inspector.name} · native grid`;
+      result[id] = { name, value: "Reading source…" };
+      void Promise.resolve().then(() => inspector.read(point, pending.abort.signal)).then(sample => {
+        if (fieldInspections.get(id) !== pending || pending.abort.signal.aborted) return;
+        status.setState(state => ({ fieldReadings: { ...state.fieldReadings, [id]: { name, value: fieldReading(sample) } } }));
+      }).catch((error: unknown) => {
+        if (fieldInspections.get(id) !== pending || pending.abort.signal.aborted) return;
+        status.setState(state => ({ fieldReadings: { ...state.fieldReadings, [id]: { name, value: message(error) } } }));
+      });
     }
     return result;
   }
@@ -111,13 +140,19 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
         },
         reportError: setViewError,
         refreshSources,
+        viewportChanged: (view, moving) => {
+          if (views && ui.getState().view === view) status.setState({ viewport: moving ? undefined : views.viewport(view) });
+        },
       });
       const point = ui.getState().point;
       if (point !== initialPoint) views.focus(point);
       const unsubscribe = ui.subscribe((next, previous) => {
         if (next.view !== previous.view) {
+          cancelFieldInspections();
+          inspectors.clear();
           for (const id of layers.keys()) views?.setField({ id });
           layers.clear();
+          status.setState({ viewport: undefined });
         }
         sync();
       });
@@ -125,6 +160,8 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
       return () => {
         unsubscribe();
         layers.clear();
+        inspectors.clear();
+        cancelFieldInspections();
         cancelInspection();
         profile?.abort();
         profile = undefined;
@@ -132,6 +169,17 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
         const mountedViews = views;
         views = undefined;
         mountedViews?.dispose();
+      };
+    },
+    setFieldInspector(id: string, inspector: FieldInspector): () => void {
+      inspectors.set(id, inspector);
+      status.setState({ fieldReadings: readings() });
+      return () => {
+        if (inspectors.get(id) !== inspector) return;
+        inspectors.delete(id);
+        fieldInspections.get(id)?.abort.abort();
+        fieldInspections.delete(id);
+        status.setState({ fieldReadings: readings() });
       };
     },
     setField(layer: FieldLayer, view: ViewName): void {

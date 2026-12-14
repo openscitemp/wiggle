@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
-import { atmosphereOceanFixture } from "./scientific-fixtures.ts";
+import { atmosphereOceanFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
+import { zarrObjects } from "./zarr-fixture.ts";
+import reference from "./snow17-reference.json" with { type: "json" };
+import type { WorkerOperations, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
@@ -43,56 +46,6 @@ const manifest = {
     adapter: { type: "geotiff" },
   }],
 };
-const littleEndianFloats = (values: number[]): Buffer => {
-  const bytes = Buffer.alloc(values.length * 4);
-  values.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
-  return bytes;
-};
-const zarrMetadata = Buffer.from(JSON.stringify({
-  zarr_consolidated_format: 1,
-  metadata: {
-    ".zgroup": { zarr_format: 2 },
-    ".zattrs": {},
-    "time/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
-    "time/.zattrs": { _ARRAY_DIMENSIONS: ["time"], axis: "T", standard_name: "time", units: "hours since 2000-01-01" },
-    "pressure/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
-    "pressure/.zattrs": { _ARRAY_DIMENSIONS: ["pressure"], axis: "Z", positive: "down", standard_name: "air_pressure", units: "hPa" },
-    "lat/.zarray": { chunks: [2], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2], zarr_format: 2 },
-    "lat/.zattrs": { _ARRAY_DIMENSIONS: ["lat"], axis: "Y", standard_name: "latitude", units: "degrees_north" },
-    "lon/.zarray": { chunks: [3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [3], zarr_format: 2 },
-    "lon/.zattrs": { _ARRAY_DIMENSIONS: ["lon"], axis: "X", standard_name: "longitude", units: "degrees_east" },
-    "air_temperature/.zarray": { chunks: [1, 1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 2, 3], zarr_format: 2 },
-    "air_temperature/.zattrs": { _ARRAY_DIMENSIONS: ["time", "pressure", "lat", "lon"], standard_name: "air_temperature", units: "K" },
-    "eastward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
-    "eastward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_wind", units: "m s-1" },
-    "northward_wind/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
-    "northward_wind/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_wind", units: "m s-1" },
-    "eastward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
-    "eastward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "eastward_sea_water_velocity", units: "m s-1" },
-    "northward_sea_water_velocity/.zarray": { chunks: [1, 2, 3], compressor: null, dtype: "<f4", fill_value: null, filters: null, order: "C", shape: [2, 2, 3], zarr_format: 2 },
-    "northward_sea_water_velocity/.zattrs": { _ARRAY_DIMENSIONS: ["time", "lat", "lon"], standard_name: "northward_sea_water_velocity", units: "m s-1" },
-  },
-}));
-const zarrObjects = new Map<string, Buffer>([
-  [".zmetadata", zarrMetadata],
-  ["time/0", littleEndianFloats([0, 6])],
-  ["pressure/0", littleEndianFloats([1000, 500])],
-  ["lat/0", littleEndianFloats([34.5, 35.5])],
-  ["lon/0", littleEndianFloats([-120, -40, 0])],
-  ["air_temperature/0.0.0.0", littleEndianFloats([280, 281, 282, 283, 284, 285])],
-  ["air_temperature/0.1.0.0", littleEndianFloats([270, 271, 272, 273, 274, 275])],
-  ["air_temperature/1.0.0.0", littleEndianFloats([286, 287, 288, 289, 290, 291])],
-  ["air_temperature/1.1.0.0", littleEndianFloats([276, 277, 278, 279, 280, 281])],
-  ["eastward_wind/0.0.0", littleEndianFloats([-8, -8, -8, 12, 12, 12])],
-  ["eastward_wind/1.0.0", littleEndianFloats([-9, -9, -9, 13, 13, 13])],
-  ["northward_wind/0.0.0", littleEndianFloats([4, 4, 4, -4, -4, -4])],
-  ["northward_wind/1.0.0", littleEndianFloats([5, 5, 5, -3, -3, -3])],
-  ["eastward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.2, 0, 0, 1.5, 0])],
-  ["eastward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.3, 0, 0, 1.6, 0])],
-  ["northward_sea_water_velocity/0.0.0", littleEndianFloats([0, 0.05, 0, 0, 0.4, 0])],
-  ["northward_sea_water_velocity/1.0.0", littleEndianFloats([0, 0.08, 0, 0, 0.5, 0])],
-]);
-
 const mime: Record<string, string> = {
   ".css": "text/css",
   ".html": "text/html",
@@ -163,6 +116,62 @@ function settled(page: Page): Promise<unknown> {
   return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+async function scenarioWorker(page: Page): Promise<void> {
+  const workerFile = (await readdir(resolve(root, "assets"))).find(name => /^worker-.*\.js$/u.test(name));
+  assert.ok(workerFile);
+  const names = ["scf", "mfmax", "mfmin", "uadj", "si", "nmf", "tipm", "mbase", "pxtemp", "plwhc", "daygm",
+    ...Array.from({ length: 11 }, (_, index) => `adc${index + 1}`)];
+  const result = await page.evaluate(async ({ url, bytes, parameters }) => {
+    const worker = new Worker(url, { type: "module" });
+    let nextId = 0;
+    const pending = new Map<number, (error: Error | null, result?: unknown) => void>();
+    worker.addEventListener("message", (event: MessageEvent<WorkerResponse>) => {
+      const response = event.data;
+      if ("progress" in response) return;
+      pending.get(response.id)?.(response.ok ? null : new Error(response.error.message), response.ok ? response.result : undefined);
+    });
+    worker.addEventListener("error", event => {
+      for (const finish of pending.values()) finish(new Error(event.message));
+    });
+    function request<Operation extends keyof WorkerOperations>(operation: Operation,
+      args: WorkerOperations[Operation]["arguments"]): Promise<WorkerOperations[Operation]["result"]> {
+      return new Promise((resolve, reject) => {
+        const id = ++nextId;
+        const timer = setTimeout(() => pending.get(id)?.(new Error("Scenario worker timeout")), 10_000);
+        pending.set(id, (error, result) => {
+          clearTimeout(timer);
+          pending.delete(id);
+          if (error) reject(error);
+          else resolve(result as WorkerOperations[Operation]["result"]);
+        });
+        worker.postMessage({ id, operation, arguments: args });
+      });
+    }
+    try {
+      const field = await request("openField", [{ kind: "file", name: "forcing.nc", bytes: Uint8Array.from(bytes).buffer }]);
+      const scenario = await request("openScenario", [{ model: "snow17", parameters,
+        grid: { bounds: [-0.5, 49.5, 1.5, 51.5], width: 2, height: 2 }, inputs: Object.fromEntries(field.metadata.variables.map(variable =>
+          [variable.name, { field, selection: { variableId: variable.id }, resampling: variable.name === "land_mask" ? "nearest" : "linear" }])) }]);
+      const first = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 24 }]);
+      const second = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-02T00:00:00Z", hours: 24,
+        selections: { temperature: { variableId: field.metadata.variables.find(variable => variable.name === "temperature")?.id, indices: { time: 1 } },
+          precipitation: { variableId: field.metadata.variables.find(variable => variable.name === "precipitation")?.id, indices: { time: 1 } } } }]);
+      await request("resetScenario", [scenario.scenarioId]);
+      const reset = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 24 }]);
+      await request("closeScenario", [scenario.scenarioId]);
+      await request("closeField", [field.fieldId]);
+      const values = [first, second, reset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
+      return { values, dates: [first.date, second.date, reset.date],
+        mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
+    } finally { worker.terminate(); }
+  }, { url: `http://127.0.0.1:${address.port}/wiggle/assets/${workerFile}`,
+    bytes: [...scenarioForcingFixture()], parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])) });
+  assert.deepEqual(result.values, [10, 20, 10]);
+  assert.deepEqual(result.dates, ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z"]);
+  assert.equal(result.mask.filter(value => value === 1).length, 3);
+  assert.ok(result.provenance > 0);
+}
+
 async function chooseView(page: Page, name: string): Promise<void> {
   const button = page.getByRole("button", { name, exact: true });
   await button.click();
@@ -200,6 +209,7 @@ try {
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
+  await scenarioWorker(page);
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
@@ -249,13 +259,17 @@ try {
   await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  const rendered = /(\d+)×(\d+) rendered/u.exec(await page.locator("#field-status").innerText());
+  const display = await page.locator("#flat-map").evaluate(element => [element.clientWidth * devicePixelRatio, element.clientHeight * devicePixelRatio]);
+  assert.deepEqual(rendered?.slice(1).map(Number), display.map(Math.floor));
   assert.equal(await page.locator("#field-axes input[name=time]").count(), 1);
   assert.equal(await page.locator("#field-vector").isHidden(), true);
   assert.equal(await page.locator('label[for="field-vector"]').isHidden(), true);
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.locator("#field-reading-row").waitFor({ state: "visible" });
-  assert.match(await page.locator("#field-reading-name").innerText(), /720×360 overview/u);
+  assert.match(await page.locator("#field-reading-name").innerText(), /native grid/u);
+  await page.waitForFunction(() => (document.querySelector("#field-reading")?.textContent ?? "").endsWith("K"));
   assert.match(await page.locator("#field-reading").innerText(), /K$/u);
   await page.getByLabel("Opacity", { exact: true }).fill("0.45");
   await page.getByLabel("Visible", { exact: true }).uncheck();
@@ -317,6 +331,9 @@ try {
   assert.match(await page.locator("#field-status").innerText(), /Expected Zarr/u);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
+  await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();
+  assert.equal(await page.locator("#error").isHidden(), true);
+  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
   assert.equal(await page.locator("#field-source").getAttribute("href"),
     `http://127.0.0.1:${address.port}/wiggle/test.zarr/`);

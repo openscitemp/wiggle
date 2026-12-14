@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { ESLint } from "eslint";
+import tseslint from "typescript-eslint";
 import { test } from "vitest";
 
-const eslint = new ESLint({ cwd: new URL("..", import.meta.url).pathname });
+const eslint = new ESLint({ cwd: new URL("..", import.meta.url).pathname,
+  overrideConfig: tseslint.configs.disableTypeChecked });
 
 async function violations(source: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(source, { filePath });
@@ -21,6 +23,8 @@ void test("architecture lint allows contracts and rejects decoder-to-renderer co
     + "export type Allowed = FieldLayer;\n", controls), []);
   assert.ok((await violations('import type { FieldglassDataset } from "../fields/fieldglass.ts";\n'
     + "export type Forbidden = FieldglassDataset;\n", controls)).some(message => message.includes("shared field batches")));
+  assert.ok((await violations('import type { Snow17 } from "../scenarios/snow17.ts";\n'
+    + "export type Forbidden = Snow17;\n", controls)).some(message => message.includes("shared field batches")));
 
   const decoder = "test/architecture-fixtures/src/fields/fieldglass.ts";
   assert.deepEqual(await violations(`import type { FieldDataset } from "../../../../src/fields/protocols.ts";\n`

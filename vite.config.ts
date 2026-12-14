@@ -25,6 +25,7 @@ export default defineConfig({
     targets: [
       { src: ".nojekyll", dest: "." },
       { src: "manifests", dest: "." },
+      { src: "models/snow17/LICENSE", dest: "vendor/snow17" },
       { src: "node_modules/cesium/LICENSE.md", dest: "vendor/cesium", rename: { stripBase: 2 } },
       ...["Assets", "ThirdParty", "Workers"].map(name => ({
         src: `node_modules/cesium/Build/Cesium/${name}`,

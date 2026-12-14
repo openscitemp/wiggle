@@ -7,6 +7,7 @@ import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worke
 import {
   FieldError, type FieldReadRequest, type FieldSource, type ScientificFieldService,
 } from "../fields/protocols.ts";
+import type { ScenarioService } from "../scenarios/protocols.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -52,6 +53,7 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 
 export interface ConnectedData {
   fields: ScientificFieldService;
+  scenarios: ScenarioService;
   terrain: TerrainModel;
 }
 
@@ -89,19 +91,36 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
         return;
       }
       const id = ++nextId;
+      let settled = false;
       const abort = (): void => {
+        signal?.removeEventListener("abort", abort);
+        // A stateful advance may already have committed; its terminal response owns the clock.
+        if (operation !== "advanceScenario") {
+          settled = true;
+          reject(signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled."));
+        }
         worker.postMessage({ id, operation: "cancel" });
-        finish(signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled."));
       };
       const finish = (error: Error | null, value?: unknown): void => {
         pending.delete(id);
         signal?.removeEventListener("abort", abort);
-        if (error) reject(error);
+        if (settled) {
+          if (!error && operation === "openField") {
+            void request("closeField", [(value as WorkerOperations["openField"]["result"]).fieldId]).catch(() => undefined);
+          } else if (!error && operation === "openScenario") {
+            void request("closeScenario", [(value as WorkerOperations["openScenario"]["result"]).scenarioId]).catch(() => undefined);
+          }
+          return;
+        }
+        settled = true;
+        if (error) reject(error instanceof FieldError && error.code === "cancelled" && signal?.aborted
+          ? signal.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled.") : error);
         else resolve(value as WorkerOperations[Operation]["result"]);
       };
-      pending.set(id, { finish, progress });
+      pending.set(id, { finish, progress: percentage => { if (!settled) progress(percentage); } });
       signal?.addEventListener("abort", abort, { once: true });
-      worker.postMessage({ id, operation, arguments: args }, transfer);
+      try { worker.postMessage({ id, operation, arguments: args }, transfer); }
+      catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
     }));
   }
 
@@ -118,10 +137,17 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
       close: fieldId => request("closeField", [fieldId]),
       open: (source: FieldSource, signal?: AbortSignal) => request("openField", [source], signal,
         source.kind === "file" ? [source.bytes] : []),
+      probe: (fieldId, probe, signal) => request("probeField", [fieldId, probe], signal),
       read: (fieldId: number, fieldRequest: FieldReadRequest, signal?: AbortSignal) =>
         request("readField", [fieldId, fieldRequest], signal),
     };
-    return { fields, terrain };
+    const scenarios: ScenarioService = {
+      advance: (id, step, signal) => request("advanceScenario", [id, step], signal),
+      close: id => request("closeScenario", [id]),
+      open: (definition, signal) => request("openScenario", [definition], signal),
+      reset: id => request("resetScenario", [id]),
+    };
+    return { fields, scenarios, terrain };
   } catch (error) {
     worker.terminate();
     throw error;

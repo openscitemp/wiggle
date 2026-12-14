@@ -6,6 +6,7 @@ import { CopcDataset, LasDataset } from "./points.ts";
 import {
   FieldError, MAX_LOCAL_FILE_BYTES, fieldBatchBytes, type FieldBatch, type FieldDataset, type FieldReadRequest,
   type FieldSource, type FieldVariable, type OpenFieldResult, type ScientificFieldService,
+  type FieldProbe, type FieldProbeRequest, type FieldSelection,
 } from "./protocols.ts";
 import { openByteSource } from "./sources.ts";
 
@@ -27,14 +28,14 @@ function cloneBatch(batch: FieldBatch): FieldBatch {
 function requestKey(fieldId: number, request: FieldReadRequest): string {
   const indices = Object.entries(request.indices ?? {}).sort(([first], [second]) => first.localeCompare(second));
   return JSON.stringify([fieldId, request.kind, request.variableId, request.vectorVariableId, request.bounds,
-    request.width, request.height, request.contourLevels, indices]);
+    request.width, request.height, request.contourLevels, indices, request.resampling]);
 }
 
 function atIndex(request: FieldReadRequest, axis: string, index: number): FieldReadRequest {
   return { ...request, indices: { ...request.indices, [axis]: index } };
 }
 
-function timeAxis(dataset: FieldDataset, request: FieldReadRequest): FieldVariable["axes"][number] | undefined {
+function timeAxis(dataset: FieldDataset, request: FieldSelection): FieldVariable["axes"][number] | undefined {
   const variable = request.variableId === undefined ? dataset.metadata.variables[0]
     : dataset.metadata.variables.find(candidate => candidate.id === request.variableId);
   return variable?.axes.find(axis => axis.role === "time");
@@ -103,7 +104,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
   if (source.kind === "url" && (name.endsWith(".zarr") || name.endsWith(".zarr/"))) {
     return ZarrDataset.open(source.url, signal);
   }
-  if (name.endsWith(".tif") || name.endsWith(".tiff")) return GeoTiffFieldDataset.open(source);
+  if (name.endsWith(".tif") || name.endsWith(".tiff")) return GeoTiffFieldDataset.open(source, signal);
   const bytes = await openByteSource(source, signal);
   if (name.endsWith(".geojson")) return openGeoJson(bytes, signal);
   if (name.endsWith(".zip")) return openShapefile(bytes, signal);
@@ -114,7 +115,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
     return FieldglassDataset.open(bytes, signal);
   }
   const signature = magic(await bytes.read(0, Math.min(16, bytes.size), signal));
-  if (signature === "geotiff") return GeoTiffFieldDataset.open(source);
+  if (signature === "geotiff") return GeoTiffFieldDataset.open(source, signal);
   if (signature === "netcdf") return FieldglassDataset.open(bytes, signal);
   if (signature === "las") return LasDataset.open(bytes, "las", signal);
   if (signature === "zip") return openShapefile(bytes, signal);
@@ -128,17 +129,23 @@ export class ScientificFieldManager implements ScientificFieldService {
   private readonly prefetches = new Map<number, { abort: AbortController; timer: ReturnType<typeof setTimeout> }>();
   private generation = 0;
   private nextId = 0;
+  private opening = 0;
 
   async open(source: FieldSource, signal?: AbortSignal): Promise<OpenFieldResult> {
-    if (this.datasets.size >= 3) throw new FieldError("size-limit", "Close an open scientific layer before opening another one.");
-    const dataset = await openField(source, signal);
-    if (signal?.aborted) {
-      dataset.close();
-      signal.throwIfAborted();
+    if (this.datasets.size + this.opening >= 3) throw new FieldError("size-limit", "Close an open scientific layer before opening another one.");
+    this.opening++;
+    try {
+      const dataset = await openField(source, signal);
+      if (signal?.aborted) {
+        dataset.close();
+        signal.throwIfAborted();
+      }
+      const fieldId = ++this.nextId;
+      this.datasets.set(fieldId, dataset);
+      return { fieldId, metadata: dataset.metadata };
+    } finally {
+      this.opening--;
     }
-    const fieldId = ++this.nextId;
-    this.datasets.set(fieldId, dataset);
-    return { fieldId, metadata: dataset.metadata };
   }
 
   async read(fieldId: number, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch> {
@@ -165,6 +172,29 @@ export class ScientificFieldManager implements ScientificFieldService {
       }
     }
     return result;
+  }
+
+  async probe(fieldId: number, request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
+    signal?.throwIfAborted();
+    if (!Number.isFinite(request.longitude) || !Number.isFinite(request.latitude)
+      || Math.abs(request.longitude) > 180 || Math.abs(request.latitude) > 90) {
+      throw new FieldError("invalid-request", "Inspection needs a finite geographic location.");
+    }
+    const dataset = this.datasets.get(fieldId);
+    if (!dataset) throw new FieldError("invalid-request", `Unknown open field: ${fieldId}.`);
+    if (!dataset.probe) throw new FieldError("unsupported", "This field does not expose native raster inspection.");
+    const axis = timeAxis(dataset, request);
+    const position = axis === undefined ? 0 : request.indices?.[axis.name] ?? 0;
+    if (axis && (!Number.isFinite(position) || position < 0 || position > axis.length - 1)) {
+      throw new FieldError("invalid-request", `Time position ${position} is outside dimension ${axis.name}.`);
+    }
+    if (!axis || Number.isInteger(position)) return dataset.probe(request, signal);
+    const first = await dataset.probe({ ...request, indices: { ...request.indices, [axis.name]: Math.floor(position) } }, signal);
+    const second = await dataset.probe({ ...request, indices: { ...request.indices, [axis.name]: Math.ceil(position) } }, signal);
+    signal?.throwIfAborted();
+    const fraction = position - Math.floor(position);
+    return { ...first, value: first.value === null || second.value === null ? null
+      : first.value * (1 - fraction) + second.value * fraction };
   }
 
   private async readExact(fieldId: number, dataset: FieldDataset, request: FieldReadRequest, signal?: AbortSignal): Promise<FieldBatch> {

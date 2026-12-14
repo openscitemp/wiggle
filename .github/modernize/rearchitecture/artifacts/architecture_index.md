@@ -44,8 +44,12 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
 
 ### Follow-up from the [original build discussion](codex://threads/01a27222-e70b-7bd3-8d51-c9df5137a6a1)
 
-- Terrain matches viewport detail to enabled sources. Interactive scalar overlays still sample a 720×360 world overview. Viewport reads and inspection at native source resolution remain open.
+- Terrain and interactive scalar overlays request viewport detail. GeoTIFF display reads select available overviews and split native decode windows; GeoTIFF and NetCDF inspection read the native source grid. Globe bounds crossing the date line use separate generic layer parts. Zarr tight-window sampling and native inspection remain blocked on Fieldglass point location and interpolation-aware window planning; see `native-raster-and-scenarios.md`.
 - The built-in observation archive is preserved in main's history through `3575627`. A separate model for present-day snow and ice scenarios still needs an agreed scientific method. Replaying observations cannot simulate changes in snow or ice levels.
+
+### Approved scenario architecture, 2026-12-14
+
+The user approved a generic worker `ScenarioService` owning simulation state, forcing bindings, parameters, advance/reset, and output as existing field batches. `ScientificFieldService` continues to own data reads. The implemented service and independently checked SNOW-17 candidate adapter are described in `native-raster-and-scenarios.md`; this does not establish a complete global snow/ice product or authorize a satellite replay substitution.
 
 ### Unit: terrain-explorer-page
 

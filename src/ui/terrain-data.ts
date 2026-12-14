@@ -7,7 +7,7 @@ import { mountViews, type ViewCallbacks, type ViewSurfaces } from "./view-adapte
 export const sourceStatesKey = ["terrain-source-states"] as const;
 
 async function connectTerrainData() {
-  const { terrain, fields } = await connectData(
+  const { terrain, fields, scenarios } = await connectData(
     new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI),
     duringLoad,
   );
@@ -18,6 +18,7 @@ async function connectTerrainData() {
   return {
     bounds: { minWaterLevel: terrain.minWaterLevel, maxWaterLevel: terrain.maxWaterLevel },
     fields,
+    scenarios,
     terrainSources: terrain.sources.slice(1),
     overviewReading,
     async inspect(point: GeoPoint, signal: AbortSignal) {

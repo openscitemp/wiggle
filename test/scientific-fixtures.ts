@@ -5,6 +5,19 @@ interface Variable {
   values: readonly number[];
 }
 
+export function scenarioForcingFixture(): Buffer {
+  return netcdfFixture({ time: 2, lat: 2, lon: 2 }, [
+    { name: "time", dimensions: ["time"], attributes: { axis: "T", units: "hours since 2026-01-01" }, values: [0, 24] },
+    { name: "lat", dimensions: ["lat"], attributes: { axis: "Y", units: "degrees_north" }, values: [50, 51] },
+    { name: "lon", dimensions: ["lon"], attributes: { axis: "X", units: "degrees_east" }, values: [0, 1] },
+    { name: "temperature", dimensions: ["time", "lat", "lon"], attributes: { units: "C" }, values: Array<number>(8).fill(-10) },
+    { name: "precipitation", dimensions: ["time", "lat", "lon"], attributes: { units: "mm" }, values: Array<number>(8).fill(10) },
+    { name: "elevation", dimensions: ["lat", "lon"], attributes: { units: "m" }, values: [0, 0, 0, 0] },
+    { name: "pressure", dimensions: ["lat", "lon"], attributes: { units: "hPa" }, values: Array<number>(4).fill(1013.25) },
+    { name: "land_mask", dimensions: ["lat", "lon"], attributes: { units: "1" }, values: [1, 0, 1, 1] },
+  ]);
+}
+
 function floats(values: readonly number[]): Buffer {
   const bytes = Buffer.alloc(values.length * 4);
   values.forEach((value, index) => bytes.writeFloatBE(value, index * 4));

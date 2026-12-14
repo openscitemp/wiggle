@@ -20,7 +20,7 @@ import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldLayer } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -97,6 +97,7 @@ export class FlatMapView {
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
     private readonly reportError: (error: unknown) => void,
     private readonly refreshSources: () => void,
+    private readonly viewportChanged: (moving: boolean) => void = () => undefined,
   ) {
     const { width, height } = terrain.info;
     const overview = new DataTileSource({
@@ -174,7 +175,10 @@ export class FlatMapView {
       const resolution = this.map.getView().getResolution();
       if (resolution !== undefined && resolution >= this.fitResolution) this.reset();
     });
-    this.map.on("movestart", () => this.requests.moving());
+    this.map.on("movestart", () => {
+      this.requests.moving();
+      this.viewportChanged(true);
+    });
     this.map.on("moveend", () => {
       const view = this.map.getView();
       const resolution = view.getResolution();
@@ -182,7 +186,10 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
-      if (this.active) this.requests.settled(() => void this.constrainZoom());
+      if (this.active) this.requests.settled(() => {
+        void this.constrainZoom();
+        this.viewportChanged(false);
+      });
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -199,6 +206,16 @@ export class FlatMapView {
         ).join(", ") ?? ""})`
         : "";
     });
+  }
+
+  viewport(): FieldViewport | undefined {
+    const size = this.map.getSize();
+    if (!size || size[0] < 1 || size[1] < 1) return undefined;
+    const extent = transformExtent(this.map.getView().calculateExtent(size), this.projection, GEOGRAPHIC, 16);
+    const bounds: Bounds = [Math.max(-180, extent[0]), Math.max(-90, extent[1]),
+      Math.min(180, extent[2]), Math.min(90, extent[3])];
+    if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || !bounds.every(Number.isFinite)) return undefined;
+    return { bounds: [bounds], height: size[1] * devicePixelRatio, width: size[0] * devicePixelRatio };
   }
 
   setProjection(name: string): void {
@@ -272,7 +289,7 @@ export class FlatMapView {
         interpolate: layer.style?.interpolation !== "nearest",
         wrapX: false,
         tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
-          tileSize: [batch.width, batch.height] }),
+          tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
         loader: () => {
           const current = this.fields.get(layer.id)?.batch;
           return current?.kind === "scalar" ? current.values : batch.values;
@@ -372,7 +389,7 @@ export class FlatMapView {
 
   setActive(active: boolean): void {
     this.active = active;
-    if (active) this.requests.settled(() => void this.constrainZoom());
+    if (active) this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
     else this.requests.moving();
   }
 

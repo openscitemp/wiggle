@@ -21,7 +21,7 @@ side_effects:
 branches:
   - source_loc: "src/data/worker.ts:12"
     condition: "Operation is cancel."
-    behavior: "Abort the matching worker-side controller and send no result."
+    behavior: "Abort the matching worker-side controller; the original operation sends a terminal response. Stateless calls and opens reject immediately while retaining late-open cleanup. Scenario advances await confirmation of either a committed result or cancellation so the caller cannot lose the simulation clock."
     must_preserve: true
   - source_loc: "src/data/terrain-dataset.ts:141"
     condition: "Requested spacing is satisfied by the overview."
@@ -73,6 +73,6 @@ concurrency:
   model: event-loop
   tx_boundary:
     source_loc: "src/data/worker.ts:16"
-    scope: "Each request has one AbortController and pending-map entry until response, cancellation, or failure."
+    scope: "Each request has one worker AbortController until completion and one client pending entry until a terminal response or worker failure; caller cancellation settles immediately while retaining late-open cleanup."
     isolation: "single dedicated-worker event loop with overlapping asynchronous fetch and decode"
     must_preserve: true

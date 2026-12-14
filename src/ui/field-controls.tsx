@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button } from "@mui/material";
+import { useStore } from "zustand";
 import { FieldError, type ScientificFieldService } from "../fields/protocols.ts";
-import { axisText, fieldRequest, nativeSize, openLayer, sliceAxes, type FieldControls } from "./scientific-layer.ts";
+import { viewportRequests } from "../fields/viewport.ts";
+import { axisText, fieldRequest, nativeSize, openLayer, sharedScalarRange, sliceAxes, type FieldControls } from "./scientific-layer.ts";
 import type { TerrainController } from "./terrain-controller.ts";
 import type { ViewName } from "./ui-url.ts";
 
@@ -24,6 +26,8 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
   const [visible, setVisible] = useState(true);
   const [animate, setAnimate] = useState(false);
   const opacity = useRef(0.72);
+  const published = useRef(new Set<string>());
+  const viewport = useStore(controller.status, state => state.viewport);
   const [result, setResult] = useState<{ view: ViewName; controls: FieldControls; text: string; error?: boolean }>();
   const { variable, indices, contours } = controls;
   const axes = sliceAxes(variable);
@@ -32,23 +36,44 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
   const available = view !== "section" || metadata.defaultKind === "scalar";
   const shown = visible && available;
   const provenance = metadata.provenance[0];
-  useEffect(() => () => controller.setField({ id }, view), [controller, id, view, shown]);
+  useEffect(() => () => {
+    for (const layerId of published.current) controller.setField({ id: layerId }, view);
+    published.current.clear();
+  }, [controller, id, view, shown]);
+  useEffect(() => {
+    if (!shown || view === "section" || metadata.defaultKind !== "scalar") return;
+    return controller.setFieldInspector(id, { name: metadata.name, read: (point, signal) =>
+      service.probe(fieldId, { ...fieldRequest(metadata, view, controls), ...point }, signal) });
+  }, [controller, controls, fieldId, id, metadata, service, shown, view]);
   useEffect(() => {
     if (!shown) return;
     const abort = new AbortController();
-    void service.read(fieldId, fieldRequest(metadata, view, controls), abort.signal).then(batch => {
+    const request = fieldRequest(metadata, view, controls);
+    const windows = request.kind === "section" || request.kind === "features" ? [request]
+      : viewport ? viewportRequests(viewport).map(window => ({ ...request, ...window })) : [];
+    if (windows.length === 0) return;
+    void (async () => {
+      const batches = [];
+      for (const window of windows) batches.push(await service.read(fieldId, window, abort.signal));
+      return sharedScalarRange(batches);
+    })().then(batches => {
       if (abort.signal.aborted) return;
-      controller.setField({ id, metadata, batch, style: { opacity: opacity.current } }, view);
-      const size = batch.kind === "scalar" ? ` · ${batch.width}×${batch.height} rendered` : "";
-      setResult({ view, controls, text: `${metadata.name} · ${batch.kind}${size}` });
+      const ids = batches.map((_, index) => index === 0 ? id : `${id}:part:${index}`);
+      for (const old of published.current) if (!ids.includes(old)) controller.setField({ id: old }, view);
+      published.current = new Set(ids);
+      batches.forEach((batch, index) => controller.setField({ id: ids[index], metadata, batch, style: { opacity: opacity.current } }, view));
+      const first = batches[0];
+      const size = first?.kind === "scalar" ? ` · ${batches.reduce((sum, batch) => sum + (batch.kind === "scalar" ? batch.width : 0), 0)}×${first.height} rendered` : "";
+      setResult({ view, controls, text: `${metadata.name} · ${first?.kind}${size}` });
     }).catch((error: unknown) => {
       if (abort.signal.aborted) return;
-      controller.setField({ id }, view);
+      for (const layerId of published.current) controller.setField({ id: layerId }, view);
+      published.current.clear();
       setResult({ view, controls, text: failure(error), error: true });
       setAnimate(false);
     });
     return () => abort.abort();
-  }, [service, controller, controls, fieldId, id, metadata, shown, view]);
+  }, [service, controller, controls, fieldId, id, metadata, shown, view, viewport]);
   useEffect(() => {
     if (!shown || !animate || !time || !current || current.error) return;
     const timer = window.setTimeout(() => {
@@ -74,7 +99,7 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
         <label>Opacity<input type="range" min="0" max="1" step="0.01" defaultValue="0.72"
           disabled={contours && view !== "section"} onChange={event => {
             opacity.current = event.target.valueAsNumber;
-            controller.setOpacity(id, opacity.current);
+            for (const layerId of published.current) controller.setOpacity(layerId, opacity.current);
           }} /></label>
       </>}
       {time && <label><input id={`${id}-animate`} type="checkbox" checked={animate}

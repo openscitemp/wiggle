@@ -1,11 +1,14 @@
 import initFieldglass, { open, openStore, type FieldHandle, type Handle, type VariableInfo } from "@fieldglass/wasm/full";
-import { WORLD, type Bounds } from "../domain/geo.ts";
+import { WORLD } from "../domain/geo.ts";
 import { contoursFromRaster } from "./contours.ts";
+import { rasterTopology } from "./coordinates.ts";
 import {
   FieldError, type FieldAxis, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest,
-  type FieldTopology, type FieldVariable, type ScalarTile,
+  type FieldProbe, type FieldProbeRequest,
+  type FieldVariable, type ScalarTile,
 } from "./protocols.ts";
 import { readBoundedResponse, type ByteSource } from "./sources.ts";
+import { ByteLruCache } from "./memory.ts";
 
 let initialization: Promise<unknown> | undefined;
 
@@ -73,15 +76,6 @@ function asFloat32(values: Float32Array | Float64Array): Float32Array {
   return values instanceof Float32Array ? values : Float32Array.from(values);
 }
 
-function outputTopology(bounds: Bounds, width: number, height: number): Extract<FieldTopology, { kind: "regular" }> {
-  const [west, south, east, north] = bounds;
-  return {
-    affine: [west, north, width > 1 ? (east - west) / (width - 1) : 0,
-      height > 1 ? (south - north) / (height - 1) : 0],
-    crs: "EPSG:4326", height, kind: "regular", width,
-  };
-}
-
 function range(values: Float32Array, mask: Uint8Array): [number, number] {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -98,9 +92,53 @@ function range(values: Float32Array, mask: Uint8Array): [number, number] {
   return min === Number.POSITIVE_INFINITY ? [0, 0] : [min, max];
 }
 
+function probe(handle: Handle, field: FieldHandle, request: FieldProbeRequest): FieldProbe {
+  const result = handle.probe(field, request.latitude, request.longitude);
+  return {
+    column: result?.i, row: result?.j, units: field.units() ?? undefined,
+    value: result?.value !== null && Number.isFinite(result?.value) ? result!.value : null,
+  };
+}
+
+function validateCoordinates(handle: Handle, field: FieldHandle, variable: VariableInfo, request: FieldReadRequest, checked: Set<number>): void {
+  if (checked.has(variable.index) || field.georef().kind !== "latlon") return;
+  for (const alongDim of [variable.defaultXDim, variable.defaultYDim]) {
+    const { coordinates } = handle.decodeLine({ variable: variable.index, alongDim,
+      sliceIndices: sliceIndices(variable, request) }, { dtype: "f32" });
+    if (!coordinates || coordinates.length < 3) continue;
+    const first = coordinates[0];
+    const last = coordinates[coordinates.length - 1];
+    const tolerance = 2e-7 * Math.max(1, Math.abs(first), Math.abs(last));
+    if (coordinates.some((value, index) => !Number.isFinite(value)
+      || Math.abs(value - (first + (last - first) * index / (coordinates.length - 1))) > tolerance)) {
+      throw new FieldError("unsupported", "Unevenly spaced geographic axes require Fieldglass coordinate-aware geometry; sampling them as a regular grid would shift the data.");
+    }
+  }
+  checked.add(variable.index);
+}
+
+function warp(handle: Handle, field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
+  const width = request.width ?? 512;
+  const height = request.height ?? 256;
+  const bounds = request.bounds ?? WORLD;
+  checkDimensions(width, height);
+  if (width < 2 || height < 2) {
+    throw new FieldError("unsupported", "Fieldglass pixel-center rasters need at least two rows and columns; native cell inspection uses probe.");
+  }
+  const topology = rasterTopology(bounds, width, height);
+  const [x, y, dx, dy] = topology.affine;
+  const warped = handle.warp(field, {
+    bilinear: request.resampling !== "nearest", bounds: [y + dy * (height - 1), y, x, x + dx * (width - 1)], height, width,
+  });
+  const [min, max] = range(warped.values, warped.mask);
+  return { bounds, generation, height, kind: "scalar", mask: warped.mask, max, min, topology,
+    units: field.units() ?? undefined, values: warped.values, width };
+}
+
 export class FieldglassDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
   private readonly variables: VariableInfo[];
+  private readonly coordinatesChecked = new Set<number>();
 
   private constructor(private readonly handle: Handle, name: string) {
     if (handle.addressing() !== "variables") throw new FieldError("unsupported", "Expected a NetCDF or Zarr variable dataset.");
@@ -126,15 +164,32 @@ export class FieldglassDataset implements FieldDataset {
     signal?.throwIfAborted();
     await ready();
     signal?.throwIfAborted();
+    let handle: Handle | undefined;
     try {
-      return new FieldglassDataset(open(bytes), source.name);
+      handle = open(bytes);
+      return new FieldglassDataset(handle, source.name);
     } catch (error) {
+      handle?.close();
       fail(error);
     }
   }
 
   close(): void {
     this.handle.close();
+  }
+
+  async probe(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
+    await Promise.resolve();
+    signal?.throwIfAborted();
+    try {
+      const variable = this.variable(request.variableId);
+      const field = this.decode(variable, request);
+      try {
+        validateCoordinates(this.handle, field, variable, request, this.coordinatesChecked);
+        return probe(this.handle, field, request);
+      }
+      finally { field.close(); }
+    } catch (error) { fail(error); }
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
@@ -148,6 +203,7 @@ export class FieldglassDataset implements FieldDataset {
       if (request.kind === "section") return this.section(variable, request, generation);
       const first = this.decode(variable, request);
       try {
+        validateCoordinates(this.handle, first, variable, request, this.coordinatesChecked);
         if (request.kind === "contours" && request.contourLevels?.length) {
           const levels = Float64Array.from(request.contourLevels ?? []);
           const positions: number[] = [];
@@ -160,7 +216,7 @@ export class FieldglassDataset implements FieldDataset {
           }
           return { generation, kind: "lines", positions: Float32Array.from(positions), values: Float32Array.from(values) };
         }
-        const scalar = this.warp(first, request, generation);
+        const scalar = warp(this.handle, first, request, generation);
         return request.kind === "contours" || request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels ?? [], generation) : scalar;
       } finally {
@@ -184,23 +240,6 @@ export class FieldglassDataset implements FieldDataset {
       xDim: variable.defaultXDim,
       sliceIndices: sliceIndices(variable, request),
     }, { dtype: "f32" });
-  }
-
-  private warp(field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
-    const width = request.width ?? 512;
-    const height = request.height ?? 256;
-    const bounds = request.bounds ?? WORLD;
-    checkDimensions(width, height);
-    const [west, south, east, north] = bounds;
-    const warped = this.handle.warp(field, { bilinear: true, bounds: [south, north, west, east], height, width });
-    const actual: Bounds = [warped.bounds[2], warped.bounds[0], warped.bounds[3], warped.bounds[1]];
-    const values = warped.values;
-    const [min, max] = range(values, warped.mask);
-    return {
-      bounds: actual, generation, height: warped.height, kind: "scalar", mask: warped.mask, max, min,
-      topology: outputTopology(actual, warped.width, warped.height), units: field.units() ?? undefined,
-      values, width: warped.width,
-    };
   }
 
   private section(variable: VariableInfo, request: FieldReadRequest, generation: number): FieldBatch {
@@ -249,7 +288,7 @@ async function fetchObject(root: URL, key: string, signal?: AbortSignal): Promis
   }
   let response: Response;
   try {
-    response = await fetch(new URL(key, root), { credentials: "omit", signal });
+    response = await fetch(new URL(key, root), { cache: "no-store", credentials: "omit", signal });
   } catch (error) {
     throw new FieldError("transport", `Zarr object ${key} could not be fetched: ${String(error)}`);
   }
@@ -264,8 +303,11 @@ async function fetchObject(root: URL, key: string, signal?: AbortSignal): Promis
 
 export class ZarrDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
-  private handle: Handle;
+  private readonly handle: Handle;
   private readonly variables: VariableInfo[];
+  private readonly coordinatesChecked = new Set<number>();
+  private readonly chunks = new ByteLruCache<string, Uint8Array | null>(32 * 1_024 * 1_024, undefined, 8192);
+  private readonly lifetime = new AbortController();
 
   private constructor(private readonly root: URL, private readonly objects: Map<string, Uint8Array | null>) {
     this.handle = openStore(this.objects);
@@ -301,8 +343,10 @@ export class ZarrDataset implements FieldDataset {
   }
 
   close(): void {
+    this.lifetime.abort();
     this.handle.close();
     this.objects.clear();
+    this.chunks.clear();
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
@@ -317,6 +361,7 @@ export class ZarrDataset implements FieldDataset {
       const variable = this.variable(request.variableId);
       const first = await this.window(variable, request, signal);
       try {
+        validateCoordinates(first.handle, first.field, variable, request, this.coordinatesChecked);
         if (request.kind === "contours" && request.contourLevels?.length) {
           const positions: number[] = [];
           const values: number[] = [];
@@ -328,7 +373,7 @@ export class ZarrDataset implements FieldDataset {
           }
           return { generation, kind: "lines", positions: Float32Array.from(positions), values: Float32Array.from(values) };
         }
-        const scalar = this.warp(first.handle, first.field, request, generation);
+        const scalar = warp(first.handle, first.field, request, generation);
         return request.kind === "contours" || request.contourLevels
           ? contoursFromRaster(scalar, request.contourLevels ?? [], generation) : scalar;
       } finally {
@@ -346,64 +391,53 @@ export class ZarrDataset implements FieldDataset {
     return variable;
   }
 
-  private reopen(): void {
-    this.handle.close();
-    this.handle = openStore(this.objects);
-  }
-
   private async window(variable: VariableInfo, request: FieldReadRequest, signal?: AbortSignal): Promise<{ field: FieldHandle; handle: Handle }> {
+    signal = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+    signal.throwIfAborted();
     let bytes = Array.from(this.objects.values()).reduce((sum, value) => sum + (value?.byteLength ?? 0), 0);
     for (const coordinate of this.handle.coordinateChunks(variable.index) ?? []) {
       if (this.objects.has(coordinate.key)) continue;
       const value = await fetchObject(this.root, coordinate.key, signal);
+      signal.throwIfAborted();
       bytes += value?.byteLength ?? 0;
       if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
       this.objects.set(coordinate.key, value);
     }
-    this.reopen();
+    const objects = new Map(this.objects);
     const [west, south, east, north] = request.bounds ?? WORLD;
     const window = {
       bounds: [south, north, west, east] as [number, number, number, number],
       sliceIndices: Array.from(sliceIndices(variable, request)), variable: variable.index,
       xDim: variable.defaultXDim, yDim: variable.defaultYDim,
     };
-    const chunks = this.handle.planWindow(window).chunks ?? [];
-    const transient: string[] = [];
+    const planner = openStore(objects);
+    let plan;
     try {
-      for (const chunk of chunks) {
-        if (this.objects.has(chunk.key)) continue;
-        const value = await fetchObject(this.root, chunk.key, signal);
-        bytes += value?.byteLength ?? 0;
-        if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
-        this.objects.set(chunk.key, value);
-        transient.push(chunk.key);
+      plan = planner.planWindow(window);
+      const full = planner.planWindow({ ...window, bounds: [-90, 90, -180, 180] });
+      if (plan.ni === 0 || plan.nj === 0 || plan.ni !== full.ni || plan.nj !== full.nj) {
+        throw new FieldError("unsupported", "Zarr native viewport sampling requires Fieldglass point location and interpolation-aware window planning.");
       }
-      const decodeHandle = openStore(this.objects);
-      try {
-        return { field: decodeHandle.decodeWindow(window, { dtype: "f32" }), handle: decodeHandle };
-      } catch (error) {
-        decodeHandle.close();
-        return fail(error);
-      }
-    } finally {
-      for (const key of transient) this.objects.delete(key);
     }
-  }
-
-  private warp(handle: Handle, field: FieldHandle, request: FieldReadRequest, generation: number): ScalarTile {
-    const width = request.width ?? 512;
-    const height = request.height ?? 256;
-    const bounds = request.bounds ?? WORLD;
-    checkDimensions(width, height);
-    const [west, south, east, north] = bounds;
-    const warped = handle.warp(field, { bilinear: true, bounds: [south, north, west, east], height, width });
-    const actual: Bounds = [warped.bounds[2], warped.bounds[0], warped.bounds[3], warped.bounds[1]];
-    const [min, max] = range(warped.values, warped.mask);
-    return {
-      bounds: actual, generation, height: warped.height, kind: "scalar", mask: warped.mask, max, min,
-      topology: outputTopology(actual, warped.width, warped.height), units: field.units() ?? undefined,
-      values: warped.values, width: warped.width,
-    };
+    finally { planner.close(); }
+    const chunks = plan.chunks ?? [];
+    for (const chunk of chunks) {
+      if (objects.has(chunk.key)) continue;
+      const cached = this.chunks.get(chunk.key);
+      const value = cached === undefined ? await fetchObject(this.root, chunk.key, signal) : cached;
+      signal.throwIfAborted();
+      bytes += value?.byteLength ?? 0;
+      if (bytes > 100 * 1_024 * 1_024) throw new FieldError("size-limit", "A Zarr read may not retain more than 100 MB.");
+      objects.set(chunk.key, value);
+      this.chunks.set(chunk.key, value, value?.byteLength ?? 0);
+    }
+    const decodeHandle = openStore(objects);
+    try {
+      return { field: decodeHandle.decodeWindow(window, { dtype: "f32" }), handle: decodeHandle };
+    } catch (error) {
+      decodeHandle.close();
+      return fail(error);
+    }
   }
 
 }

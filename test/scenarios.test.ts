@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { beforeAll, test } from "vitest";
+import type { FieldMetadata, ScalarTile, ScientificFieldService } from "../src/fields/protocols.ts";
+import type { ScenarioDefinition } from "../src/scenarios/protocols.ts";
+import { Snow17 } from "../src/scenarios/snow17.ts";
+import { ScenarioManager } from "../src/scenarios/service.ts";
+import reference from "./snow17-reference.json" with { type: "json" };
+
+let compiled: WebAssembly.Module;
+beforeAll(async () => {
+  compiled = await WebAssembly.compile(await readFile(new URL("../.generated/snow17/snow17.wasm", import.meta.url)));
+});
+
+const names = ["scf", "mfmax", "mfmin", "uadj", "si", "nmf", "tipm", "mbase", "pxtemp", "plwhc", "daygm",
+  ...Array.from({ length: 11 }, (_, index) => `adc${index + 1}`)];
+const metadata: FieldMetadata = { defaultKind: "scalar", format: "derived", id: "fixture", name: "Synthetic forcing fixture",
+  provenance: [], topology: { crs: "EPSG:4326", kind: "mesh" }, variables: [] };
+
+function definition(latitude: number): ScenarioDefinition {
+  return { model: "snow17", grid: { bounds: [-0.5, latitude - 0.5, 1.5, latitude + 1.5], width: 2, height: 2 },
+    parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])),
+    inputs: Object.fromEntries(["temperature", "precipitation", "elevation", "pressure", "land_mask"]
+      .map(name => [name, { field: { fieldId: 1, metadata }, selection: {} }])) };
+}
+
+function forcing(config: ScenarioDefinition, values: readonly number[]): Record<string, ScalarTile> {
+  return Object.fromEntries(["temperature", "precipitation", "elevation", "pressure", "land_mask"].map((name, index) => [name, {
+    ...config.grid, generation: 1, kind: "scalar", mask: new Uint8Array(4).fill(1), max: values[index], min: values[index],
+    topology: metadata.topology, units: ["C", "mm", "m", "hPa", "1"][index], values: new Float32Array(4).fill(values[index]),
+  }]));
+}
+
+void test("WebAssembly SNOW-17 matches independently compiled NOAA Fortran fixtures", async () => {
+  for (const fixture of reference.cases) {
+    const config = definition(fixture.latitude);
+    const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+    for (let index = 0; index < reference.temperature.length; index++) {
+      const date = new Date(Date.parse(fixture.start) + index * 86_400_000).toISOString().replace(".000Z", "Z");
+      const result = await model.advance(forcing(config, [reference.temperature[index], reference.precipitation[index],
+        fixture.elevation, fixture.pressure, 1]), { date, hours: 24 }, new AbortController().signal);
+      assert.equal(result.date, new Date(Date.parse(date) + 86_400_000).toISOString().replace(".000Z", "Z"));
+      for (const [column, id] of ["swe", "depth", "runoff", "snowfall"].entries()) {
+        const output = result.outputs[id];
+        assert.ok(output.kind === "scalar");
+        const expected = fixture.expected[index][column];
+        const actual = output.values[2];
+        assert.ok(Math.abs(actual - expected) <= Math.max(0.0001, Math.abs(expected) * 0.00003),
+          `${fixture.latitude}°, step ${index}, ${id}: ${actual} vs native Fortran ${expected}`);
+      }
+    }
+    model.close();
+  }
+});
+
+void test("snow masks persist after missing forcing, reset restores state, and cancellation is atomic", async () => {
+  const config = definition(50);
+  const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+  const input = forcing(config, [-10, 10, 0, 1013.25, 1]);
+  input.land_mask.values[0] = 0;
+  input.temperature.mask[1] = 0;
+  const step = { date: "2026-01-01T00:00:00Z", hours: 24 };
+  const abort = new AbortController();
+  const cancelled = model.advance(input, step, abort.signal);
+  abort.abort(new Error("cancelled simulation"));
+  await assert.rejects(cancelled, /cancelled simulation/u);
+  const result = await model.advance(input, step, new AbortController().signal);
+  const snow = result.outputs.swe;
+  assert.ok(snow.kind === "scalar");
+  assert.deepEqual([...snow.mask], [0, 0, 1, 1]);
+  assert.equal(snow.values[2], 10);
+  input.temperature.mask[1] = 1;
+  const next = await model.advance(input, { ...step, date: "2026-01-02T00:00:00Z" }, new AbortController().signal);
+  assert.ok(next.outputs.swe.kind === "scalar" && next.outputs.swe.mask[1] === 0);
+  await assert.rejects(model.advance(input, step, new AbortController().signal), /consecutive/u);
+  model.reset();
+  const reset = await model.advance(input, step, new AbortController().signal);
+  assert.ok(reset.outputs.swe.kind === "scalar" && reset.outputs.swe.values[1] === 10);
+  input.temperature.units = "K";
+  model.reset();
+  await assert.rejects(model.advance(input, step, new AbortController().signal), /declare C/u);
+  assert.throws(() => new Snow17(new WebAssembly.Instance(compiled), definition(-20)), /Northern Hemisphere/u);
+  model.close();
+});
+
+void test("snow carryover keeps its committed timestep until reset, and cancelled steps do not pin it", async () => {
+  const config = definition(50);
+  const model = new Snow17(await WebAssembly.instantiate(compiled), config);
+  const signal = new AbortController().signal;
+  const snow = forcing(config, [-10, 10, 0, 1013.25, 1]);
+  const dry = forcing(config, [-10, 0, 0, 1013.25, 1]);
+  const step = { date: "2026-01-01T00:00:00Z", hours: 24 };
+  await model.advance(snow, step, signal);
+  await assert.rejects(model.advance(dry, { date: "2026-01-02T00:00:00Z", hours: 3 }, signal), /reset before changing its duration/u);
+  const retry = await model.advance(dry, { date: "2026-01-02T00:00:00Z", hours: 24 }, signal);
+  assert.ok(retry.outputs.swe.kind === "scalar" && retry.outputs.swe.values[2] === 10);
+  assert.ok(retry.outputs.runoff.kind === "scalar" && retry.outputs.runoff.values[2] === 0);
+  model.reset();
+  const abort = new AbortController();
+  const cancelled = model.advance(snow, step, abort.signal);
+  abort.abort(new Error("cancelled before commit"));
+  await assert.rejects(cancelled, /cancelled before commit/u);
+  const changed = await model.advance(snow, { ...step, hours: 3 }, signal);
+  assert.equal(changed.date, "2026-01-01T03:00:00Z");
+  assert.ok(changed.outputs.swe.kind === "scalar" && changed.outputs.swe.values[2] === 10);
+  model.close();
+});
+
+void test("scenario reset cancels active and queued steps and preserves input ownership", async () => {
+  const config = definition(50);
+  config.model = "fixture";
+  const gate = Promise.withResolvers<void>();
+  let resets = 0;
+  let advances = 0;
+  let closes = 0;
+  let inputCloses = 0;
+  const fields: ScientificFieldService = {
+    close: () => { inputCloses++; return Promise.resolve(); },
+    open: () => Promise.reject(new Error("unused")),
+    probe: () => Promise.resolve({ value: null }),
+    read: async (_id, request, signal) => {
+      assert.deepEqual(request.bounds, config.grid.bounds);
+      assert.equal(request.width, 2);
+      await gate.promise;
+      signal?.throwIfAborted();
+      return forcing(config, [-10, 10, 0, 1013.25, 1]).temperature;
+    },
+  };
+  const manager = new ScenarioManager(fields, { fixture: () => Promise.resolve({
+    metadata,
+    advance: (_inputs, step) => { advances++; return Promise.resolve({ date: new Date(Date.parse(step.date) + step.hours * 3_600_000)
+      .toISOString().replace(".000Z", "Z"), outputs: {} }); },
+    close: () => { closes++; }, reset: () => { resets++; },
+  }) });
+  const { scenarioId } = await manager.open(config);
+  const step = { date: "2026-01-01T00:00:00Z", hours: 24 };
+  const pending = manager.advance(scenarioId, step);
+  await Promise.resolve();
+  const queued = manager.advance(scenarioId, step);
+  const reset = manager.reset(scenarioId);
+  const rejected = [assert.rejects(pending), assert.rejects(queued, /reset before/u)];
+  gate.resolve();
+  await Promise.all(rejected);
+  await reset;
+  assert.equal(resets, 1);
+  assert.equal(advances, 0);
+  await manager.advance(scenarioId, step);
+  assert.equal(advances, 1);
+  await assert.rejects(manager.advance(scenarioId, { ...step, date: "2026-02-30T00:00:00Z" }), /exact UTC/u);
+  await manager.close(scenarioId);
+  assert.equal(closes, 1);
+  assert.equal(inputCloses, 0);
+  assert.throws(() => manager.advance(scenarioId, step), /Unknown scenario/u);
+  await assert.rejects(manager.open({ ...config, grid: { ...config.grid, width: 1000, height: 1000 } }), /262,144/u);
+  await assert.rejects(manager.open({ ...config, model: "toString" }), /Unknown scenario model/u);
+});

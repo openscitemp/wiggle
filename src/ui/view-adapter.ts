@@ -1,4 +1,4 @@
-import type { FieldLayer } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { GeoPoint } from "../domain/geo.ts";
 import { CrossSectionView } from "../views/cross-section.ts";
@@ -19,14 +19,17 @@ export interface ViewCallbacks {
   detailLimit: (view: "flat" | "globe", reached: boolean, resolution: number) => void;
   reportError: (view: UiState["view"], error: unknown) => void;
   refreshSources: () => void;
+  viewportChanged: (view: "flat" | "globe", moving: boolean) => void;
 }
 
 export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
-  { select, detailLimit, reportError, refreshSources }: ViewCallbacks) {
+  { select, detailLimit, reportError, refreshSources, viewportChanged }: ViewCallbacks) {
   const flat = new FlatMapView(surfaces.flat, terrain, landmarks, select,
-    (reached, resolution) => detailLimit("flat", reached, resolution), error => reportError("flat", error), refreshSources);
+    (reached, resolution) => detailLimit("flat", reached, resolution), error => reportError("flat", error), refreshSources,
+    moving => viewportChanged("flat", moving));
   const globe = new GlobeView(surfaces.globe.surface, surfaces.globe.marker, terrain, landmarks, select, duringLoad,
-    (reached, resolution) => detailLimit("globe", reached, resolution), error => reportError("globe", error), refreshSources);
+    (reached, resolution) => detailLimit("globe", reached, resolution), error => reportError("globe", error), refreshSources,
+    moving => viewportChanged("globe", moving));
   const section = new CrossSectionView(surfaces.section, select);
   let latest: { state: UiState; elevation: number } | undefined;
   let frame = 0;
@@ -45,9 +48,15 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
   const redraw = (): void => {
     if (frame === 0) frame = requestAnimationFrame(draw);
   };
-  const observer = new ResizeObserver(redraw);
+  const observer = new ResizeObserver(() => {
+    redraw();
+    if (latest?.state.view !== "section" && latest) viewportChanged(latest.state.view, false);
+  });
   observer.observe(surfaces.stage);
   return {
+    viewport(view: UiState["view"]): FieldViewport | undefined {
+      return view === "section" ? undefined : ({ flat, globe })[view].viewport();
+    },
     update(state: UiState, elevation: number): void {
       if (state.view !== latest?.state.view) {
         flat.setActive(state.view === "flat");

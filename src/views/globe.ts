@@ -5,7 +5,7 @@ import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldLayer } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -77,8 +77,23 @@ export class GlobeView {
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
     private readonly reportError: (error: unknown) => void,
     private readonly refreshSources: () => void,
+    private readonly viewportChanged: (moving: boolean) => void = () => undefined,
   ) {
     this.minimumZoomResolution = terrain.overview.arcSeconds;
+  }
+
+  viewport(): FieldViewport | undefined {
+    if (!this.widget || !this.cesium || !this.ellipsoid) return undefined;
+    const rectangle = this.widget.camera.computeViewRectangle(this.ellipsoid);
+    if (!rectangle) return undefined;
+    const degrees = this.cesium.Math.toDegrees;
+    const bounds = splitBoundsAtAntimeridian(degrees(rectangle.west), degrees(rectangle.south),
+      degrees(rectangle.east), degrees(rectangle.north));
+    const { height, width } = this.widget.scene.canvas;
+    if (width < 1 || height < 1 || bounds.length === 0) return undefined;
+    return {
+      bounds, height, width,
+    };
   }
 
   draw(waterLevel: number | undefined, selection: GeoPoint): void {
@@ -177,7 +192,7 @@ export class GlobeView {
     this.active = active;
     if (this.widget) this.widget.useDefaultRenderLoop = active;
     if (active) {
-      this.requests.settled(() => void this.constrainZoom());
+      this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
       if (this.pendingFocus) void this.focus(this.center).catch(this.reportError);
     } else {
       this.focusRequest?.abort();
@@ -382,9 +397,15 @@ export class GlobeView {
       scene.requestRender();
     }, { signal: this.events.signal });
     scene.postRender.addEventListener(() => this.placeMarker());
-    camera.moveStart.addEventListener(() => this.requests.moving());
+    camera.moveStart.addEventListener(() => {
+      this.requests.moving();
+      this.viewportChanged(true);
+    });
     camera.moveEnd.addEventListener(() => {
-      if (this.active) this.requests.settled(() => void this.constrainZoom());
+      if (this.active) this.requests.settled(() => {
+        void this.constrainZoom();
+        this.viewportChanged(false);
+      });
     });
     await this.constrainZoom();
     if (this.disposed) return;
@@ -392,6 +413,7 @@ export class GlobeView {
     if (this.disposed || !this.active) return;
     this.draw(this.waterLevel, this.selection);
     for (const layer of this.fields.values()) this.setField(layer);
+    this.viewportChanged(false);
   }
 
   private async loadTile(rectangle: Cesium.Rectangle, signal: AbortSignal): Promise<Float32Array> {
