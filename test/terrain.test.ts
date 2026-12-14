@@ -79,9 +79,12 @@ function fakeDependencies(manifest: TerrainManifest, valueAtSource: number): Ter
 void test("the public terrain manifest is a valid global catalogue", () => {
   const manifest = parseManifest(productionManifest);
   const sources = [manifest.overview, ...manifest.sources];
+  const detailResolutions = manifest.sources.map(source => source.arcSeconds);
   assert.equal(manifest.overview.width * manifest.overview.resolutionArcMinutes, 360 * 60);
   assert.equal(manifest.overview.height * manifest.overview.resolutionArcMinutes, 180 * 60);
   assert.ok(manifest.sources.some(source => source.name === "Copernicus GLO-30"));
+  assert.deepEqual(detailResolutions, detailResolutions.toSorted((first, second) => first - second));
+  assert.ok(detailResolutions.every(resolution => resolution < manifest.overview.arcSeconds));
   assert.ok(sources.every(source => source.client.bounds === undefined),
     "dataset references must not contain project coverage bounds");
   assert.ok(manifest.sources.every(source => source.client.type !== "s3"
@@ -256,6 +259,8 @@ void test("terrain matching refuses detail finer than enabled data can provide",
     sourceIndex: 1,
   });
   assert.equal(await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0.5 }), null);
+  await terrain.setSourceEnabled(1, false);
+  assert.equal(await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 1 }), null);
   await assert.rejects(terrain.sample({
     longitudes: Float64Array.of(0),
     latitudes: Float64Array.of(0),

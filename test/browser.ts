@@ -170,6 +170,17 @@ try {
   assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
 
   await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
+  await chooseView(page, "Globe");
+  await page.locator("#globe-surface canvas").first().waitFor();
+  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.context().setOffline(false);
+
   const navigation = page.waitForEvent("framenavigated");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("button", { name: "Clear cached app and data" }).click();
