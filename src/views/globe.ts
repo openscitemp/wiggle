@@ -13,6 +13,7 @@ const TILE_SIZE = 33;
 const HOME: GeoPoint = { longitude: -32, latitude: 19 };
 const HOME_HEIGHT = 2.7 * EARTH_RADIUS_M;
 const MIN_ZOOM_DISTANCE = 350;
+const METRES_PER_ARC_SECOND = 2 * Math.PI * EARTH_RADIUS_M / (360 * 3_600);
 
 interface CityMarker {
   location: GeoPoint;
@@ -32,6 +33,8 @@ export class GlobeView {
   private ellipsoid?: Cesium.Ellipsoid;
   private readonly error: HTMLElement;
   private readonly marker: HTMLElement;
+  private matchRequest?: AbortController;
+  private minimumZoomDistance = MIN_ZOOM_DISTANCE;
   private ready?: Promise<void>;
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
@@ -80,7 +83,7 @@ export class GlobeView {
     if (!this.widget || !this.cesium || !this.ellipsoid) return;
     const { camera, scene } = this.widget;
     const height = camera.positionCartographic.height;
-    let minimum = MIN_ZOOM_DISTANCE;
+    let minimum = this.minimumZoomDistance;
     if (height < this.terrain.maxWaterLevel * HEIGHT_SCALE + minimum) {
       const frame = await this.terrain.sample({
         longitudes: Float64Array.of(point.longitude),
@@ -113,7 +116,7 @@ export class GlobeView {
     const { camera, scene } = this.widget;
     const position = camera.positionCartographic;
     const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
-    const distance = Math.max(MIN_ZOOM_DISTANCE, (position.height - ground) / factor);
+    const distance = Math.max(this.minimumZoomDistance, (position.height - ground) / factor);
     camera.zoomIn(position.height - Math.min(HOME_HEIGHT, ground + distance));
     scene.requestRender();
   }
@@ -204,6 +207,8 @@ export class GlobeView {
       scene.requestRender();
     });
     scene.postRender.addEventListener(() => this.placeMarker());
+    camera.moveEnd.addEventListener(() => void this.constrainZoom());
+    await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
   }
@@ -230,5 +235,37 @@ export class GlobeView {
     const pixel = front ? this.cesium.SceneTransforms.worldToWindowCoordinates(scene, point) : undefined;
     this.marker.hidden = !pixel;
     if (pixel) this.marker.style.transform = `translate(${pixel.x}px, ${pixel.y}px)`;
+  }
+
+  private async constrainZoom(): Promise<void> {
+    if (!this.widget || !this.cesium || !this.ellipsoid) return;
+    const { camera, scene } = this.widget;
+    const rectangle = camera.computeViewRectangle(this.ellipsoid);
+    if (!rectangle) return;
+    const west = this.cesium.Math.toDegrees(rectangle.west);
+    const east = this.cesium.Math.toDegrees(rectangle.east);
+    const bounds: Bounds = west <= east
+      ? [west, this.cesium.Math.toDegrees(rectangle.south), east, this.cesium.Math.toDegrees(rectangle.north)]
+      : [-180, this.cesium.Math.toDegrees(rectangle.south), 180, this.cesium.Math.toDegrees(rectangle.north)];
+    this.matchRequest?.abort();
+    const request = this.matchRequest = new AbortController();
+    try {
+      const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
+      if (!match || request !== this.matchRequest) return;
+      const frustum = camera.frustum;
+      const fieldOfView = ("fovy" in frustum ? frustum.fovy : undefined) ?? Math.PI / 3;
+      this.minimumZoomDistance = Math.max(MIN_ZOOM_DISTANCE,
+        match.resolutionArcSeconds * METRES_PER_ARC_SECOND * scene.canvas.clientHeight
+          / (2 * Math.tan(fieldOfView / 2)));
+      scene.screenSpaceCameraController.minimumZoomDistance = this.minimumZoomDistance;
+      const position = camera.positionCartographic;
+      const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
+      if (position.height - ground < this.minimumZoomDistance) {
+        camera.zoomOut(this.minimumZoomDistance - (position.height - ground));
+        scene.requestRender();
+      }
+    } catch (error) {
+      if (!request.signal.aborted) throw error;
+    }
   }
 }

@@ -1,35 +1,7 @@
 import type {
   DriverDefinition, OverviewDefinition, RasterSourceDefinition, TerrainManifest,
 } from "./protocols.ts";
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object.`);
-  }
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length === 0) throw new Error(`${label} must be a non-empty string.`);
-  return value;
-}
-
-function optionalText(value: unknown, label: string): string | undefined {
-  return value === undefined ? undefined : text(value, label);
-}
-
-function positive(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Error(`${label} must be a positive number.`);
-  }
-  return value;
-}
-
-function integer(value: unknown, label: string): number {
-  const number = positive(value, label);
-  if (!Number.isInteger(number)) throw new Error(`${label} must be an integer.`);
-  return number;
-}
+import { optionalText, positive, positiveInteger, record, text } from "../common/validation.ts";
 
 function probe(value: unknown, label: string): [longitude: number, latitude: number] {
   if (!Array.isArray(value) || value.length !== 2 || !value.every(Number.isFinite)) {
@@ -74,8 +46,8 @@ export function parseManifest(value: unknown): TerrainManifest {
     horizontalCrs: "EPSG:4326",
     verticalDatum: "EGM2008",
     units: "m",
-    width: integer(overviewValue.width, "Terrain manifest overview.width"),
-    height: integer(overviewValue.height, "Terrain manifest overview.height"),
+    width: positiveInteger(overviewValue.width, "Terrain manifest overview.width"),
+    height: positiveInteger(overviewValue.height, "Terrain manifest overview.height"),
     resolutionArcMinutes: positive(
       overviewValue.resolutionArcMinutes,
       "Terrain manifest overview.resolutionArcMinutes",

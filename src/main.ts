@@ -1,5 +1,6 @@
 import "ol/ol.css";
 import "cesium/Build/Cesium/Widgets/widgets.css";
+import { CACHE_VERSION } from "./common/version.ts";
 import { connectTerrain } from "./data/worker-client.ts";
 import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
@@ -10,7 +11,7 @@ import { CrossSectionView } from "./views/cross-section.ts";
 import { FlatMapView } from "./views/flat-map.ts";
 import { GlobeView } from "./views/globe.ts";
 
-const MANIFEST_URL = new URL("manifests/terrain.json?v=12", document.baseURI);
+const MANIFEST_URL = new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI);
 const landmarks: GeoPoint[] = [
   { name: "Mid-Atlantic Ridge", longitude: -35, latitude: ATLANTIC.latitude },
   { name: "Carolina shelf", longitude: -76, latitude: ATLANTIC.latitude },

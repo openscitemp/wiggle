@@ -29,10 +29,18 @@ const manifest = {
     resolutionArcMinutes: 5_400,
     width: 4,
     height: 2,
-    client: { type: "url", bounds: [-180, -90, 180, 90], url: "../overview.tif" },
+    client: { type: "url", url: "../overview.tif" },
     adapter: { type: "geotiff" },
   },
-  sources: [],
+  sources: [{
+    name: "Test global terrain",
+    citationUrl: "https://example.test/terrain",
+    surface: "Global land and seafloor",
+    arcSeconds: 15,
+    probe: [0, 0],
+    client: { type: "url", url: "../overview.tif" },
+    adapter: { type: "geotiff" },
+  }],
 };
 const mime: Record<string, string> = {
   ".css": "text/css",
@@ -125,6 +133,15 @@ try {
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");
   assert.equal(await page.locator("#sample-status").innerText(), "Submerged");
+
+  await page.locator("#zoom-in").evaluate((button: HTMLButtonElement) => {
+    for (let index = 0; index < 30; index++) button.click();
+  });
+  await settled(page);
+  await page.locator("#zoom-out").evaluate((button: HTMLButtonElement) => {
+    for (let index = 0; index < 30; index++) button.click();
+  });
+  await settled(page);
 
   await chooseView(page, "Cross-section");
   await page.locator("#profile").waitFor({ state: "visible" });

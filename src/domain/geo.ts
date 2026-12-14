@@ -23,6 +23,11 @@ export const ATLANTIC: Readonly<{ east: number; latitude: number; west: number }
   west: -83.5,
 };
 
+export function intersectsBounds(first: Bounds, second: Bounds): boolean {
+  return first[0] <= second[2] && first[2] >= second[0]
+    && first[1] <= second[3] && first[3] >= second[1];
+}
+
 export function wrapLongitude(longitude: number): number {
   if (longitude >= -180 && longitude < 180) return longitude;
   return ((longitude + 180) % 360 + 360) % 360 - 180;

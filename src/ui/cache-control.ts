@@ -1,6 +1,8 @@
+import { CACHE_VERSION } from "../common/version.ts";
+
 export async function registerCacheWorker(): Promise<void> {
   if (!("serviceWorker" in navigator)) return;
-  await navigator.serviceWorker.register("./service-worker.js?v=12", { scope: "./" });
+  await navigator.serviceWorker.register(`./service-worker.js?v=${CACHE_VERSION}`, { scope: "./" });
 }
 
 export function mountCacheReset(button: HTMLButtonElement): void {

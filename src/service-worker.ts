@@ -1,7 +1,9 @@
 /// <reference lib="webworker" />
 
+import { CACHE_VERSION } from "./common/version.ts";
+
 const scope = self as unknown as ServiceWorkerGlobalScope;
-const APPLICATION_CACHE = "wiggle-application-v12";
+const APPLICATION_CACHE = `wiggle-application-v${CACHE_VERSION}`;
 const DATA_CACHE = "wiggle-data-v1";
 const APPLICATION_ASSETS = ["./"];
 

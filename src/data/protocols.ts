@@ -6,7 +6,6 @@ export interface DriverDefinition {
 }
 
 export interface UrlClientDefinition extends DriverDefinition {
-  bounds: Bounds;
   type: "url";
   url: string;
 }
@@ -24,6 +23,16 @@ export interface S3ClientDefinition extends DriverDefinition {
   tileLatitude?: "north" | "south";
   tileSizeDegrees: number;
   type: "s3";
+}
+
+export interface StacClientDefinition extends DriverDefinition {
+  asset: string;
+  assetBaseUrl?: string;
+  assetIdRemove?: string;
+  assetTemplate?: string;
+  collection: string;
+  endpoint: string;
+  type: "stac";
 }
 
 export type DataSourceDefinition = DriverDefinition;
@@ -59,12 +68,13 @@ export interface TerrainManifest {
 }
 
 export interface RasterAsset {
-  bounds: Bounds;
+  bounds?: Bounds;
   href: string;
 }
 
 export interface DataSourceClient<Query, Asset> {
-  assetsFor(query: Query): Promise<readonly Asset[]>;
+  assetsFor(query: Query, signal?: AbortSignal): Promise<readonly Asset[]>;
+  firstAssetFor(query: Query, signal?: AbortSignal): Promise<Asset | undefined>;
 }
 
 export interface SpatialAssetQuery {
@@ -82,6 +92,7 @@ export interface GridExpectation {
 }
 
 export interface RasterAdapter {
+  covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean>;
   loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array>;
   samplerFor(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null>;
 }
@@ -97,6 +108,16 @@ export interface ElevationFrame {
   values: Float32Array;
 }
 
+export interface TerrainMatchRequest {
+  bounds: Bounds;
+  spacingArcSeconds: number;
+}
+
+export interface TerrainMatch {
+  resolutionArcSeconds: number;
+  sourceIndex: number;
+}
+
 export type LoadTracker = <Result>(load: () => Promise<Result>) => Promise<Result>;
 
 export interface TerrainModel {
@@ -107,5 +128,6 @@ export interface TerrainModel {
   readonly overview: SourceMetadata;
   readonly sources: SourceMetadata[];
   elevationAt(longitude: number, latitude: number): number;
+  match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null>;
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
 }

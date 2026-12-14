@@ -1,9 +1,9 @@
-import { TerrainGrid, WORLD, type Bounds } from "../domain/geo.ts";
+import { intersectsBounds, TerrainGrid, WORLD, type Bounds } from "../domain/geo.ts";
 import { createRasterAdapter, type RasterAdapterFactory } from "./geotiff-adapter.ts";
 import { parseManifest } from "./manifest.ts";
 import type {
   ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
-  SourceMetadata, TerrainManifest, TerrainModel,
+  SourceMetadata, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
 
@@ -47,13 +47,27 @@ function validateQuery(query: ElevationQuery): void {
   }
 }
 
-function intersects(asset: RasterAsset, query: ElevationQuery): boolean {
+function queryBounds(query: ElevationQuery): Bounds {
   const west = query.longitudes[0];
   const east = query.longitudes[query.longitudes.length - 1];
   const north = query.latitudes[0];
   const south = query.latitudes[query.latitudes.length - 1];
-  if (west === undefined || east === undefined || north === undefined || south === undefined) return false;
-  return asset.bounds[0] <= east && asset.bounds[2] >= west && asset.bounds[1] <= north && asset.bounds[3] >= south;
+  if (west === undefined || east === undefined || north === undefined || south === undefined) {
+    throw new Error("An elevation query must have spatial bounds.");
+  }
+  return [west, south, east, north];
+}
+
+function validateMatch({ bounds, spacingArcSeconds }: TerrainMatchRequest): void {
+  const [west, south, east, north] = bounds;
+  if (!bounds.every(Number.isFinite) || west > east || south > north
+    || !Number.isFinite(spacingArcSeconds) || spacingArcSeconds < 0) {
+    throw new Error("Invalid terrain match request.");
+  }
+}
+
+function intersects(asset: RasterAsset, bounds: Bounds): boolean {
+  return asset.bounds === undefined || intersectsBounds(asset.bounds, bounds);
 }
 
 export class TerrainDataset extends TerrainGrid implements TerrainModel {
@@ -68,14 +82,12 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     if (manifest.sources.length >= 65_535) throw new Error("A terrain catalogue may contain at most 65,534 sources.");
     this.overview = sourceMetadata(manifest.overview);
     this.sources = [this.overview, ...manifest.sources.map(sourceMetadata)];
-    this.layers = manifest.sources
-      .map((definition, index) => ({
-        definition,
-        client: dependencies.sourceClientFactory(definition.client, baseUrl),
-        adapter: dependencies.adapterFactory(definition.adapter),
-        provenance: index + 1,
-      }))
-      .toSorted((first, second) => first.definition.arcSeconds - second.definition.arcSeconds);
+    this.layers = manifest.sources.map((definition, index) => ({
+      definition,
+      client: dependencies.sourceClientFactory(definition.client, baseUrl),
+      adapter: dependencies.adapterFactory(definition.adapter),
+      provenance: index + 1,
+    }));
     let minimum = this.layers.length > 0 ? -11_000 : 0;
     let maximum = this.layers.length > 0 ? 9_000 : 0;
     for (const elevation of heights) {
@@ -111,27 +123,44 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     return new TerrainDataset(manifest, heights, resolved, url);
   }
 
+  async match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null> {
+    validateMatch(request);
+    if (request.spacingArcSeconds >= this.overview.arcSeconds && request.spacingArcSeconds > 0) {
+      return { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 };
+    }
+    for (const layer of this.candidates(request.spacingArcSeconds)) {
+      try {
+        const asset = await layer.client.firstAssetFor({ bounds: request.bounds }, signal);
+        if (!asset || !intersects(asset, request.bounds)) continue;
+        if (asset.bounds === undefined && !await layer.adapter.covers(asset, request.bounds, signal)) continue;
+        return { resolutionArcSeconds: layer.definition.arcSeconds, sourceIndex: layer.provenance };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
+    return request.spacingArcSeconds === 0
+      ? { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 }
+      : null;
+  }
+
   async sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame> {
     validateQuery(query);
+    const requestedBounds = queryBounds(query);
     const width = query.longitudes.length;
     const values = new Float32Array(width * query.latitudes.length).fill(Number.NaN);
     const provenance = new Uint16Array(values.length);
     let missing = values.length;
-    for (const layer of this.layers) {
-      if (query.spacingArcSeconds > 2 * layer.definition.arcSeconds) continue;
+    let matched = query.spacingArcSeconds >= this.overview.arcSeconds && query.spacingArcSeconds > 0;
+    for (const layer of matched ? [] : this.candidates(query.spacingArcSeconds)) {
       let assets: readonly RasterAsset[];
       try {
-        const west = query.longitudes[0] ?? 0;
-        const east = query.longitudes[query.longitudes.length - 1] ?? 0;
-        const north = query.latitudes[0] ?? 0;
-        const south = query.latitudes[query.latitudes.length - 1] ?? 0;
-        assets = await layer.client.assetsFor({ bounds: [west, south, east, north] });
+        assets = await layer.client.assetsFor({ bounds: requestedBounds }, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
         continue;
       }
-      for (const asset of assets.filter(asset => intersects(asset, query))) {
-        const [west, south, east, north] = asset.bounds;
+      for (const asset of assets.filter(asset => intersects(asset, requestedBounds))) {
+        const [west, south, east, north] = asset.bounds ?? requestedBounds;
         const left = query.longitudes.findIndex(longitude => longitude >= west);
         const right = query.longitudes.findLastIndex(longitude => longitude <= east);
         const top = query.latitudes.findIndex(latitude => latitude <= north);
@@ -153,12 +182,16 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
             if (!Number.isFinite(value)) continue;
             values[index] = value;
             provenance[index] = layer.provenance;
+            matched = true;
             missing--;
           }
         }
         if (missing === 0) break;
       }
       if (missing === 0) break;
+    }
+    if (!matched && query.spacingArcSeconds > 0) {
+      throw new Error(`No enabled terrain dataset can provide ${query.spacingArcSeconds} arc-second detail in this view.`);
     }
     if (missing > 0) {
       for (let row = 0; row < query.latitudes.length; row++) {
@@ -170,5 +203,11 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
       }
     }
     return { values, provenance };
+  }
+
+  private candidates(spacingArcSeconds: number): SourceLayer[] {
+    if (spacingArcSeconds === 0) return this.layers;
+    return this.layers.filter(layer => layer.definition.arcSeconds <= spacingArcSeconds)
+      .toSorted((first, second) => second.definition.arcSeconds - first.definition.arcSeconds);
   }
 }

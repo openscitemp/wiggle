@@ -13,7 +13,6 @@
     "height": 1080,
     "client": {
       "type": "url",
-      "bounds": [-180, -90, 180, 90],
       "url": "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer/exportImage?bbox=-180%2C-90%2C180%2C90&bboxSR=4326&imageSR=4326&adjustAspectRatio=false&size=2160%2C1080&format=tiff&pixelType=S16&f=image&interpolation=RSP_BilinearInterpolation&mosaicRule=%7B%22mosaicMethod%22%3A%22esriMosaicLockRaster%22%2C%22lockRasterIds%22%3A%5B4593%5D%2C%22mosaicOperation%22%3A%22MT_FIRST%22%7D"
     },
     "adapter": {
@@ -23,19 +22,6 @@
   },
   "sources": [
     {
-      "name": "NOAA Coastal Relief Model",
-      "citationUrl": "https://doi.org/10.3390/rs15061702",
-      "surface": "Coastal ground and seabed",
-      "arcSeconds": 1,
-      "probe": [-122.4784, 37.818],
-      "client": {
-        "type": "url",
-        "bounds": [-122.59, 37.73, -122.43, 37.89],
-        "url": "https://www.ngdc.noaa.gov/mgg/global/relief/CRM/data/geotiff/crm_vol7_2024.tif"
-      },
-      "adapter": { "type": "geotiff" }
-    },
-    {
       "name": "Copernicus GLO-30",
       "citationUrl": "https://doi.org/10.5194/isprsarchives-XL-3-W2-183-2015",
       "notice": "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
@@ -43,11 +29,12 @@
       "arcSeconds": 1,
       "probe": [7.962, 46.548],
       "client": {
-        "type": "s3",
-        "endpoint": "https://opentopography.s3.sdsc.edu/raster/",
-        "key": "COP30/COP30_hh/Copernicus_DSM_10_{lat}_00_{lon}_00_DEM.tif",
-        "tileSizeDegrees": 1,
-        "tileLatitude": "south"
+        "type": "stac",
+        "endpoint": "https://earth-search.aws.element84.com/v1/",
+        "collection": "cop-dem-glo-30",
+        "asset": "data",
+        "assetIdRemove": "_COG",
+        "assetTemplate": "https://opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/{id}.tif"
       },
       "adapter": { "type": "geotiff", "zeroIsNoData": true }
     },
@@ -59,11 +46,12 @@
       "arcSeconds": 3,
       "probe": [7.962, 46.548],
       "client": {
-        "type": "s3",
-        "endpoint": "https://opentopography.s3.sdsc.edu/raster/",
-        "key": "COP90/COP90_hh/Copernicus_DSM_30_{lat}_00_{lon}_00_DEM.tif",
-        "tileSizeDegrees": 1,
-        "tileLatitude": "south"
+        "type": "stac",
+        "endpoint": "https://earth-search.aws.element84.com/v1/",
+        "collection": "cop-dem-glo-90",
+        "asset": "data",
+        "assetIdRemove": "_COG",
+        "assetTemplate": "https://opentopography.s3.sdsc.edu/raster/COP90/COP90_hh/{id}.tif"
       },
       "adapter": { "type": "geotiff", "zeroIsNoData": true }
     },
@@ -88,7 +76,6 @@
       "probe": [0, 0],
       "client": {
         "type": "url",
-        "bounds": [-180, -90, 180, 90],
         "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif"
       },
       "adapter": { "type": "geotiff" }

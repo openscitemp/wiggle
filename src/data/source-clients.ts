@@ -1,8 +1,10 @@
 import type {
   DataSourceDefinition, RasterAsset, RasterSourceClient, S3ClientDefinition, SpatialAssetQuery,
-  TemplateClientDefinition, UrlClientDefinition,
+  StacClientDefinition, TemplateClientDefinition, UrlClientDefinition,
 } from "./protocols.ts";
 import type { Bounds } from "../domain/geo.ts";
+import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
+import { orderedBounds, positiveInteger, record, text } from "../common/validation.ts";
 
 interface TileAddress {
   bounds: Bounds;
@@ -11,33 +13,6 @@ interface TileAddress {
 
 type Fetcher = typeof fetch;
 
-function text(definition: DataSourceDefinition, property: string): string {
-  const value = definition[property];
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${definition.type}.${property} must be a non-empty string.`);
-  }
-  return value;
-}
-
-function positiveInteger(definition: DataSourceDefinition, property: string): number {
-  const value = definition[property];
-  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`${definition.type}.${property} must be a positive integer.`);
-  }
-  return value;
-}
-
-function sourceBounds(definition: DataSourceDefinition): Bounds {
-  const value = definition.bounds;
-  if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) {
-    throw new Error(`${definition.type}.bounds must contain four finite coordinates.`);
-  }
-  const [west, south, east, north] = value as number[];
-  if (west === undefined || south === undefined || east === undefined || north === undefined
-    || west >= east || south >= north) throw new Error(`${definition.type}.bounds is not ordered.`);
-  return [west, south, east, north];
-}
-
 function tileLatitude(definition: DataSourceDefinition): "north" | "south" | undefined {
   const value = definition.tileLatitude;
   if (value === undefined || value === "north" || value === "south") return value;
@@ -45,14 +20,14 @@ function tileLatitude(definition: DataSourceDefinition): "north" | "south" | und
 }
 
 function urlDefinition(definition: DataSourceDefinition): UrlClientDefinition {
-  return { type: "url", url: text(definition, "url"), bounds: sourceBounds(definition) };
+  return { type: "url", url: text(definition.url, "url.url") };
 }
 
 function templateDefinition(definition: DataSourceDefinition): TemplateClientDefinition {
   return {
     type: "template",
-    url: text(definition, "url"),
-    tileSizeDegrees: positiveInteger(definition, "tileSizeDegrees"),
+    url: text(definition.url, "template.url"),
+    tileSizeDegrees: positiveInteger(definition.tileSizeDegrees, "template.tileSizeDegrees"),
     tileLatitude: tileLatitude(definition),
   };
 }
@@ -60,10 +35,34 @@ function templateDefinition(definition: DataSourceDefinition): TemplateClientDef
 function s3Definition(definition: DataSourceDefinition): S3ClientDefinition {
   return {
     type: "s3",
-    endpoint: text(definition, "endpoint"),
-    key: text(definition, "key"),
-    tileSizeDegrees: positiveInteger(definition, "tileSizeDegrees"),
+    endpoint: text(definition.endpoint, "s3.endpoint"),
+    key: text(definition.key, "s3.key"),
+    tileSizeDegrees: positiveInteger(definition.tileSizeDegrees, "s3.tileSizeDegrees"),
     tileLatitude: tileLatitude(definition),
+  };
+}
+
+function stacDefinition(definition: DataSourceDefinition): StacClientDefinition {
+  const assetBaseUrl = definition.assetBaseUrl;
+  const assetIdRemove = definition.assetIdRemove;
+  const assetTemplate = definition.assetTemplate;
+  if (assetBaseUrl !== undefined && (typeof assetBaseUrl !== "string" || assetBaseUrl.length === 0)) {
+    throw new Error("stac.assetBaseUrl must be a non-empty string.");
+  }
+  if (assetTemplate !== undefined && (typeof assetTemplate !== "string" || !assetTemplate.includes("{id}"))) {
+    throw new Error("stac.assetTemplate must contain {id}.");
+  }
+  if (assetIdRemove !== undefined && (typeof assetIdRemove !== "string" || assetIdRemove.length === 0)) {
+    throw new Error("stac.assetIdRemove must be a non-empty string.");
+  }
+  return {
+    type: "stac",
+    endpoint: text(definition.endpoint, "stac.endpoint"),
+    collection: text(definition.collection, "stac.collection"),
+    asset: text(definition.asset, "stac.asset"),
+    assetBaseUrl,
+    assetIdRemove,
+    assetTemplate,
   };
 }
 
@@ -102,6 +101,10 @@ class UrlSourceClient implements RasterSourceClient {
   assetsFor(): Promise<RasterAsset[]> {
     return Promise.resolve([this.asset]);
   }
+
+  firstAssetFor(): Promise<RasterAsset> {
+    return Promise.resolve(this.asset);
+  }
 }
 
 class TemplateSourceClient implements RasterSourceClient {
@@ -115,6 +118,14 @@ class TemplateSourceClient implements RasterSourceClient {
       bounds,
       href: new URL(fillTemplate(this.definition.url, tile), this.baseUrl).href,
     })));
+  }
+
+  firstAssetFor(query: SpatialAssetQuery): Promise<RasterAsset | undefined> {
+    const address = tileAddresses(this.definition, query)[0];
+    return Promise.resolve(address && {
+      bounds: address.bounds,
+      href: new URL(fillTemplate(this.definition.url, address.tile), this.baseUrl).href,
+    });
   }
 }
 
@@ -137,6 +148,14 @@ class S3SourceClient implements RasterSourceClient {
     return assets.filter((asset): asset is RasterAsset => asset !== null);
   }
 
+  async firstAssetFor(query: SpatialAssetQuery): Promise<RasterAsset | undefined> {
+    for (const { bounds, tile } of tileAddresses(this.definition, query)) {
+      const asset = await this.assetFor(fillTemplate(this.definition.key, tile), bounds);
+      if (asset) return asset;
+    }
+    return undefined;
+  }
+
   private assetFor(key: string, bounds: Bounds): Promise<RasterAsset | null> {
     let pending = this.assets.get(key);
     if (!pending) {
@@ -153,10 +172,85 @@ class S3SourceClient implements RasterSourceClient {
   }
 }
 
-export interface SourceClientProvider {
-  create(definition: DataSourceDefinition, baseUrl: URL, fetcher: Fetcher): RasterSourceClient;
-  type: string;
+class StacSourceClient implements RasterSourceClient {
+  private readonly assetBaseUrl?: URL;
+  private readonly endpoint: URL;
+
+  constructor(
+    private readonly definition: StacClientDefinition,
+    baseUrl: URL,
+    private readonly fetcher: Fetcher,
+  ) {
+    this.endpoint = new URL(definition.endpoint, baseUrl);
+    if (!this.endpoint.pathname.endsWith("/")) this.endpoint.pathname += "/";
+    if (definition.assetBaseUrl) {
+      this.assetBaseUrl = new URL(definition.assetBaseUrl, baseUrl);
+      if (!this.assetBaseUrl.pathname.endsWith("/")) this.assetBaseUrl.pathname += "/";
+    }
+  }
+
+  assetsFor(query: SpatialAssetQuery, signal?: AbortSignal): Promise<RasterAsset[]> {
+    return this.search(query, 1_000, signal);
+  }
+
+  async firstAssetFor(query: SpatialAssetQuery, signal?: AbortSignal): Promise<RasterAsset | undefined> {
+    return (await this.search(query, 1, signal))[0];
+  }
+
+  private assetUrl(href: string, id: string): string {
+    if (this.definition.assetTemplate) {
+      const assetId = this.definition.assetIdRemove ? id.replaceAll(this.definition.assetIdRemove, "") : id;
+      return new URL(this.definition.assetTemplate.replace("{id}", encodeURIComponent(assetId)), this.endpoint).href;
+    }
+    if (!href.startsWith("s3://")) return new URL(href, this.endpoint).href;
+    if (!this.assetBaseUrl) throw new Error("A STAC S3 asset requires assetBaseUrl.");
+    return new URL(href.replace(/^s3:\/\/[^/]+\//u, ""), this.assetBaseUrl).href;
+  }
+
+  private async search(query: SpatialAssetQuery, limit: number, signal?: AbortSignal): Promise<RasterAsset[]> {
+    const [west, south, east, north] = query.bounds;
+    const searchableBounds: Bounds = [
+      west === east && east === 180 ? west - 1e-9 : west,
+      south === north && north === 90 ? south - 1e-9 : south,
+      west === east && east < 180 ? east + 1e-9 : east,
+      south === north && north < 90 ? north + 1e-9 : north,
+    ];
+    const url = new URL("search", this.endpoint);
+    url.search = new URLSearchParams({
+      collections: this.definition.collection,
+      bbox: searchableBounds.join(","),
+      limit: String(limit),
+    }).toString();
+    const response = await this.fetcher(url, { signal });
+    if (!response.ok) throw new Error(`STAC search failed with HTTP ${response.status}.`);
+    const collection = record(await response.json(), "STAC feature collection");
+    if (!Array.isArray(collection.features)) throw new Error("STAC features must be an array.");
+    if (limit > 1 && typeof collection.numberMatched === "number" && collection.numberMatched > limit) {
+      throw new Error(`STAC search returned more than ${limit} assets for one terrain request.`);
+    }
+    return collection.features.map((value, index) => {
+      const feature = record(value, `STAC features[${index}]`);
+      if (typeof feature.id !== "string" || feature.id.length === 0) {
+        throw new Error(`STAC features[${index}].id must be a non-empty string.`);
+      }
+      const assets = record(feature.assets, `STAC features[${index}].assets`);
+      const asset = record(assets[this.definition.asset], `STAC features[${index}].assets.${this.definition.asset}`);
+      if (typeof asset.href !== "string" || asset.href.length === 0) {
+        throw new Error(`STAC features[${index}] asset href must be a non-empty string.`);
+      }
+      return {
+        bounds: orderedBounds(feature.bbox, `STAC features[${index}].bbox`),
+        href: this.assetUrl(asset.href, feature.id),
+      };
+    });
+  }
 }
+
+export type SourceClientProvider = DriverProvider<
+  DataSourceDefinition,
+  [baseUrl: URL, fetcher: Fetcher],
+  RasterSourceClient
+>;
 
 export type SourceClientFactory = (definition: DataSourceDefinition, baseUrl: URL) => RasterSourceClient;
 
@@ -165,7 +259,7 @@ const BUILT_IN_PROVIDERS: readonly SourceClientProvider[] = [
     type: "url",
     create: (definition, baseUrl) => {
       const parsed = urlDefinition(definition);
-      return new UrlSourceClient({ bounds: parsed.bounds, href: new URL(parsed.url, baseUrl).href });
+      return new UrlSourceClient({ href: new URL(parsed.url, baseUrl).href });
     },
   },
   {
@@ -176,20 +270,16 @@ const BUILT_IN_PROVIDERS: readonly SourceClientProvider[] = [
     type: "s3",
     create: (definition, baseUrl, fetcher) => new S3SourceClient(s3Definition(definition), baseUrl, fetcher),
   },
+  {
+    type: "stac",
+    create: (definition, baseUrl, fetcher) => new StacSourceClient(stacDefinition(definition), baseUrl, fetcher),
+  },
 ];
 
 export function createSourceClientFactory(
   fetcher: Fetcher = fetch,
   extensions: readonly SourceClientProvider[] = [],
 ): SourceClientFactory {
-  const providers = new Map<string, SourceClientProvider>();
-  for (const provider of [...BUILT_IN_PROVIDERS, ...extensions]) {
-    if (providers.has(provider.type)) throw new Error(`Duplicate data source client ${provider.type}.`);
-    providers.set(provider.type, provider);
-  }
-  return (definition, baseUrl) => {
-    const provider = providers.get(definition.type);
-    if (!provider) throw new Error(`Unsupported data source client ${definition.type}.`);
-    return provider.create(definition, baseUrl, fetcher);
-  };
+  const create = createDriverFactory([...BUILT_IN_PROVIDERS, ...extensions], "data source client");
+  return (definition, baseUrl) => create(definition, baseUrl, fetcher);
 }

@@ -1,8 +1,10 @@
 import { fromArrayBuffer, fromUrl, type GeoTIFFImage } from "geotiff";
-import { bilinear, type Bounds } from "../domain/geo.ts";
+import { bilinear, intersectsBounds, type Bounds } from "../domain/geo.ts";
 import type {
   DataAdapterDefinition, ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
 } from "./protocols.ts";
+import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
+import { optionalBoolean } from "../common/validation.ts";
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
@@ -31,17 +33,11 @@ function extentMatches(first: Bounds, second: Bounds): boolean {
   return first.every((value, index) => Math.abs(value - (second[index] ?? Number.NaN)) < 1e-6);
 }
 
-function optionalBoolean(definition: DataAdapterDefinition, property: string): boolean | undefined {
-  const value = definition[property];
-  if (value === undefined || typeof value === "boolean") return value;
-  throw new Error(`${definition.type}.${property} must be a boolean.`);
-}
-
 function geoTiffDefinition(definition: DataAdapterDefinition): GeoTiffAdapterDefinition {
   return {
     type: "geotiff",
-    wholeFile: optionalBoolean(definition, "wholeFile"),
-    zeroIsNoData: optionalBoolean(definition, "zeroIsNoData"),
+    wholeFile: optionalBoolean(definition.wholeFile, "geotiff.wholeFile"),
+    zeroIsNoData: optionalBoolean(definition.zeroIsNoData, "geotiff.zeroIsNoData"),
   };
 }
 
@@ -49,6 +45,13 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   private readonly images = new Map<string, Promise<GeoTIFFImage>>();
 
   constructor(private readonly definition: GeoTiffAdapterDefinition) {}
+
+  async covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted();
+    const extent = (await this.imageFor(asset.href)).getBoundingBox() as Bounds;
+    signal?.throwIfAborted();
+    return intersectsBounds(extent, bounds);
+  }
 
   async loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array> {
     const image = await this.imageFor(asset.href);
@@ -121,10 +124,7 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   }
 }
 
-export interface RasterAdapterProvider {
-  create(definition: DataAdapterDefinition): RasterAdapter;
-  type: string;
-}
+export type RasterAdapterProvider = DriverProvider<DataAdapterDefinition, [], RasterAdapter>;
 
 export type RasterAdapterFactory = (definition: DataAdapterDefinition) => RasterAdapter;
 
@@ -136,16 +136,7 @@ const BUILT_IN_PROVIDERS: readonly RasterAdapterProvider[] = [{
 export function createRasterAdapterFactory(
   extensions: readonly RasterAdapterProvider[] = [],
 ): RasterAdapterFactory {
-  const providers = new Map<string, RasterAdapterProvider>();
-  for (const provider of [...BUILT_IN_PROVIDERS, ...extensions]) {
-    if (providers.has(provider.type)) throw new Error(`Duplicate raster adapter ${provider.type}.`);
-    providers.set(provider.type, provider);
-  }
-  return definition => {
-    const provider = providers.get(definition.type);
-    if (!provider) throw new Error(`Unsupported raster adapter ${definition.type}.`);
-    return provider.create(definition);
-  };
+  return createDriverFactory([...BUILT_IN_PROVIDERS, ...extensions], "raster adapter");
 }
 
 export const createRasterAdapter = createRasterAdapterFactory();

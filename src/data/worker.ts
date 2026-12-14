@@ -25,10 +25,14 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
       const result = { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
       post({ id: request.id, ok: true, result }, [result.heights.buffer]);
-    } else {
+    } else if (request.operation === "sample") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.sample(request.arguments[0], controller.signal);
       post({ id: request.id, ok: true, result }, [result.values.buffer, result.provenance.buffer]);
+    } else {
+      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const result = await terrain.match(request.arguments[0], controller.signal);
+      post({ id: request.id, ok: true, result });
     }
   } catch (error) {
     if (!controller.signal.aborted) {

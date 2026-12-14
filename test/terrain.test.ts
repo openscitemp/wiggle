@@ -29,7 +29,7 @@ function manifestWithSources(count: number): TerrainManifest {
       resolutionArcMinutes: 180,
       width: 2,
       height: 1,
-      client: { type: "url", bounds: [-180, -90, 180, 90], url: "overview.tif" },
+      client: { type: "url", url: "overview.tif" },
       adapter: { type: "geotiff" },
     },
     sources: Array.from({ length: count }, (_, index) => ({
@@ -37,7 +37,7 @@ function manifestWithSources(count: number): TerrainManifest {
       citationUrl: `https://example.test/${index + 1}`,
       arcSeconds: 1,
       probe: [0, 0] as [number, number],
-      client: { type: "url" as const, bounds: [-180, -90, 180, 90] as const, url: `detail-${index + 1}.tif` },
+      client: { type: "url" as const, url: `detail-${index + 1}.tif` },
       adapter: { type: "geotiff" as const },
     })),
   };
@@ -55,8 +55,10 @@ function fakeDependencies(manifest: TerrainManifest, valueAtSource: number): Ter
   };
   const sourceClientFactory = (definition: DataSourceDefinition): RasterSourceClient => ({
     assetsFor: () => Promise.resolve([asset(definition)]),
+    firstAssetFor: () => Promise.resolve(asset(definition)),
   });
   const adapterFactory = (_definition: DataAdapterDefinition): RasterAdapter => ({
+    covers: () => Promise.resolve(true),
     loadGrid: () => Promise.resolve(Float32Array.of(-100, 100)),
     samplerFor: raster => Promise.resolve(() => raster.href.endsWith(`detail-${valueAtSource}.tif`)
       ? valueAtSource : Number.NaN),
@@ -77,6 +79,8 @@ void test("the public terrain manifest is a valid global catalogue", () => {
   assert.equal(manifest.overview.width * manifest.overview.resolutionArcMinutes, 360 * 60);
   assert.equal(manifest.overview.height * manifest.overview.resolutionArcMinutes, 180 * 60);
   assert.ok(manifest.sources.some(source => source.name === "Copernicus GLO-30"));
+  assert.ok(sources.every(source => source.client.bounds === undefined),
+    "dataset references must not contain project coverage bounds");
   assert.ok(manifest.sources.every(source => source.client.type !== "s3"
     || (typeof source.client.endpoint === "string" && source.client.endpoint.startsWith("https://"))));
   assert.ok(sources.every(source => source.citationUrl.startsWith("https://doi.org/10.")),
@@ -105,11 +109,41 @@ void test("an S3 client discovers exact public tiles on demand and reuses the lo
   assert.equal(requests, 1);
 });
 
+void test("a STAC client resolves the current viewport to public mirrored assets", async () => {
+  let requested: URL | undefined;
+  const factory = createSourceClientFactory(request => {
+    requested = new URL(request instanceof Request ? request.url : request);
+    return Promise.resolve(new Response(JSON.stringify({
+      type: "FeatureCollection",
+      numberMatched: 1,
+      features: [{
+        id: "Copernicus_DSM_COG_10_N46_00_E008_00_DEM",
+        bbox: [7.999, 46, 9, 47],
+        assets: { data: { href: "s3://upstream/tile.tif" } },
+      }],
+    })));
+  });
+  const client = factory({
+    type: "stac",
+    endpoint: "https://catalog.example.test/v1/",
+    collection: "global-dem",
+    asset: "data",
+    assetIdRemove: "_COG",
+    assetTemplate: "https://mirror.example.test/{id}.tif",
+  }, new URL("https://example.test/manifests/terrain.json"));
+  const asset = await client.firstAssetFor({ bounds: [8, 46.5, 8, 46.5] });
+  assert.equal(requested?.searchParams.get("collections"), "global-dem");
+  assert.equal(requested?.searchParams.get("bbox"), "8,46.5,8.000000001,46.500000001");
+  assert.equal(asset?.href,
+    "https://mirror.example.test/Copernicus_DSM_10_N46_00_E008_00_DEM.tif");
+  assert.deepEqual(asset?.bounds, [7.999, 46, 9, 47]);
+});
+
 void test("registered drivers validate their own configuration", () => {
   const baseUrl = new URL("https://example.test/manifests/terrain.json");
   assert.throws(
-    () => createSourceClientFactory()({ type: "url", url: "terrain.tif" }, baseUrl),
-    /url\.bounds must contain four finite coordinates/u,
+    () => createSourceClientFactory()({ type: "url" }, baseUrl),
+    /url\.url must be a non-empty string/u,
   );
   assert.throws(
     () => createRasterAdapterFactory()({ type: "geotiff", wholeFile: "yes" }),
@@ -139,12 +173,17 @@ void test("new source clients and raster adapters register without changing the 
             href: `https://example.test/${asset}.bin`,
           }]);
         },
+        firstAssetFor: query => {
+          requests.push(query);
+          return Promise.resolve({ bounds: [-180, -90, 180, 90], href: `https://example.test/${asset}.bin` });
+        },
       };
     },
   }]);
   const adapterFactory = createRasterAdapterFactory([{
     type: "fixture-raster",
     create: () => ({
+      covers: () => Promise.resolve(true),
       loadGrid: () => Promise.resolve(Float32Array.of(-100, 100)),
       samplerFor: asset => Promise.resolve(() => asset.href.endsWith("/detail.bin") ? 42 : Number.NaN),
     }),
@@ -164,6 +203,24 @@ void test("new source clients and raster adapters register without changing the 
     { bounds: [-180, -90, 180, 90] },
     { bounds: [0, 0, 0, 0] },
   ]);
+});
+
+void test("terrain matching refuses detail finer than enabled data can provide", async () => {
+  const manifest = manifestWithSources(1);
+  const terrain = await TerrainDataset.load(
+    new URL("https://example.test/manifests/terrain.json"),
+    fakeDependencies(manifest, 1),
+  );
+  assert.deepEqual(await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 1 }), {
+    resolutionArcSeconds: 1,
+    sourceIndex: 1,
+  });
+  assert.equal(await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0.5 }), null);
+  await assert.rejects(terrain.sample({
+    longitudes: Float64Array.of(0),
+    latitudes: Float64Array.of(0),
+    spacingArcSeconds: 0.5,
+  }), /No enabled terrain dataset can provide/u);
 });
 
 void test("the standard sample protocol preserves provenance beyond 255 sources", async () => {

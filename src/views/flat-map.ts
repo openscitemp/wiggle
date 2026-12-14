@@ -8,7 +8,7 @@ import Point from "ol/geom/Point.js";
 import Polygon from "ol/geom/Polygon.js";
 import VectorLayer from "ol/layer/Vector.js";
 import WebGLTileLayer from "ol/layer/WebGLTile.js";
-import { get as getProjection, getPointResolution, transform } from "ol/proj.js";
+import { get as getProjection, getPointResolution, transform, transformExtent } from "ol/proj.js";
 import { register as registerProjection } from "ol/proj/proj4.js";
 import DataTileSource from "ol/source/DataTile.js";
 import VectorSource from "ol/source/Vector.js";
@@ -63,6 +63,8 @@ export class FlatMapView {
   private extent: Extent = WORLD;
   private fitResolution = Number.POSITIVE_INFINITY;
   private readonly map: Map;
+  private matchRequest?: AbortController;
+  private maximumZoom = 17;
   private projection = GEOGRAPHIC;
   private readonly relief: WebGLTileLayer;
   private readonly selection: Feature<Point>;
@@ -153,6 +155,7 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
+      void this.constrainZoom();
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -175,9 +178,11 @@ export class FlatMapView {
     const next = views[name];
     if (!next) throw new Error(`Unknown map projection: ${name}`);
     const [projection, extent] = next;
+    this.matchRequest?.abort();
     for (const feature of this.annotations.getFeatures()) feature.getGeometry()?.transform(this.projection, projection);
     this.projection = projection;
     this.extent = extent;
+    this.maximumZoom = 17;
     const selectedProjection = getProjection(projection);
     if (!selectedProjection) throw new Error(`OpenLayers is missing ${projection}.`);
     const metersPerUnit = selectedProjection.getMetersPerUnit();
@@ -200,6 +205,9 @@ export class FlatMapView {
     if (!size?.every(dimension => dimension > 24)) return;
     const view = this.map.getView();
     this.fitResolution = view.getResolutionForExtent(this.extent, size.map(dimension => dimension - 24));
+    const fitZoom = view.getZoomForResolution(this.fitResolution) ?? view.getMinZoom();
+    view.setMinZoom(fitZoom);
+    if (view.getMaxZoom() < fitZoom) view.setMaxZoom(fitZoom);
     view.setCenter([0, 0]);
     view.setResolution(this.fitResolution);
   }
@@ -226,5 +234,37 @@ export class FlatMapView {
       this.detail.updateStyleVariables({ water: waterLevel });
     }
     this.selection.getGeometry()?.setCoordinates(transform(coordinates(selection), GEOGRAPHIC, this.projection));
+  }
+
+  private async constrainZoom(): Promise<void> {
+    const size = this.map.getSize();
+    const view = this.map.getView();
+    const center = view.getCenter();
+    const resolution = view.getResolution();
+    const zoom = view.getZoom();
+    if (!size || center === undefined || resolution === undefined || zoom === undefined) return;
+    const geographic = transformExtent(view.calculateExtent(size), this.projection, GEOGRAPHIC, 8);
+    const bounds: Bounds = [
+      Math.max(-180, geographic[0] ?? -180),
+      Math.max(-90, geographic[1] ?? -90),
+      Math.min(180, geographic[2] ?? 180),
+      Math.min(90, geographic[3] ?? 90),
+    ];
+    this.matchRequest?.abort();
+    const request = this.matchRequest = new AbortController();
+    try {
+      const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
+      if (!match || request !== this.matchRequest) return;
+      const metres = getPointResolution(view.getProjection(), resolution, center, "m");
+      const nativeMetres = match.resolutionArcSeconds * METERS_PER_DEGREE / 3_600;
+      const maximum = Math.max(view.getMinZoom(), zoom + Math.log2(metres / nativeMetres));
+      if (Math.abs(maximum - this.maximumZoom) > 1e-3) {
+        this.maximumZoom = maximum;
+        view.setMaxZoom(maximum);
+      }
+      if ((view.getZoom() ?? maximum) > maximum) view.setZoom(maximum);
+    } catch (error) {
+      if (!request.signal.aborted) throw error;
+    }
   }
 }
