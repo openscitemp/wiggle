@@ -5,7 +5,10 @@ import type {
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
 
-type PendingRequest = (error: Error | null, result?: unknown) => void;
+interface PendingRequest {
+  finish(error: Error | null, result?: unknown): void;
+  progress(percentage: number): void;
+}
 
 class WorkerTerrain extends TerrainGrid implements TerrainModel {
   readonly maxWaterLevel: number;
@@ -52,11 +55,13 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
 
   worker.addEventListener("message", (event: MessageEvent<WorkerResponse>) => {
     const response = event.data;
-    pending.get(response.id)?.(response.ok ? null : new Error(response.error), response.ok ? response.result : undefined);
+    const request = pending.get(response.id);
+    if ("progress" in response) request?.progress(response.progress);
+    else request?.finish(response.ok ? null : new Error(response.error), response.ok ? response.result : undefined);
   });
   const fail = (event: ErrorEvent): void => {
     failure = new Error(event.message || "The terrain worker stopped.");
-    for (const finish of pending.values()) finish(failure);
+    for (const request of pending.values()) request.finish(failure);
     worker.terminate();
   };
   worker.addEventListener("error", fail);
@@ -67,7 +72,7 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
     args: WorkerOperations[Operation]["arguments"],
     signal?: AbortSignal,
   ): Promise<WorkerOperations[Operation]["result"]> {
-    return track(() => new Promise((resolve, reject) => {
+    return track(progress => new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
         reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled.")));
         return;
@@ -83,7 +88,7 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
         if (error) reject(error);
         else resolve(value as WorkerOperations[Operation]["result"]);
       };
-      pending.set(id, finish);
+      pending.set(id, { finish, progress });
       signal?.addEventListener("abort", abort, { once: true });
       worker.postMessage({ id, operation, arguments: args });
     }));

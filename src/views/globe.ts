@@ -35,6 +35,7 @@ export class GlobeView {
   private readonly marker: HTMLElement;
   private matchRequest?: AbortController;
   private minimumZoomDistance = MIN_ZOOM_DISTANCE;
+  private minimumZoomResolution: number;
   private ready?: Promise<void>;
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
@@ -49,9 +50,11 @@ export class GlobeView {
     private readonly landmarks: GeoPoint[],
     private readonly select: (point: GeoPoint) => void,
     private readonly track: LoadTracker,
+    private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
   ) {
     this.marker = required(target, "#globe-marker");
     this.error = required(target, "#globe-error");
+    this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
@@ -105,6 +108,7 @@ export class GlobeView {
 
   reset(): void {
     this.center = HOME;
+    this.detailLimit(false, 0);
     if (!this.widget || !this.cesium || !this.ellipsoid) return;
     this.widget.camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
       HOME.longitude, HOME.latitude, HOME_HEIGHT, this.ellipsoid,
@@ -119,12 +123,14 @@ export class GlobeView {
     const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
     const distance = Math.max(this.minimumZoomDistance, (position.height - ground) / factor);
     camera.zoomIn(position.height - Math.min(HOME_HEIGHT, ground + distance));
+    this.detailLimit(distance <= this.minimumZoomDistance * 1.01, this.minimumZoomResolution);
     scene.requestRender();
   }
 
   sourcesChanged(): void {
     if (!this.widget || !this.cesium || !this.tilingScheme) return;
     this.widget.scene.globe.terrainProvider = this.createTerrainProvider();
+    this.detailLimit(false, 0);
     void this.constrainZoom();
   }
 
@@ -269,19 +275,26 @@ export class GlobeView {
         this.terrain.match({ bounds: viewport, spacingArcSeconds: 0 }, request.signal)));
       const match = matches.filter(value => value !== null)
         .toSorted((first, second) => first.resolutionArcSeconds - second.resolutionArcSeconds)[0];
-      if (!match || request !== this.matchRequest) return;
+      if (!match || request !== this.matchRequest) {
+        this.detailLimit(false, 0);
+        return;
+      }
       const frustum = camera.frustum;
       const fieldOfView = ("fovy" in frustum ? frustum.fovy : undefined) ?? Math.PI / 3;
       this.minimumZoomDistance = Math.max(MIN_ZOOM_DISTANCE,
         match.resolutionArcSeconds * METRES_PER_ARC_SECOND * scene.canvas.clientHeight
           / (2 * Math.tan(fieldOfView / 2)));
+      this.minimumZoomResolution = match.resolutionArcSeconds;
       scene.screenSpaceCameraController.minimumZoomDistance = this.minimumZoomDistance;
       const position = camera.positionCartographic;
       const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
-      if (position.height - ground < this.minimumZoomDistance) {
-        camera.zoomOut(this.minimumZoomDistance - (position.height - ground));
+      let distance = position.height - ground;
+      if (distance < this.minimumZoomDistance) {
+        camera.zoomOut(this.minimumZoomDistance - distance);
+        distance = this.minimumZoomDistance;
         scene.requestRender();
       }
+      this.detailLimit(distance <= this.minimumZoomDistance * 1.01, match.resolutionArcSeconds);
     } catch (error) {
       if (!request.signal.aborted) throw error;
     }

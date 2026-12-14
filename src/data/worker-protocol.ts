@@ -29,5 +29,6 @@ export type WorkerRequest = {
 }[keyof WorkerOperations] | { id: number; operation: "cancel" };
 
 export type WorkerResponse =
+  | { id: number; progress: number }
   | { id: number; ok: false; error: string }
   | { id: number; ok: true; result: ElevationFrame | SourceState[] | TerrainBootstrap | TerrainMatch | null };

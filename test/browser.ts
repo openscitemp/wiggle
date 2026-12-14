@@ -125,7 +125,10 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  const loading = page.getByRole("progressbar", { name: "Loading terrain" });
+  assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
+  await loading.waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#loading-percent").innerText(), "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
@@ -134,10 +137,11 @@ try {
   const menu = page.locator("#widget-menu");
   await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
+  await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator("#widget-stack .widget:not([hidden])").evaluateAll(
     widgets => widgets.map(widget => widget.id),
-  ), ["inspect-widget", "water-widget"]);
+  ), ["inspect-widget", "water-widget", "navigation-widget"]);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
   await sourceToggle.uncheck();
   await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
@@ -148,14 +152,16 @@ try {
   await page.getByLabel("Water level in metres").press("Tab");
   assert.equal(await page.locator("#sample-status").innerText(), "Submerged");
 
-  await page.locator("#zoom-in").evaluate((button: HTMLButtonElement) => {
-    for (let index = 0; index < 30; index++) button.click();
-  });
-  await settled(page);
-  await page.locator("#zoom-out").evaluate((button: HTMLButtonElement) => {
-    for (let index = 0; index < 30; index++) button.click();
-  });
-  await settled(page);
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  for (let index = 0; index < 30; index++) {
+    await zoomIn.click();
+    await settled(page);
+  }
+  const detailLimit = page.locator("#detail-limit");
+  await detailLimit.waitFor({ state: "visible" });
+  assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await detailLimit.waitFor({ state: "hidden" });
 
   await chooseView(page, "Cross-section");
   await page.locator("#profile").waitFor({ state: "visible" });

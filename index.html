@@ -20,7 +20,11 @@
     <div id="section-panel" class="section-panel" hidden>
       <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
     </div>
-    <progress id="loading" aria-label="Loading terrain"></progress>
+    <div id="loading" class="loading-indicator">
+      <progress id="loading-progress" aria-label="Loading terrain" max="100" value="0"></progress>
+      <output id="loading-percent" for="loading-progress">0%</output>
+    </div>
+    <p id="detail-limit" class="detail-limit" role="status" aria-live="polite" hidden>Maximum detail reached</p>
     <p id="error" class="error" role="alert" hidden></p>
 
     <header class="toolbar">

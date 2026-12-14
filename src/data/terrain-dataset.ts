@@ -3,7 +3,7 @@ import { createRasterAdapterFactory, type RasterAdapterFactory } from "./geotiff
 import { parseManifest } from "./manifest.ts";
 import type {
   ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
-  SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
+  ProgressReporter, SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
 
@@ -74,6 +74,10 @@ function intersects(asset: RasterAsset, bounds: Bounds): boolean {
   return asset.bounds === undefined || intersectsBounds(asset.bounds, bounds);
 }
 
+function completedPercentage(index: number, total: number): number {
+  return 100 * (index + 1) / total;
+}
+
 export class TerrainDataset extends TerrainGrid implements TerrainModel {
   readonly maxWaterLevel: number;
   readonly minWaterLevel: number;
@@ -111,7 +115,11 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     this.maxWaterLevel = 1_000 * Math.ceil(maximum / 1_000);
   }
 
-  static async load(url: URL, dependencies?: Partial<TerrainDependencies>): Promise<TerrainDataset> {
+  static async load(
+    url: URL,
+    dependencies?: Partial<TerrainDependencies>,
+    progress?: ProgressReporter,
+  ): Promise<TerrainDataset> {
     const fetcher = dependencies?.fetcher ?? fetch;
     const resolved: TerrainDependencies = {
       fetcher,
@@ -123,48 +131,62 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     if (!response.ok) throw new Error("The terrain manifest could not be loaded.");
     const payload: unknown = await response.json();
     const manifest = parseManifest(payload);
+    progress?.(33);
     const client = resolved.sourceClientFactory(manifest.overview.client, url);
     const assets = await client.assetsFor({ bounds: WORLD });
     const asset = assets[0];
     if (!asset) throw new Error("The terrain overview source returned no asset.");
+    progress?.(67);
     const adapter = resolved.adapterFactory(manifest.overview.adapter);
     const heights = await adapter.loadGrid(asset, {
       bounds: WORLD,
       width: manifest.overview.width,
       height: manifest.overview.height,
     });
+    progress?.(100);
     return new TerrainDataset(manifest, heights, resolved, url);
   }
 
-  async match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null> {
+  async match(
+    request: TerrainMatchRequest,
+    signal?: AbortSignal,
+    progress?: ProgressReporter,
+  ): Promise<TerrainMatch | null> {
     validateMatch(request);
     if (request.spacingArcSeconds >= this.overview.arcSeconds && request.spacingArcSeconds > 0) {
+      progress?.(100);
       return { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 };
     }
-    for (const layer of this.candidates(request.spacingArcSeconds)) {
+    const candidates = this.candidates(request.spacingArcSeconds);
+    for (const [index, layer] of candidates.entries()) {
       try {
         const asset = await layer.client.firstAssetFor({ bounds: request.bounds }, signal);
         if (!asset || !intersects(asset, request.bounds)) {
           this.succeeded(layer);
+          progress?.(completedPercentage(index, candidates.length));
           continue;
         }
         if (asset.bounds === undefined && !await layer.adapter.covers(asset, request.bounds, signal)) {
           this.succeeded(layer);
+          progress?.(completedPercentage(index, candidates.length));
           continue;
         }
         this.succeeded(layer);
+        progress?.(100);
         return { resolutionArcSeconds: layer.definition.arcSeconds, sourceIndex: layer.provenance };
       } catch (error) {
         if (signal?.aborted) throw error;
         this.failed(layer);
+        progress?.(completedPercentage(index, candidates.length));
       }
     }
+    progress?.(100);
     return request.spacingArcSeconds === 0
       ? { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 }
       : null;
   }
 
-  async sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame> {
+  async sample(query: ElevationQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {
     validateQuery(query);
     const requestedBounds = queryBounds(query);
     const width = query.longitudes.length;
@@ -172,13 +194,15 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     const provenance = new Uint16Array(values.length);
     let missing = values.length;
     let matched = query.spacingArcSeconds >= this.overview.arcSeconds && query.spacingArcSeconds > 0;
-    for (const layer of matched ? [] : this.candidates(query.spacingArcSeconds)) {
+    const candidates = matched ? [] : this.candidates(query.spacingArcSeconds);
+    for (const [layerIndex, layer] of candidates.entries()) {
       let assets: readonly RasterAsset[];
       try {
         assets = await layer.client.assetsFor({ bounds: requestedBounds }, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
         this.failed(layer);
+        progress?.(completedPercentage(layerIndex, candidates.length));
         continue;
       }
       let failed = false;
@@ -220,8 +244,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
       }
       if (failed) this.failed(layer);
       else this.succeeded(layer);
+      progress?.(missing === 0 ? 100 : completedPercentage(layerIndex, candidates.length));
       if (missing === 0) break;
     }
+    progress?.(100);
     if (!matched && query.spacingArcSeconds > 0) {
       throw new Error(`No enabled terrain dataset can provide ${query.spacingArcSeconds} arc-second detail in this view.`);
     }

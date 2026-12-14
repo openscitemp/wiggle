@@ -241,8 +241,14 @@ void test("the injected transport reaches raster adapters", async () => {
       headers: { "content-range": `bytes ${start}-${end}/${raster.byteLength}` },
     }));
   };
-  const terrain = await TerrainDataset.load(new URL("https://example.test/manifests/terrain.json"), { fetcher });
+  const progress: number[] = [];
+  const terrain = await TerrainDataset.load(
+    new URL("https://example.test/manifests/terrain.json"),
+    { fetcher },
+    percentage => progress.push(percentage),
+  );
   assert.deepEqual(Array.from(terrain.heights), [-100, 100]);
+  assert.deepEqual(progress, [33, 67, 100]);
   assert.equal(requests[0], "https://example.test/manifests/terrain.json");
   assert.ok(requests.slice(1).every(url => url === "https://example.test/manifests/overview.tif"));
   assert.ok(ranges.length > 0);
@@ -298,7 +304,13 @@ void test("failed sources back off while enabled fallback data remains usable", 
     adapterFactory,
     fetcher: () => Promise.resolve(new Response(JSON.stringify(manifest))),
   });
-  assert.equal((await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0 }))?.sourceIndex, 2);
+  const progress: number[] = [];
+  assert.equal((await terrain.match(
+    { bounds: [0, 0, 0, 0], spacingArcSeconds: 0 },
+    undefined,
+    percentage => progress.push(percentage),
+  ))?.sourceIndex, 2);
+  assert.deepEqual(progress, [50, 100]);
   assert.deepEqual((await terrain.sourceStates())[0], {
     sourceIndex: 1,
     enabled: true,

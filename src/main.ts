@@ -45,6 +45,10 @@ function coordinate(value: number, negative: string, positive: string): string {
   return `${Math.abs(value).toFixed(2)}° ${value < 0 ? negative : positive}`;
 }
 
+function resolutionText(arcSeconds: number): string {
+  return arcSeconds < 60 ? `${arcSeconds}″` : `${arcSeconds / 60}′`;
+}
+
 function isView(value: string | undefined): value is ViewName {
   return value === "flat" || value === "globe" || value === "section";
 }
@@ -65,9 +69,16 @@ function start(terrain: TerrainModel): void {
   const sourceLink = required<HTMLAnchorElement>("sample-source");
   const surface = required<HTMLElement>("sample-surface");
   const notice = required<HTMLElement>("sample-notice");
+  const detailLimit = required<HTMLElement>("detail-limit");
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
-  const flat = new FlatMapView(required("flat-map"), terrain, landmarks, select);
-  const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad);
+  const limits = {
+    flat: { reached: false, resolutionArcSeconds: 0 },
+    globe: { reached: false, resolutionArcSeconds: 0 },
+  };
+  const flat = new FlatMapView(required("flat-map"), terrain, landmarks, select,
+    (reached, resolutionArcSeconds) => setDetailLimit("flat", reached, resolutionArcSeconds));
+  const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
+    (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
@@ -87,6 +98,19 @@ function start(terrain: TerrainModel): void {
   }
   landmarks.forEach((landmark, index) => place.add(new Option(landmark.name, String(index))));
   place.value = "0";
+
+  function setDetailLimit(view: "flat" | "globe", reached: boolean, resolutionArcSeconds: number): void {
+    limits[view] = { reached, resolutionArcSeconds };
+    if (mode === view) renderDetailLimit();
+  }
+
+  function renderDetailLimit(): void {
+    const limit = mode === "section" ? undefined : limits[mode];
+    if (limit) {
+      detailLimit.textContent = `Maximum detail reached · ${resolutionText(limit.resolutionArcSeconds)}`;
+    }
+    detailLimit.hidden = !limit?.reached;
+  }
 
   function selectedReading(): Reading {
     const needsDetail = terrain.sources.length > 1 && (mode === "section" || !inspector.hidden);
@@ -115,7 +139,7 @@ function start(terrain: TerrainModel): void {
     frame = 0;
     const { longitude, latitude } = selection;
     const { elevation, source } = selectedReading();
-    const resolution = source.arcSeconds < 60 ? `${source.arcSeconds}″` : `${source.arcSeconds / 60}′`;
+    const resolution = resolutionText(source.arcSeconds);
     const clearance = elevation - waterLevel;
     const distance = Math.abs(clearance);
     required("coordinates").textContent = `${coordinate(latitude, "S", "N")}, ${coordinate(longitude, "W", "E")}`;
@@ -148,6 +172,7 @@ function start(terrain: TerrainModel): void {
 
   function changeView(next: ViewName): void {
     mode = next;
+    renderDetailLimit();
     if (next === "section" && (selection.latitude !== ATLANTIC.latitude
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) select(landmarks[0]);
     if (next === "section") {

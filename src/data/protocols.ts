@@ -125,7 +125,8 @@ export interface TerrainMatch {
   sourceIndex: number;
 }
 
-export type LoadTracker = <Result>(load: () => Promise<Result>) => Promise<Result>;
+export type ProgressReporter = (percentage: number) => void;
+export type LoadTracker = <Result>(load: (progress: ProgressReporter) => Promise<Result>) => Promise<Result>;
 
 export interface TerrainModel {
   readonly heights: Float32Array;

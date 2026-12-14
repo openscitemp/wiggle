@@ -75,6 +75,7 @@ export class FlatMapView {
     private readonly terrain: TerrainModel,
     landmarks: GeoPoint[],
     select: (point: GeoPoint) => void,
+    private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
   ) {
     const { width, height } = terrain.info;
     const overview = new DataTileSource({
@@ -183,6 +184,7 @@ export class FlatMapView {
     this.projection = projection;
     this.extent = extent;
     this.maximumZoom = 17;
+    this.detailLimit(false, 0);
     const selectedProjection = getProjection(projection);
     if (!selectedProjection) throw new Error(`OpenLayers is missing ${projection}.`);
     const metersPerUnit = selectedProjection.getMetersPerUnit();
@@ -210,6 +212,7 @@ export class FlatMapView {
     if (view.getMaxZoom() < fitZoom) view.setMaxZoom(fitZoom);
     view.setCenter([0, 0]);
     view.setResolution(this.fitResolution);
+    this.detailLimit(false, 0);
   }
 
   zoom(factor: number): void {
@@ -230,6 +233,7 @@ export class FlatMapView {
     this.detail.getSource()?.clear();
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
+    this.detailLimit(false, 0);
     void this.constrainZoom();
   }
 
@@ -261,7 +265,10 @@ export class FlatMapView {
     const request = this.matchRequest = new AbortController();
     try {
       const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
-      if (!match || request !== this.matchRequest) return;
+      if (!match || request !== this.matchRequest) {
+        this.detailLimit(false, 0);
+        return;
+      }
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       const nativeMetres = match.resolutionArcSeconds * METERS_PER_DEGREE / 3_600;
       const maximum = Math.max(view.getMinZoom(), zoom + Math.log2(metres / nativeMetres));
@@ -269,7 +276,12 @@ export class FlatMapView {
         this.maximumZoom = maximum;
         view.setMaxZoom(maximum);
       }
-      if ((view.getZoom() ?? maximum) > maximum) view.setZoom(maximum);
+      const constrainedMaximum = view.getMaxZoom();
+      if ((view.getZoom() ?? constrainedMaximum) > constrainedMaximum) view.setZoom(constrainedMaximum);
+      this.detailLimit(
+        (view.getZoom() ?? constrainedMaximum) >= constrainedMaximum - 0.01,
+        match.resolutionArcSeconds,
+      );
     } catch (error) {
       if (!request.signal.aborted) throw error;
     }
