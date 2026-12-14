@@ -1,9 +1,11 @@
-import { FieldError, type ScalarTile, type ScientificFieldService } from "../fields/protocols.ts";
+import { FieldError, type ScientificFieldService } from "../fields/protocols.ts";
+import { scenarioInterval } from "./calendar.ts";
+import { ScenarioForcingProvider } from "./forcing.ts";
 import type { ScenarioDefinition, ScenarioFactory, ScenarioModel, ScenarioResult, ScenarioService, ScenarioStep } from "./protocols.ts";
 
 interface Slot {
   current?: AbortController;
-  definition: ScenarioDefinition;
+  forcing: ScenarioForcingProvider;
   epoch: number;
   lifetime: AbortController;
   model: ScenarioModel;
@@ -32,10 +34,11 @@ export class ScenarioManager implements ScenarioService {
     definition = structuredClone(definition);
     this.opening++;
     try {
+      const forcing = new ScenarioForcingProvider(this.fields, definition);
       const model = await factory(definition, signal);
       if (signal?.aborted) { model.close(); signal.throwIfAborted(); }
       const scenarioId = ++this.nextId;
-      this.slots.set(scenarioId, { definition, epoch: 0, lifetime: new AbortController(), model, tail: Promise.resolve() });
+      this.slots.set(scenarioId, { forcing, epoch: 0, lifetime: new AbortController(), model, tail: Promise.resolve() });
       return { metadata: model.metadata, scenarioId };
     } finally { this.opening--; }
   }
@@ -43,27 +46,19 @@ export class ScenarioManager implements ScenarioService {
   advance(scenarioId: number, step: ScenarioStep, signal?: AbortSignal): Promise<ScenarioResult> {
     const slot = this.slot(scenarioId);
     const epoch = slot.epoch;
-    const date = Date.parse(step.date);
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/u.test(step.date) || !Number.isFinite(date)
-      || new Date(date).toISOString().replace(".000Z", "Z") !== step.date
-      || !Number.isSafeInteger(step.hours) || step.hours < 1 || step.hours > 24) {
-      return Promise.reject(new FieldError("invalid-request", "A scenario step needs an exact UTC hour and 1 to 24 hours."));
-    }
+    step = structuredClone(step);
+    try { scenarioInterval(step); }
+    catch (error) { return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
     return this.enqueue(slot, async () => {
       if (epoch !== slot.epoch) throw new FieldError("cancelled", "The scenario was reset before this step began.");
       const current = slot.current = new AbortController();
       const combined = AbortSignal.any([slot.lifetime.signal, current.signal, ...(signal ? [signal] : [])]);
       try {
         combined.throwIfAborted();
-        const inputs: Record<string, ScalarTile> = {};
-        for (const [name, input] of Object.entries(slot.definition.inputs)) {
-          const batch = await this.fields.read(input.field.fieldId,
-            { ...input.selection, ...step.selections?.[name], ...slot.definition.grid, kind: "scalar", resampling: input.resampling }, combined);
-          if (batch.kind !== "scalar") throw new FieldError("invalid-metadata", `Scenario input ${name} must be scalar.`);
-          inputs[name] = batch;
-        }
+        const { inputs, metadata } = await slot.forcing.read(step, combined);
         combined.throwIfAborted();
-        return await slot.model.advance(inputs, step, combined);
+        const result = await slot.model.advance(inputs, step, combined);
+        return { ...result, forcing: metadata };
       } finally { if (slot.current === current) slot.current = undefined; }
     });
   }
@@ -72,7 +67,7 @@ export class ScenarioManager implements ScenarioService {
     const slot = this.slot(scenarioId);
     slot.epoch++;
     slot.current?.abort();
-    return this.enqueue(slot, () => { slot.model.reset(); return Promise.resolve(); });
+    return this.enqueue(slot, async () => { slot.model.reset(); await slot.forcing.close(); });
   }
 
   async close(scenarioId: number): Promise<void> {
@@ -81,7 +76,8 @@ export class ScenarioManager implements ScenarioService {
     this.slots.delete(scenarioId);
     slot.lifetime.abort();
     await slot.tail;
-    slot.model.close();
+    try { await slot.forcing.close(); }
+    finally { slot.model.close(); }
   }
 
   private slot(id: number): Slot {

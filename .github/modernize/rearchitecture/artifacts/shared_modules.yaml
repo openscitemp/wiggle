@@ -115,10 +115,13 @@ modules:
       - { name: ScenarioStep, type: "ScenarioStep" }
       - { name: ScenarioResult, type: "ScenarioResult" }
       - { name: ScenarioModel, type: "ScenarioModel" }
+      - { name: ScenarioInput, type: "ScenarioInput" }
+      - { name: ScenarioForcing, type: "ScenarioForcing" }
+      - { name: ScenarioForcingMetadata, type: "ScenarioForcingMetadata" }
     god_class: false
     split_candidate: false
     migration_strategy: copy
-    notes: "User-approved worker state lifecycle. Inputs reference existing field reads; outputs use existing FieldBatch values. Model state and forcing never persist in browser storage."
+    notes: "User-approved worker state lifecycle and forcing provider. Inputs borrow fields or resolve explicit dated/climatological URL frames through ScientificFieldService, with at most one provider-owned handle. Steps distinguish hours from calendar months; outputs use existing FieldBatch values and record selected forcing metadata. Model state and forcing never persist in browser storage."
 
   - name: viewport-request-lifecycle
     kind: utility

@@ -7,13 +7,13 @@ contracts:
     contract:
       method: "openScenario/advanceScenario/resetScenario/closeScenario/cancel"
       path: "DedicatedWorker postMessage"
-      request: "ScenarioDefinition with pixel-area grid, model, numeric parameters and open-field forcing bindings (selection plus linear/nearest sampling); ScenarioStep with exact UTC hour, duration and selections"
-      response: "OpenScenarioResult or ScenarioResult with current date and transferable FieldBatch outputs"
+      request: "ScenarioDefinition with pixel-area grid, model, numeric parameters and borrowed fields or explicit Gregorian dated/climatology forcing frames; ScenarioStep with exact UTC hour and hours (1–24) or one calendar month beginning at month start"
+      response: "OpenScenarioResult or ScenarioResult with committed end date, selected forcing intervals/reference periods/provenance and transferable FieldBatch outputs"
       error: "Typed field errors; reset generations cannot commit. Advance cancellation returns an already committed result or rejects after worker acknowledgement; consumers suppress obsolete display updates using their request signal."
       auth: "existing page-to-worker capability"
     target_contract:
       method: "ScenarioService.open/advance/reset/close"
-      notes: "User-approved stateful simulation boundary. FieldDataset reads remain owned by ScientificFieldService; no model-specific renderer or scientific persistence. A checked candidate model is not evidence of a complete global forcing/model product."
+      notes: "User-approved stateful simulation boundary and forcing provider. ScientificFieldService owns reads; each provider owns at most one URL source handle and never closes borrowed fields. No automatic subdivision of forcing intervals, model-specific renderer or scientific persistence. A checked candidate model is not evidence of a complete global forcing/model product."
     semantic_divergence: []
 
   - name: "Static application page"

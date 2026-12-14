@@ -51,6 +51,8 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
 
 The user approved a generic worker `ScenarioService` owning simulation state, forcing bindings, parameters, advance/reset, and output as existing field batches. `ScientificFieldService` continues to own data reads. The implemented service and independently checked SNOW-17 candidate adapter are described in `native-raster-and-scenarios.md`; this does not establish a complete global snow/ice product or authorize a satellite replay substitution.
 
+The subsequently approved forcing provider switches explicit dated or climatological URL frames while preserving model state. It owns one source handle, preserves borrowed-field ownership, and distinguishes hourly steps from calendar months. Committed results carry selected forcing intervals, reference periods and provenance. SNOW-17 rejects calendar-month forcing; no monthly physical model, sea-ice model or glacier-dynamics model is supplied by this architecture implementation.
+
 ### Unit: terrain-explorer-page
 
 - Read first:

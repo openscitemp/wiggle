@@ -1,0 +1,123 @@
+import { FieldError, type FieldMetadata, type FieldSelection, type OpenFieldResult, type ScalarTile,
+  type ScientificFieldService } from "../fields/protocols.ts";
+import { scenarioInterval, utcHour } from "./calendar.ts";
+import type { ScenarioDefinition, ScenarioForcingMetadata, ScenarioInput, ScenarioStep } from "./protocols.ts";
+
+export function inputProvenance(input: ScenarioInput): FieldMetadata["provenance"] {
+  return "field" in input ? input.field.metadata.provenance : input.forcing.frames.map(frame => ({
+    id: frame.source.url, label: frame.source.url, url: frame.source.url,
+  }));
+}
+
+export class ScenarioForcingProvider {
+  private owned?: { url: string; field: OpenFieldResult };
+
+  constructor(private readonly fields: ScientificFieldService, private readonly definition: ScenarioDefinition) {
+    if (Object.keys(definition.inputs).length > 16) throw new FieldError("size-limit", "A scenario supports at most 16 forcing inputs.");
+    for (const input of Object.values(definition.inputs)) {
+      if ("field" in input) continue;
+      const forcing = input.forcing;
+      if (forcing.calendar !== "gregorian" || forcing.kind !== "dated" && forcing.kind !== "climatology") {
+        throw new FieldError("unsupported", "Scenario forcing requires an explicit Gregorian dated or climatological calendar.");
+      }
+      if (forcing.frames.length < 1 || forcing.frames.length > 512) {
+        throw new FieldError("size-limit", "A forcing series requires 1 to 512 explicit frames.");
+      }
+      for (const frame of forcing.frames) {
+        let url: URL;
+        try { url = new URL(frame.source.url); }
+        catch { throw new FieldError("invalid-request", "A forcing frame needs a public HTTP(S) source URL."); }
+        if (frame.source.kind !== "url" || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+          throw new FieldError("invalid-request", "A forcing frame needs a public HTTP(S) source URL.");
+        }
+      }
+      if (forcing.kind === "dated") {
+        let previousEnd = Number.NEGATIVE_INFINITY;
+        for (const frame of forcing.frames) {
+          const start = utcHour(frame.start);
+          const end = utcHour(frame.end);
+          if (start >= end || start < previousEnd) throw new FieldError("invalid-request", "Dated forcing frames must be ordered, non-overlapping intervals.");
+          previousEnd = end;
+        }
+      } else {
+        const [first, last] = forcing.period;
+        if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last > 9999 || first > last
+          || forcing.frames.length !== 12 || new Set(forcing.frames.map(frame => frame.month)).size !== 12
+          || forcing.frames.some(frame => !Number.isSafeInteger(frame.month) || frame.month < 1 || frame.month > 12)) {
+          throw new FieldError("invalid-request", "Climatology requires its reference period and exactly twelve distinct calendar months.");
+        }
+      }
+    }
+  }
+
+  async read(step: ScenarioStep, signal: AbortSignal): Promise<{
+    inputs: Record<string, ScalarTile>; metadata: Record<string, ScenarioForcingMetadata>;
+  }> {
+    signal.throwIfAborted();
+    const interval = scenarioInterval(step);
+    const start = new Date(interval.start).toISOString().replace(".000Z", "Z");
+    const end = new Date(interval.end).toISOString().replace(".000Z", "Z");
+    const resolved = Object.entries(this.definition.inputs).map(([name, input]) => {
+      if ("field" in input) return { name, input, field: input.field,
+        selection: { ...input.selection, ...step.selections?.[name] },
+        temporal: { kind: "field" as const, start, end } };
+      if (step.selections?.[name]) throw new FieldError("invalid-request", `Managed forcing ${name} owns its frame selection.`);
+      const forcing = input.forcing;
+      const frame = forcing.kind === "dated"
+        ? forcing.frames.find(value => utcHour(value.start) === interval.start && utcHour(value.end) === interval.end)
+        : step.months === 1 ? forcing.frames.find(value => value.month === new Date(interval.start).getUTCMonth() + 1) : undefined;
+      if (!frame) throw new FieldError("invalid-request", `Forcing ${name} has no frame matching the complete scenario interval.`);
+      return { name, input, source: frame.source, selection: frame.selection,
+        temporal: { calendar: forcing.calendar, kind: forcing.kind, start, end,
+          ...(forcing.kind === "climatology" ? { period: forcing.period } : {}) } };
+    });
+    // Keep reads for the same file together while retaining at most one owned source handle.
+    resolved.sort((first, second) => (first.source?.url ?? "").localeCompare(second.source?.url ?? ""));
+    const inputs: Record<string, ScalarTile> = {};
+    const metadata: Record<string, ScenarioForcingMetadata> = {};
+    try {
+      for (const item of resolved) {
+        signal.throwIfAborted();
+        let field = item.field;
+        if (!field && item.source) {
+          if (this.owned?.url !== item.source.url) {
+            await this.close();
+            field = await this.fields.open(item.source, signal);
+            this.owned = { url: item.source.url, field };
+            signal.throwIfAborted();
+          } else field = this.owned.field;
+        }
+        if (!field) throw new FieldError("invalid-request", "A forcing input needs a field or a managed source.");
+        const selection: FieldSelection = item.selection;
+        const variable = selection.variableId === undefined ? field.metadata.variables[0]
+          : field.metadata.variables.find(value => value.id === selection.variableId);
+        if (item.source && variable?.axes.some(axis => axis.role === "time" && axis.calendar
+          && !["standard", "gregorian", "proleptic_gregorian"].includes(axis.calendar))) {
+          throw new FieldError("unsupported", `Forcing ${item.name} declares an unsupported source calendar.`);
+        }
+        const batch = await this.fields.read(field.fieldId, { ...selection, ...this.definition.grid,
+          kind: "scalar", resampling: item.input.resampling }, signal);
+        const { width, height, bounds } = this.definition.grid;
+        if (batch.kind !== "scalar" || batch.width !== width || batch.height !== height
+          || batch.values.length !== width * height || batch.mask.length !== width * height
+          || batch.bounds.length !== 4 || batch.bounds.some((value, index) => value !== bounds[index])) {
+          throw new FieldError("invalid-metadata", `Scenario input ${item.name} must be scalar and match the scenario grid.`);
+        }
+        inputs[item.name] = batch;
+        metadata[item.name] = { ...item.temporal, provenance: field.metadata.provenance, selection };
+      }
+      signal.throwIfAborted();
+      return { inputs, metadata };
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.owned) {
+      await this.fields.close(this.owned.field.fieldId);
+      this.owned = undefined;
+    }
+  }
+}
