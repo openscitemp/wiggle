@@ -32,7 +32,7 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
       const result = {
         terrain: { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel },
-        snow: { source: snow.source, times: snow.times },
+        snow: { sources: [...snow.sources], times: snow.times },
       };
       post({ id: request.id, ok: true, result }, [result.terrain.heights.buffer]);
     } else if (request.operation === "sample") {

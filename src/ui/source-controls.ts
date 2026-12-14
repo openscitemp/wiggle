@@ -8,7 +8,7 @@ interface Control {
 
 export interface LinkedSourceControl {
   input: HTMLInputElement;
-  source: SourceMetadata;
+  source(): SourceMetadata;
   status: HTMLElement;
 }
 
@@ -57,9 +57,10 @@ export function mountSourceControls(
     const description = document.createElement("span");
     const status = document.createElement("small");
     input.type = "checkbox";
-    description.textContent = `${linked.source.name} · ${linked.source.arcSeconds / 3_600}°`;
     const sync = (): void => {
+      const source = linked.source();
       input.checked = linked.input.checked;
+      description.textContent = `${source.name} · ${source.arcSeconds / 3_600}°`;
       status.textContent = linked.status.textContent;
     };
     input.addEventListener("change", () => {

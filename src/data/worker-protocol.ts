@@ -14,7 +14,7 @@ export interface TerrainBootstrap {
 }
 
 export interface SnowBootstrap {
-  source: SourceMetadata;
+  sources: SourceMetadata[];
   times: readonly string[];
 }
 

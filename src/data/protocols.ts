@@ -77,7 +77,7 @@ export interface TerrainManifest {
 export interface SnowSourceDefinition extends SourceMetadata, DriverDefinition {}
 
 export interface SnowManifest {
-  source: SnowSourceDefinition;
+  sources: SnowSourceDefinition[];
 }
 
 export interface RasterAsset {
@@ -123,8 +123,8 @@ export interface ElevationFrame {
 
 export interface CoverageFrame {
   assetUrl: string;
-  attribution: string;
   nativeArcSeconds: number;
+  source: SourceMetadata;
   values: Float32Array<ArrayBuffer>;
   height: number;
   width: number;
@@ -162,7 +162,7 @@ export interface TerrainModel {
 }
 
 export interface TemporalCoverageDataset {
-  readonly source: SourceMetadata;
+  readonly sources: readonly SourceMetadata[];
   readonly times: readonly string[];
   overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null>;
   at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample>;

@@ -52,3 +52,31 @@ void test("daily observations keep dates, north-to-south rows and missing classe
   assert.deepEqual(await dataset.at(julyTime, south), { status: "available", value: 1 });
   assert.equal(julyRequests, 2);
 });
+
+void test("a source series routes each time to its provider without changing the coverage contract", async () => {
+  const raster = await snowFixture(Uint8Array.of(1, 2, 1, 2, 1, 2, 1, 2));
+  const oldAsset = snowJanuaryAsset.replaceAll("2025", "2024");
+  const manifest = {
+    sources: [
+      { ...snowManifest.sources[0], name: "Historical snow", year: 2024, catalogUrl: "../snow-2024/" },
+      snowManifest.sources[0],
+    ],
+  };
+  const dataset = await loadSnowDataset(new URL("https://example.test/manifests/snow.json"), input => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path === "/manifests/snow.json") return Promise.resolve(Response.json(manifest));
+    if (path === "/snow-2024/") return Promise.resolve(new Response(`<a href="${oldAsset}">Old</a>`));
+    if (path === "/snow/") return Promise.resolve(new Response(snowCatalog));
+    if (path.endsWith(oldAsset) || path.endsWith(snowJanuaryAsset)) {
+      return Promise.resolve(new Response(new Uint8Array(raster)));
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  assert.equal(dataset.times[0], "2024-01-01");
+  assert.equal(dataset.times.at(-1), "2025-12-31");
+  assert.equal(dataset.times.length, 731);
+  assert.deepEqual(dataset.sources.map(source => source.name), ["Historical snow", "Test AutoSnow"]);
+  assert.equal((await dataset.overview("2024-01-15"))?.source.name, "Historical snow");
+  assert.equal((await dataset.overview("2025-01-15"))?.source.name, "Test AutoSnow");
+});

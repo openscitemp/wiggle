@@ -62,17 +62,20 @@ export function parseManifest(value: unknown): TerrainManifest {
 
 export function parseSnowManifest(value: unknown): SnowManifest {
   const manifest = record(value, "Snow manifest");
-  const source = record(manifest.source, "Snow manifest source");
-  const definition: SnowSourceDefinition = {
-    ...source,
-    type: text(source.type, "Snow manifest source.type"),
-    name: text(source.name, "Snow manifest source.name"),
-    citationUrl: text(source.citationUrl, "Snow manifest source.citationUrl"),
-    surface: optionalText(source.surface, "Snow manifest source.surface"),
-    notice: optionalText(source.notice, "Snow manifest source.notice"),
-    arcSeconds: positive(source.arcSeconds, "Snow manifest source.arcSeconds"),
-  };
-  return {
-    source: definition,
-  };
+  if (!Array.isArray(manifest.sources) || manifest.sources.length === 0) {
+    throw new Error("Snow manifest sources must be a non-empty array.");
+  }
+  return { sources: manifest.sources.map((entry, index): SnowSourceDefinition => {
+    const label = `Snow manifest sources[${index}]`;
+    const source = record(entry, label);
+    return {
+      ...source,
+      type: text(source.type, `${label}.type`),
+      name: text(source.name, `${label}.name`),
+      citationUrl: text(source.citationUrl, `${label}.citationUrl`),
+      surface: optionalText(source.surface, `${label}.surface`),
+      notice: optionalText(source.notice, `${label}.notice`),
+      arcSeconds: positive(source.arcSeconds, `${label}.arcSeconds`),
+    };
+  }) };
 }

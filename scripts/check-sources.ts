@@ -79,7 +79,8 @@ async function probeSnow(): Promise<void> {
         { status: "available", value: site[expectedColumn] }, `${name}, day ${day}`);
     }
   }
-  console.log(`Verified ${snow.source.name} with January and July observations at ${sites.length} locations.`);
+  console.log(`Verified ${snow.sources.map(source => source.name).join(", ")}`
+    + ` with January and July observations at ${sites.length} locations.`);
 }
 
 await Promise.all([

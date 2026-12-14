@@ -59,7 +59,8 @@ function isView(value: string | undefined): value is ViewName {
 }
 
 function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
-  if (snow.times.length === 0) throw new Error("The snow source has no available times.");
+  const initialSnowSource = snow.sources[0];
+  if (snow.times.length === 0 || !initialSnowSource) throw new Error("The snow source has no available data.");
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
@@ -71,6 +72,7 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
   let snowFailures = 0;
   let snowRetryTimer: number | undefined;
   let snowTimeIndex = Math.min(14, snow.times.length - 1);
+  let activeSnowSource = initialSnowSource;
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -107,8 +109,9 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
     globe.sourcesChanged();
     if (mode === "section") changeView(mode);
     redraw();
-  }, { input: snowToggle, source: snow.source, status: snowStatus });
-  required<HTMLAnchorElement>("snow-source").href = snow.source.citationUrl;
+  }, { input: snowToggle, source: () => activeSnowSource, status: snowStatus });
+  const snowSource = required<HTMLAnchorElement>("snow-source");
+  renderSnowSource();
 
   for (const input of [number, range]) {
     input.min = String(terrain.minWaterLevel);
@@ -227,6 +230,10 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
 
   function applySnow(coverage: CoverageFrame | null | undefined): void {
     snowCoverage = coverage;
+    if (coverage) {
+      activeSnowSource = coverage.source;
+      renderSnowSource();
+    }
     snowInspection?.controller.abort();
     snowInspection = undefined;
     snowAsset.hidden = !coverage;
@@ -235,6 +242,11 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
     globe.setSnow(coverage ?? undefined);
     section.setSnow(coverage ?? undefined);
     redraw();
+  }
+
+  function renderSnowSource(): void {
+    snowSource.textContent = activeSnowSource.name;
+    snowSource.href = activeSnowSource.citationUrl;
   }
 
   function renderSnowReading(): void {

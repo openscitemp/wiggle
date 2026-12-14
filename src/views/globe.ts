@@ -261,7 +261,7 @@ export class GlobeView {
       const provider = await this.cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL("image/png"), {
         rectangle: this.cesium.Rectangle.fromDegrees(-180, -90, 180, 90),
         ellipsoid: this.ellipsoid,
-        credit: snow.attribution,
+        credit: snow.source.name,
       });
       if (revision !== this.snowRevision || !this.widget) return;
       this.snowLayer = layers.addImageryProvider(provider);

@@ -60,11 +60,12 @@ function coverageSample(classification: number | undefined): CoverageSample {
 }
 
 class AutoSnowDataset implements TemporalCoverageDataset {
-  readonly source: SourceMetadata;
+  readonly sources: readonly SourceMetadata[];
   readonly times: readonly string[];
   private archive?: Map<string, string>;
   private cached?: Frame;
   private readonly fetcher: typeof fetch;
+  private readonly source: SourceMetadata;
   private readonly year: number;
 
   private constructor(
@@ -78,6 +79,7 @@ class AutoSnowDataset implements TemporalCoverageDataset {
     this.times = observationTimes(this.year);
     const { name, citationUrl, arcSeconds, surface, notice } = definition;
     this.source = { name, citationUrl, arcSeconds, surface, notice };
+    this.sources = [this.source];
   }
 
   static create(
@@ -101,8 +103,8 @@ class AutoSnowDataset implements TemporalCoverageDataset {
       return {
         values: this.coverage(frame, [[midpoint, frame.height, stride], [midpoint, frame.width, stride]]),
         assetUrl: frame.url.href,
-        attribution: this.source.name,
         nativeArcSeconds: 360 * 3_600 / frame.width,
+        source: this.source,
         height: Math.ceil((frame.height - midpoint) / stride),
         width: Math.ceil((frame.width - midpoint) / stride),
       };
@@ -176,6 +178,36 @@ const createSnowDataset = createDriverFactory<SnowSourceDefinition, [URL, typeof
   },
 ], "snow source");
 
+class SnowSeries implements TemporalCoverageDataset {
+  readonly sources: readonly SourceMetadata[];
+  readonly times: readonly string[];
+  private readonly sourceByTime = new Map<string, TemporalCoverageDataset>();
+
+  constructor(datasets: readonly TemporalCoverageDataset[]) {
+    this.sources = datasets.flatMap(dataset => dataset.sources);
+    for (const dataset of datasets) {
+      for (const time of dataset.times) {
+        if (!this.sourceByTime.has(time)) this.sourceByTime.set(time, dataset);
+      }
+    }
+    this.times = [...this.sourceByTime.keys()].sort();
+  }
+
+  overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null> {
+    return this.datasetAt(time).overview(time, signal);
+  }
+
+  at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample> {
+    return this.datasetAt(time).at(time, location, signal);
+  }
+
+  private datasetAt(time: string): TemporalCoverageDataset {
+    const dataset = this.sourceByTime.get(time);
+    if (!dataset) throw new Error("Coverage time is outside the available source ranges.");
+    return dataset;
+  }
+}
+
 export async function loadSnowDataset(
   url: URL,
   fetcher: typeof fetch = fetch,
@@ -183,5 +215,6 @@ export async function loadSnowDataset(
   const response = await fetcher(url);
   if (!response.ok) throw new Error("The snow manifest could not be loaded.");
   const payload: unknown = await response.json();
-  return createSnowDataset(parseSnowManifest(payload).source, url, fetcher);
+  const datasets = parseSnowManifest(payload).sources.map(source => createSnowDataset(source, url, fetcher));
+  return new SnowSeries(datasets);
 }
