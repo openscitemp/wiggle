@@ -372,6 +372,9 @@ try {
   await swipeDrawer(520, 180);
   await touch.waitForFunction(() => document.querySelector("#sources-widget").getBoundingClientRect().bottom <= innerHeight);
   await collapseDrawer();
+  await touch.setViewportSize({ width: 820, height: 1000 });
+  assert.equal((await touch.locator("#terrain-widgets").boundingBox()).width, 820, "tablets use the drawer layout");
+  assert.equal(await touch.getByRole("button", { name: "Expand widgets" }).isVisible(), true);
   await touch.close();
   console.log("The mobile drawer peeks, swipes and collapses, while both maps retain pinch zoom and page zoom recovery.");
 

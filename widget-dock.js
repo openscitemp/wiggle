@@ -36,7 +36,7 @@ export function mountWidgetDock(menu, dock, redraw) {
     });
   }
 
-  const mobile = window.matchMedia("(max-width: 640px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse)");
+  const mobile = window.matchMedia("(max-width: 640px), (pointer: coarse)");
   mobile.addEventListener("change", () => {
     dock.scrollTop = 0;
     syncHandle();

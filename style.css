@@ -204,7 +204,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .widget #projection { width: 100%; }
 #source { margin: 11px 0 0; padding-inline-start: 18px; }
 
-@media (max-width: 640px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse) {
+@media (max-width: 640px), (pointer: coarse) {
   .widget-dock {
     inset: var(--tools-top) 0 0;
     width: auto;

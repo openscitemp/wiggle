@@ -3,7 +3,7 @@ import { GlobeView } from "./globe-view.js?v=7";
 import { SectionView } from "./section-view.js?v=7";
 import { ATLANTIC } from "./terrain-grid.js?v=7";
 import { loadTerrain } from "./terrain-client.js?v=7";
-import { mountWidgetDock } from "./widget-dock.js?v=8";
+import { mountWidgetDock } from "./widget-dock.js?v=9";
 
 const byId = (id) => document.getElementById(id);
 const terrainSource = new URL("./terrain/etopo-2022.json?v=7", import.meta.url);
