@@ -18,6 +18,8 @@ import proj4 from "proj4";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
+import { advectVector, vectorAt } from "../fields/coordinates.ts";
+import type { FieldBatch, VectorTile } from "../fields/protocols.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -62,12 +64,17 @@ export class FlatMapView {
   private readonly detail: WebGLTileLayer;
   private extent: Extent = WORLD;
   private fitResolution = Number.POSITIVE_INFINITY;
+  private fieldBatch?: FieldBatch;
+  private readonly fieldFeatures = new VectorSource({ wrapX: false });
+  private fieldRaster?: WebGLTileLayer;
   private readonly map: Map;
   private matchRequest?: AbortController;
   private maximumZoom = 17;
   private projection = GEOGRAPHIC;
   private readonly relief: WebGLTileLayer;
   private readonly selection: Feature<Point>;
+  private readonly vectorCanvas: HTMLCanvasElement;
+  private vectorFrame = 0;
   private waterLevel = 0;
 
   constructor(
@@ -142,8 +149,19 @@ export class FlatMapView {
         this.relief,
         this.detail,
         new VectorLayer({ source: this.annotations, style: cityStyle, className: "ol-layer flat-annotations" }),
+        new VectorLayer({
+          source: this.fieldFeatures,
+          style: new Style({
+            image: new CircleStyle({ radius: 2, fill: new Fill({ color: "#ffe680aa" }) }),
+            stroke: new Stroke({ color: "#ffe680", width: 1.2 }),
+          }),
+        }),
       ],
     });
+    this.vectorCanvas = document.createElement("canvas");
+    this.vectorCanvas.className = "field-vector-canvas";
+    this.vectorCanvas.setAttribute("aria-hidden", "true");
+    target.append(this.vectorCanvas);
     this.setProjection("equirectangular");
     this.map.on("change:size", () => {
       const resolution = this.map.getView().getResolution();
@@ -200,6 +218,55 @@ export class FlatMapView {
       constrainOnlyCenter: true,
     }));
     this.reset();
+    if (this.fieldBatch) this.setField(this.fieldBatch);
+  }
+
+  setField(batch: FieldBatch | undefined): void {
+    this.fieldBatch = batch;
+    this.fieldFeatures.clear();
+    if (this.fieldRaster) {
+      this.map.removeLayer(this.fieldRaster);
+      this.fieldRaster = undefined;
+    }
+    cancelAnimationFrame(this.vectorFrame);
+    this.vectorFrame = 0;
+    this.vectorCanvas.getContext("2d")?.clearRect(0, 0, this.vectorCanvas.width, this.vectorCanvas.height);
+    if (!batch) return;
+    if (batch.kind === "scalar") {
+      const source = new DataTileSource({
+        projection: GEOGRAPHIC,
+        tileSize: [batch.width, batch.height],
+        bandCount: 1,
+        interpolate: true,
+        wrapX: false,
+        tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
+          tileSize: [batch.width, batch.height] }),
+        loader: () => batch.values,
+      });
+      const span = batch.max - batch.min || 1;
+      this.fieldRaster = new WebGLTileLayer({
+        opacity: 0.72,
+        source,
+        style: { color: ["interpolate", ["linear"], ["band", 1], batch.min, "#281b8f",
+          batch.min + span * 0.5, "#1fd2a4", batch.max, "#ffe76a"] },
+      });
+      this.map.addLayer(this.fieldRaster);
+    } else if (batch.kind === "lines") {
+      for (let index = 0; index + 3 < batch.positions.length; index += 4) {
+        this.fieldFeatures.addFeature(new Feature(new LineString([
+          transform([batch.positions[index], batch.positions[index + 1]], GEOGRAPHIC, this.projection),
+          transform([batch.positions[index + 2], batch.positions[index + 3]], GEOGRAPHIC, this.projection),
+        ])));
+      }
+    } else if (batch.kind === "points") {
+      const stride = Math.max(1, Math.ceil(batch.positions.length / 3 / 100_000));
+      for (let index = 0; index + 2 < batch.positions.length; index += 3 * stride) {
+        this.fieldFeatures.addFeature(new Feature(new Point(transform(
+          [batch.positions[index], batch.positions[index + 1]], GEOGRAPHIC, this.projection,
+        ))));
+      }
+    } else if (batch.kind === "vector") this.animateVectors(batch);
+    this.map.render();
   }
 
   reset(): void {
@@ -285,5 +352,57 @@ export class FlatMapView {
     } catch (error) {
       if (!request.signal.aborted) throw error;
     }
+  }
+
+  private animateVectors(tile: VectorTile): void {
+    const particles = Array.from({ length: 900 }, () => ({
+      longitude: tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]),
+      latitude: tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]),
+    }));
+    const canvas = this.vectorCanvas;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const frame = (): void => {
+      const ratio = devicePixelRatio;
+      const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      context.fillStyle = "#10182018";
+      context.fillRect(0, 0, width, height);
+      context.strokeStyle = "#fff1a8b8";
+      context.lineWidth = ratio;
+      context.beginPath();
+      for (const particle of particles) {
+        const vector = vectorAt(tile, particle.longitude, particle.latitude);
+        if (!vector) {
+          particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
+          particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
+          continue;
+        }
+        const before = this.map.getPixelFromCoordinate(transform(
+          [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
+        ));
+        const next = advectVector(tile, particle.longitude, particle.latitude, 1_800);
+        if (!next) continue;
+        [particle.longitude, particle.latitude] = next;
+        if (particle.longitude < tile.bounds[0] || particle.longitude > tile.bounds[2]
+          || particle.latitude < tile.bounds[1] || particle.latitude > tile.bounds[3]) {
+          particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
+          particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
+          continue;
+        }
+        const after = this.map.getPixelFromCoordinate(transform(
+          [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
+        ));
+        context.moveTo(before[0] * ratio, before[1] * ratio);
+        context.lineTo(after[0] * ratio, after[1] * ratio);
+      }
+      context.stroke();
+      this.vectorFrame = requestAnimationFrame(frame);
+    };
+    frame();
   }
 }

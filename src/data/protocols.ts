@@ -101,6 +101,7 @@ export interface GridExpectation {
 export interface RasterAdapter {
   covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean>;
   loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array>;
+  sampleGrid?(asset: RasterAsset, longitudes: Float64Array, latitudes: Float64Array, signal?: AbortSignal): Promise<Float32Array>;
   samplerFor(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null>;
 }
 

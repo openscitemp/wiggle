@@ -2,10 +2,13 @@
 
 import { TerrainDataset } from "./terrain-dataset.ts";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol.ts";
+import { ScientificFieldManager } from "../fields/open.ts";
+import { fieldBatchTransfer } from "../fields/protocols.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
 let terrain: TerrainDataset | undefined;
+const fields = new ScientificFieldManager();
 
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;
@@ -26,6 +29,14 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
       const result = { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
       post({ id: request.id, ok: true, result }, [result.heights.buffer]);
+    } else if (request.operation === "openField") {
+      post({ id: request.id, ok: true, result: await fields.open(request.arguments[0], controller.signal) });
+    } else if (request.operation === "readField") {
+      const result = await fields.read(request.arguments[0], request.arguments[1], controller.signal);
+      post({ id: request.id, ok: true, result }, fieldBatchTransfer(result));
+    } else if (request.operation === "closeField") {
+      await fields.close(request.arguments[0]);
+      post({ id: request.id, ok: true, result: undefined });
     } else if (request.operation === "sample") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.sample(request.arguments[0], controller.signal, progress);

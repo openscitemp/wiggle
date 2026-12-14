@@ -41,7 +41,8 @@
       <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
       <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
       <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
-      <button id="clear-caches" type="button">Clear cached app and data</button>
+      <label><input type="checkbox" aria-controls="field-widget"> Scientific layer</label>
+      <button id="clear-caches" type="button">Clear app cache</button>
     </div>
 
     <aside id="terrain-widgets" class="widget-dock" aria-label="Terrain widgets" tabindex="0" hidden>
@@ -115,6 +116,25 @@
               <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
               <button type="button" id="reset-view" aria-label="Fit map to view">Fit</button>
             </div>
+          </section>
+
+          <section id="field-widget" class="widget field-widget" aria-labelledby="field-title" hidden>
+            <h2 id="field-title">Scientific layer</h2>
+            <label for="field-file">Local file (up to 100 MB)</label>
+            <input id="field-file" type="file" accept=".tif,.tiff,.nc,.nc4,.cdf,.zarr,.geojson,.zip,.las,.laz">
+            <label for="field-url">Or direct URL</label>
+            <input id="field-url" type="url" inputmode="url" placeholder="https://…">
+            <button id="field-load" type="button">Open layer</button>
+            <div class="field-options">
+              <label for="field-variable">Variable</label>
+              <select id="field-variable" hidden></select>
+              <label for="field-vector">Display</label>
+              <select id="field-vector" hidden></select>
+              <label><input id="field-contours" type="checkbox" disabled> Contours</label>
+              <label><input id="field-animate" type="checkbox"> Animate time</label>
+            </div>
+            <div id="field-axes" class="field-axes"></div>
+            <p id="field-status" class="subtle" role="status">No scientific layer open.</p>
           </section>
         </div>
       </div>

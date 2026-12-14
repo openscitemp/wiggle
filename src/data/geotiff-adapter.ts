@@ -103,6 +103,62 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
     return this.readWindow(await this.imageFor(asset.href), bounds, signal);
   }
 
+  async sampleGrid(
+    asset: RasterAsset, longitudes: Float64Array, latitudes: Float64Array, signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    const image = await this.imageFor(asset.href);
+    const [originX, originY] = image.getOrigin();
+    const [dx, dy] = image.getResolution();
+    if (originX === undefined || originY === undefined || dx === undefined || dy === undefined) {
+      throw new Error("Terrain georeferencing is incomplete.");
+    }
+    const imageWidth = image.getWidth();
+    const imageHeight = image.getHeight();
+    const half = image.pixelIsArea() ? 0.5 : 0;
+    const xAt = (longitude: number): number => clamp((longitude - originX) / dx - half, 0, imageWidth - 1);
+    const yAt = (latitude: number): number => clamp((latitude - originY) / dy - half, 0, imageHeight - 1);
+    const left = Math.floor(xAt(longitudes[0] ?? 0));
+    const top = Math.floor(yAt(latitudes[0] ?? 0));
+    const right = Math.min(imageWidth, Math.floor(xAt(longitudes.at(-1) ?? 0)) + 2);
+    const bottom = Math.min(imageHeight, Math.floor(yAt(latitudes.at(-1) ?? 0)) + 2);
+    const data = await image.readRasters({
+      window: [left, top, right, bottom], samples: [0], interleave: true, signal,
+    });
+    const noData = image.getGDALNoData();
+    const rowWidth = right - left;
+    const columns = Float64Array.from(longitudes, xAt);
+    const rows = Float64Array.from(latitudes, yAt);
+    const values = new Float32Array(longitudes.length * latitudes.length);
+    const read = (column: number, row: number): number => {
+      const value = data[(row - top) * rowWidth + column - left];
+      return value === undefined || value === noData || (this.definition.zeroIsNoData && value === 0)
+        ? Number.NaN : value;
+    };
+    for (let row = 0; row < rows.length; row++) {
+      const y = rows[row] ?? 0;
+      const sourceRow = Math.floor(y);
+      const south = Math.min(imageHeight - 1, sourceRow + 1);
+      const ry = y - sourceRow;
+      for (let column = 0; column < columns.length; column++) {
+        const x = columns[column] ?? 0;
+        const sourceColumn = Math.floor(x);
+        const east = Math.min(imageWidth - 1, sourceColumn + 1);
+        const rx = x - sourceColumn;
+        const northwest = read(sourceColumn, sourceRow);
+        const northeast = rx === 0 ? northwest : read(east, sourceRow);
+        const north = rx === 0 ? northwest : northwest + (northeast - northwest) * rx;
+        if (ry === 0) values[row * columns.length + column] = north;
+        else {
+          const southwest = read(sourceColumn, south);
+          const southeast = rx === 0 ? southwest : read(east, south);
+          const southValue = rx === 0 ? southwest : southwest + (southeast - southwest) * rx;
+          values[row * columns.length + column] = north + (southValue - north) * ry;
+        }
+      }
+    }
+    return values;
+  }
+
   private imageFor(href: string): Promise<GeoTIFFImage> {
     let image = this.images.get(href);
     this.images.delete(href);

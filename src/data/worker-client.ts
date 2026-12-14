@@ -4,6 +4,7 @@ import type {
   TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
+import type { FieldReadRequest, FieldSource, ScientificFieldService } from "../fields/protocols.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -47,7 +48,12 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
   }
 }
 
-export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Promise<TerrainModel> {
+export interface ConnectedData {
+  fields: ScientificFieldService;
+  terrain: TerrainModel;
+}
+
+export async function connectData(manifestUrl: URL, track: LoadTracker): Promise<ConnectedData> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
@@ -71,6 +77,7 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
     operation: Operation,
     args: WorkerOperations[Operation]["arguments"],
     signal?: AbortSignal,
+    transfer: Transferable[] = [],
   ): Promise<WorkerOperations[Operation]["result"]> {
     return track(progress => new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
@@ -90,21 +97,33 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
       };
       pending.set(id, { finish, progress });
       signal?.addEventListener("abort", abort, { once: true });
-      worker.postMessage({ id, operation, arguments: args });
+      worker.postMessage({ id, operation, arguments: args }, transfer);
     }));
   }
 
   try {
     const bootstrap = await request("load", [manifestUrl.href]);
-    return new WorkerTerrain(
+    const terrain = new WorkerTerrain(
       bootstrap,
       (match, signal) => request("match", [match], signal),
       (query, signal) => request("sample", [query], signal),
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
+    const fields: ScientificFieldService = {
+      close: fieldId => request("closeField", [fieldId]),
+      open: (source: FieldSource, signal?: AbortSignal) => request("openField", [source], signal,
+        source.kind === "file" ? [source.bytes] : []),
+      read: (fieldId: number, fieldRequest: FieldReadRequest, signal?: AbortSignal) =>
+        request("readField", [fieldId, fieldRequest], signal),
+    };
+    return { fields, terrain };
   } catch (error) {
     worker.terminate();
     throw error;
   }
+}
+
+export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Promise<TerrainModel> {
+  return (await connectData(manifestUrl, track)).terrain;
 }

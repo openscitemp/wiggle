@@ -1,0 +1,72 @@
+unit: terrain-explorer-page
+side_effects:
+  - source_loc: "src/main.ts:69"
+    effect: "Creates OpenLayers, Cesium, and Chart.js view objects and binds them to page containers."
+    must_preserve: true
+  - source_loc: "src/main.ts:100"
+    effect: "Requests detailed point elevation and provenance when inspection or the section view needs it."
+    must_preserve: true
+  - source_loc: "src/main.ts:121"
+    effect: "Updates coordinates, elevation, source citation, surface/notice, water status, and clearance."
+    must_preserve: true
+  - source_loc: "src/main.ts:139"
+    effect: "Coalesces view updates through requestAnimationFrame."
+    must_preserve: true
+  - source_loc: "src/main.ts:154"
+    effect: "Loads one Atlantic profile and passes transferable samples to the section view."
+    must_preserve: true
+  - source_loc: "src/main.ts:211"
+    effect: "Mounts cache reset, registers the service worker, and starts the terrain worker."
+    must_preserve: true
+branches:
+  - source_loc: "src/main.ts:92"
+    condition: "Detailed sources exist and the active view needs detail."
+    behavior: "Request one detailed sample; otherwise read the in-memory overview."
+    must_preserve: true
+  - source_loc: "src/main.ts:130"
+    condition: "Elevation is below, above, or equal to water level."
+    behavior: "Show Submerged, Exposed, or Waterline with signed clearance wording."
+    must_preserve: true
+  - source_loc: "src/main.ts:151"
+    condition: "Cross-section activates with a selection outside the Atlantic transect."
+    behavior: "Move selection to the Mid-Atlantic Ridge landmark."
+    must_preserve: true
+  - source_loc: "src/main.ts:175"
+    condition: "Water input exceeds terrain min/max or is non-integral."
+    behavior: "Round and clamp to the dataset water-level range."
+    must_preserve: true
+  - source_loc: "src/views/flat-map.ts:177"
+    condition: "Projection selection is equirectangular or Equal Earth."
+    behavior: "Reproject the existing map while preserving the selected location and view controls."
+    must_preserve: true
+  - source_loc: "src/views/globe.ts:200"
+    condition: "Focused globe receives an arrow key."
+    behavior: "Rotate the camera and prevent default scrolling."
+    must_preserve: true
+  - source_loc: "src/views/cross-section.ts:22"
+    condition: "Focused profile receives left or right arrow."
+    behavior: "Move selection by 0.25 degrees within the transect."
+    must_preserve: true
+error_paths:
+  - source_loc: "src/main.ts:38"
+    trigger: "A required interface element is absent."
+    outcome: "Bootstrap throws with the missing element selector."
+    contract: "Error message starts Missing interface element."
+    must_preserve: false
+  - source_loc: "src/main.ts:214"
+    trigger: "Terrain worker bootstrap fails."
+    outcome: "An accessible alert explains that Wiggle could not open the Earth view and the error is logged."
+    contract: "Visible role=alert at the page level."
+    must_preserve: true
+  - source_loc: "src/main.ts:107"
+    trigger: "Detailed point sampling fails while overview data is usable."
+    outcome: "Keep the overview reading and refresh source failure state."
+    contract: "The page remains interactive with fallback provenance."
+    must_preserve: true
+concurrency:
+  model: event-loop
+  tx_boundary:
+    source_loc: "src/main.ts:154"
+    scope: "The profile Promise is retained so repeated section activation shares one request; redraws are frame-coalesced."
+    isolation: "single browser event loop"
+    must_preserve: true

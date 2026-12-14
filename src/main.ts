@@ -1,13 +1,15 @@
 import "ol/ol.css";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
-import { connectTerrain } from "./data/worker-client.ts";
+import { connectData } from "./data/worker-client.ts";
 import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
+import type { ScientificFieldService } from "./fields/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
 import { mountSourceControls } from "./ui/source-controls.ts";
 import { mountWidgetDock, type ViewName } from "./ui/widgets.ts";
+import { ScientificLayerController } from "./ui/scientific-layer.ts";
 import { CrossSectionView } from "./views/cross-section.ts";
 import { FlatMapView } from "./views/flat-map.ts";
 import { GlobeView } from "./views/globe.ts";
@@ -53,7 +55,7 @@ function isView(value: string | undefined): value is ViewName {
   return value === "flat" || value === "globe" || value === "section";
 }
 
-function start(terrain: TerrainModel): void {
+function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
@@ -80,6 +82,12 @@ function start(terrain: TerrainModel): void {
   const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
     (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
+  const scientific = new ScientificLayerController(fields, () => mode, batch => {
+    flat.setField(mode === "flat" && batch?.kind !== "section" ? batch : undefined);
+    globe.setField(mode === "globe" && batch?.kind !== "section" ? batch : undefined);
+    section.setField(mode === "section" && batch?.kind === "section" ? batch : undefined);
+    redraw();
+  });
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
   const refreshSources = mountSourceControls(required("source-controls"), terrain, () => {
@@ -173,6 +181,9 @@ function start(terrain: TerrainModel): void {
   function changeView(next: ViewName): void {
     mode = next;
     renderDetailLimit();
+    flat.setField(undefined);
+    globe.setField(undefined);
+    section.setField(undefined);
     if (next === "section" && (selection.latitude !== ATLANTIC.latitude
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) select(landmarks[0]);
     if (next === "section") {
@@ -195,6 +206,7 @@ function start(terrain: TerrainModel): void {
     for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.view === next));
     updateWidgets(next);
     redraw();
+    void scientific.refresh();
   }
 
   function setWaterLevel(value: number, updateNumber = true): void {
@@ -237,7 +249,8 @@ mountCacheReset(required<HTMLButtonElement>("clear-caches"));
 void registerCacheWorker().catch(console.error);
 
 try {
-  start(await connectTerrain(MANIFEST_URL, duringLoad));
+  const data = await connectData(MANIFEST_URL, duringLoad);
+  start(data.terrain, data.fields);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   const alert = required("error");

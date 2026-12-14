@@ -1,0 +1,46 @@
+unit: offline-fetch-handler
+side_effects:
+  - source_loc: "src/service-worker.ts:10"
+    effect: "Creates the versioned application cache and stores the scope root during install."
+    must_preserve: true
+  - source_loc: "src/service-worker.ts:15"
+    effect: "Deletes prior Wiggle application-cache versions during activation and claims clients."
+    must_preserve: true
+  - source_loc: "src/service-worker.ts:42"
+    effect: "Stores successful same-origin and cross-origin GET responses, including synthetic scientific range entries."
+    must_preserve: false
+branches:
+  - source_loc: "src/service-worker.ts:25"
+    condition: "Request method is not GET."
+    behavior: "Do not intercept."
+    must_preserve: true
+  - source_loc: "src/service-worker.ts:31"
+    condition: "Request origin matches application origin."
+    behavior: "Use application cache; otherwise use the scientific data cache."
+    must_preserve: false
+  - source_loc: "src/service-worker.ts:35"
+    condition: "A matching response is already cached."
+    behavior: "Return it; synthetic range entries are rewritten as 206."
+    must_preserve: false
+  - source_loc: "src/service-worker.ts:37"
+    condition: "Network response is successful."
+    behavior: "Store a clone before returning the response."
+    must_preserve: false
+error_paths:
+  - source_loc: "src/service-worker.ts:36"
+    trigger: "Application cache miss followed by network failure."
+    outcome: "Fetch rejects; no fallback response is synthesized."
+    contract: "Browser receives network failure."
+    must_preserve: true
+  - source_loc: "src/service-worker.ts:11"
+    trigger: "Application shell cannot be cached during install."
+    outcome: "Installation Promise rejects."
+    contract: "Previous active worker remains available under browser lifecycle rules."
+    must_preserve: true
+concurrency:
+  model: event-loop
+  tx_boundary:
+    source_loc: "src/service-worker.ts:16"
+    scope: "Activation waits for obsolete application-cache deletion before claiming clients."
+    isolation: "CacheStorage operations coordinated by event.waitUntil"
+    must_preserve: true

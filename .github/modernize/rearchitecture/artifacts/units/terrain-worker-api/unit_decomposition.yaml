@@ -1,0 +1,19 @@
+unit: terrain-worker-api
+commit: false
+candidate_splits:
+  - id: "src/data/protocols.ts:3-142"
+    drivers: [concern_split, reuse_split]
+    rationale: "One file combines provider definitions, raster access, terrain sampling, provenance, source state, UI loading, and the broad terrain model; these change independently under the accepted field foundation."
+    source_slice: { file: src/data/protocols.ts, lines: [3, 142] }
+  - id: "src/data/terrain-dataset.ts:114-237"
+    drivers: [concern_split, data_ownership_split]
+    rationale: "Catalog discovery, coordinate-aware raster reading, source retry policy, and multi-source composition need explicit ownership and independent tests."
+    source_slice: { file: src/data/terrain-dataset.ts, lines: [114, 237] }
+  - id: "src/data/geotiff-adapter.ts:11-122"
+    drivers: [concern_split, nfr_split]
+    rationale: "Byte acquisition, GeoTIFF decode, CRS validation, coordinate mapping, window reads, interpolation, and image caching are fused despite distinct memory and performance constraints."
+    source_slice: { file: src/data/geotiff-adapter.ts, lines: [11, 122] }
+  - id: "src/data/worker-client.ts:47-105"
+    drivers: [protocol_split, execution_model_split]
+    rationale: "Worker transport lifecycle is separable from terrain and field capabilities and can evolve without changing scientific numeric behavior."
+    source_slice: { file: src/data/worker-client.ts, lines: [47, 105] }

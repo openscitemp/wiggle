@@ -2,6 +2,7 @@ import type { GridInfo } from "../domain/geo.ts";
 import type {
   ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
 } from "./protocols.ts";
+import type { FieldBatch, FieldReadRequest, FieldSource, OpenFieldResult } from "../fields/protocols.ts";
 
 export interface TerrainBootstrap {
   heights: Float32Array;
@@ -13,8 +14,11 @@ export interface TerrainBootstrap {
 }
 
 export interface WorkerOperations {
+  closeField: { arguments: [fieldId: number]; result: void };
   load: { arguments: [manifestUrl: string]; result: TerrainBootstrap };
   match: { arguments: [request: TerrainMatchRequest]; result: TerrainMatch | null };
+  openField: { arguments: [source: FieldSource]; result: OpenFieldResult };
+  readField: { arguments: [fieldId: number, request: FieldReadRequest]; result: FieldBatch };
   sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
   setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
   sourceStates: { arguments: []; result: SourceState[] };
@@ -31,4 +35,4 @@ export type WorkerRequest = {
 export type WorkerResponse =
   | { id: number; progress: number }
   | { id: number; ok: false; error: string }
-  | { id: number; ok: true; result: ElevationFrame | SourceState[] | TerrainBootstrap | TerrainMatch | null };
+  | { id: number; ok: true; result: ElevationFrame | FieldBatch | OpenFieldResult | SourceState[] | TerrainBootstrap | TerrainMatch | null | void };

@@ -2,6 +2,7 @@ import {
   Chart, Filler, LineController, LineElement, LinearScale, PointElement, type Point,
 } from "chart.js";
 import { ATLANTIC, EARTH_RADIUS_M, type GeoPoint } from "../domain/geo.ts";
+import type { SectionBatch } from "../fields/protocols.ts";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -14,6 +15,7 @@ export class CrossSectionView {
   private chart?: Chart<"line", Point[]>;
   private longitude = ATLANTIC.west;
   private rock: Point[] = [];
+  private section?: SectionBatch;
 
   constructor(
     private readonly surface: HTMLCanvasElement,
@@ -33,8 +35,20 @@ export class CrossSectionView {
     }));
   }
 
+  setField(batch: SectionBatch | undefined): void {
+    this.section = batch;
+    if (!batch) return;
+    this.chart?.destroy();
+    this.chart = undefined;
+    this.drawField(batch);
+  }
+
   draw(waterLevel: number, longitude: number, elevation: number): void {
     this.longitude = longitude;
+    if (this.section) {
+      this.drawField(this.section);
+      return;
+    }
     this.chart ??= new Chart(this.surface, {
       type: "line",
       data: {
@@ -86,5 +100,44 @@ export class CrossSectionView {
       longitude: Math.max(ATLANTIC.west, Math.min(ATLANTIC.east, longitude)),
       latitude: ATLANTIC.latitude,
     });
+  }
+
+  private drawField(batch: SectionBatch): void {
+    const width = batch.x.length;
+    const height = batch.y.length;
+    if (width * height !== batch.values.length || width === 0 || height === 0) return;
+    const ratio = devicePixelRatio;
+    const outputWidth = Math.max(1, Math.round(this.surface.clientWidth * ratio));
+    const outputHeight = Math.max(1, Math.round(this.surface.clientHeight * ratio));
+    this.surface.width = outputWidth;
+    this.surface.height = outputHeight;
+    const context = this.surface.getContext("2d");
+    if (!context) return;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const value of batch.values) if (Number.isFinite(value)) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    const span = max - min || 1;
+    const image = new ImageData(width, height);
+    for (let index = 0; index < batch.values.length; index++) {
+      const fraction = ((batch.values[index] ?? min) - min) / span;
+      const offset = index * 4;
+      image.data[offset] = Math.round(40 + 215 * fraction);
+      image.data[offset + 1] = Math.round(70 + 165 * (1 - Math.abs(fraction - 0.5) * 2));
+      image.data[offset + 2] = Math.round(210 - 170 * fraction);
+      image.data[offset + 3] = Number.isFinite(batch.values[index]) ? 255 : 0;
+    }
+    const source = document.createElement("canvas");
+    source.width = width;
+    source.height = height;
+    source.getContext("2d")?.putImageData(image, 0, 0);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(source, 0, 0, outputWidth, outputHeight);
+    context.fillStyle = "#ffffffd9";
+    context.font = `${12 * ratio}px sans-serif`;
+    context.fillText(`${batch.y[0] ?? 0} – ${batch.y.at(-1) ?? 0}`, 8 * ratio, 18 * ratio);
+    context.fillText(batch.units ?? "", 8 * ratio, 36 * ratio);
   }
 }

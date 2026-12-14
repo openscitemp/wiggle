@@ -3,6 +3,8 @@ import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type 
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
+import { advectVector, vectorAt } from "../fields/coordinates.ts";
+import type { FieldBatch, VectorTile } from "../fields/protocols.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -32,6 +34,9 @@ export class GlobeView {
   private cities: CityMarker[] = [];
   private ellipsoid?: Cesium.Ellipsoid;
   private readonly error: HTMLElement;
+  private fieldBatch?: FieldBatch;
+  private fieldLayers?: Cesium.PrimitiveCollection;
+  private fieldVectorFrame = 0;
   private readonly marker: HTMLElement;
   private matchRequest?: AbortController;
   private minimumZoomDistance = MIN_ZOOM_DISTANCE;
@@ -134,6 +139,57 @@ export class GlobeView {
     void this.constrainZoom();
   }
 
+  setField(batch: FieldBatch | undefined): void {
+    this.fieldBatch = batch;
+    cancelAnimationFrame(this.fieldVectorFrame);
+    this.fieldVectorFrame = 0;
+    if (!this.widget || !this.cesium) return;
+    if (this.fieldLayers) this.widget.scene.primitives.remove(this.fieldLayers);
+    this.fieldLayers = undefined;
+    if (!batch || batch.kind === "section") return;
+    const C = this.cesium;
+    const layers = this.fieldLayers = this.widget.scene.primitives.add(new C.PrimitiveCollection());
+    if (batch.kind === "lines") {
+      const lines = layers.add(new C.PolylineCollection());
+      for (let index = 0; index + 3 < batch.positions.length; index += 4) {
+        lines.add({
+          material: C.Material.fromType("Color", { color: C.Color.fromCssColorString("#ffe680") }),
+          positions: [this.overlayPoint(batch.positions[index], batch.positions[index + 1]),
+            this.overlayPoint(batch.positions[index + 2], batch.positions[index + 3])],
+          width: 1.2,
+        });
+      }
+    } else if (batch.kind === "points") {
+      const points = layers.add(new C.PointPrimitiveCollection());
+      const stride = Math.max(1, Math.ceil(batch.positions.length / 3 / 100_000));
+      for (let index = 0; index + 2 < batch.positions.length; index += 3 * stride) {
+        points.add({
+          color: C.Color.fromCssColorString("#ffe680"), pixelSize: 2,
+          position: C.Cartesian3.fromDegrees(batch.positions[index], batch.positions[index + 1],
+            batch.positions[index + 2] * HEIGHT_SCALE, this.ellipsoid),
+        });
+      }
+    } else if (batch.kind === "scalar") {
+      const points = layers.add(new C.PointPrimitiveCollection());
+      const stride = Math.max(1, Math.ceil(batch.values.length / 50_000));
+      const span = batch.max - batch.min || 1;
+      for (let index = 0; index < batch.values.length; index += stride) {
+        if (batch.mask[index] !== 1) continue;
+        const column = index % batch.width;
+        const row = Math.floor(index / batch.width);
+        const longitude = batch.bounds[0] + (batch.bounds[2] - batch.bounds[0]) * column / Math.max(1, batch.width - 1);
+        const latitude = batch.bounds[3] + (batch.bounds[1] - batch.bounds[3]) * row / Math.max(1, batch.height - 1);
+        const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? batch.min) - batch.min) / span));
+        points.add({
+          color: new C.Color(0.15 + 0.85 * fraction, 0.25 + 0.65 * (1 - Math.abs(fraction - 0.5) * 2), 0.8 - 0.65 * fraction, 0.72),
+          pixelSize: 3,
+          position: this.overlayPoint(longitude, latitude),
+        });
+      }
+    } else this.animateFieldVectors(batch, layers);
+    this.widget.scene.requestRender();
+  }
+
   private async start(): Promise<void> {
     globalThis.CESIUM_BASE_URL = new URL("vendor/cesium/", document.baseURI).href;
     const C = this.cesium = await import("cesium");
@@ -218,6 +274,7 @@ export class GlobeView {
     await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
+    this.setField(this.fieldBatch);
   }
 
   private async loadTile(rectangle: Cesium.Rectangle): Promise<Float32Array> {
@@ -242,6 +299,40 @@ export class GlobeView {
     if (!this.cesium || !this.ellipsoid) throw new Error("Cesium is not initialized.");
     const height = Math.max(this.waterLevel, this.terrain.elevationAt(longitude, latitude)) * HEIGHT_SCALE + 150;
     return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
+  }
+
+  private overlayPoint(longitude: number, latitude: number): Cesium.Cartesian3 {
+    if (!this.cesium || !this.ellipsoid) throw new Error("Cesium is not initialized.");
+    const height = Math.max(0, this.terrain.elevationAt(longitude, latitude) * HEIGHT_SCALE) + 12_000;
+    return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
+  }
+
+  private animateFieldVectors(tile: VectorTile, layers: Cesium.PrimitiveCollection): void {
+    if (!this.cesium || !this.widget) return;
+    const points = layers.add(new this.cesium.PointPrimitiveCollection());
+    const particles = Array.from({ length: 900 }, () => ({
+      longitude: tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]),
+      latitude: tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]),
+      point: points.add({ color: this.cesium!.Color.fromCssColorString("#fff1a8"), pixelSize: 2 }),
+    }));
+    const frame = (): void => {
+      for (const particle of particles) {
+        const vector = vectorAt(tile, particle.longitude, particle.latitude);
+        if (vector) {
+          const next = advectVector(tile, particle.longitude, particle.latitude, 1_800);
+          if (next) [particle.longitude, particle.latitude] = next;
+        }
+        if (!vector || particle.longitude < tile.bounds[0] || particle.longitude > tile.bounds[2]
+          || particle.latitude < tile.bounds[1] || particle.latitude > tile.bounds[3]) {
+          particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
+          particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
+        }
+        particle.point.position = this.overlayPoint(particle.longitude, particle.latitude);
+      }
+      this.widget?.scene.requestRender();
+      this.fieldVectorFrame = requestAnimationFrame(frame);
+    };
+    frame();
   }
 
   private placeMarker(): void {

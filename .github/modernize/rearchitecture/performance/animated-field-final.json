@@ -1,0 +1,11 @@
+{
+  "benchmark": "animated-field-frame",
+  "capturedAt": "2026-12-14",
+  "environment": "Playwright Chromium, 1280x800, production build",
+  "workload": "time-indexed NetCDF vector pair, 720x360 field, 900 animated particles, flat map",
+  "durationSeconds": 60,
+  "frames": 3601,
+  "p95Ms": 16.700000000004366,
+  "acceptanceP95MsAtMost": 33,
+  "result": "pass"
+}
