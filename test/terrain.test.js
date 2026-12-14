@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { fromArrayBuffer, writeArrayBuffer } from "geotiff";
 import { ATLANTIC, Terrain, sampleAtlantic } from "../terrain.js";
 
 const info = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
@@ -18,18 +19,24 @@ test("the checked-in NOAA grid has global coverage and signed elevations", () =>
   assert.ok(terrain.elevationAt(86.9, 28) > 4500, "Himalayan terrain");
 });
 
-test("cell-centred elevation samples interpolate and wrap across the antimeridian", () => {
+test("the overview and native terrain sample the same cell-centred coordinates at the seam and poles", async () => {
   const heights = new ArrayBuffer(16);
   const data = new DataView(heights);
-  [-40, 120, 220, -80, -180, -60, 300, -400].forEach((elevation, i) => {
+  const elevations = [-40, 120, 220, -80, -180, -60, 300, -400];
+  elevations.forEach((elevation, i) => {
     data.setInt16(i * 2, elevation, true);
   });
   const grid = new Terrain({ ...info, width: 4, height: 2 }, heights);
-  assert.equal(grid.elevationAt(-135, 45), -40);
-  assert.equal(grid.elevationAt(-90, 0), -40);
-  assert.equal(grid.elevationAt(-180, 45), -60);
-  assert.equal(grid.elevationAt(180, 45), -60);
-  assert.equal(grid.elevationAt(-135, 90), -40);
+  const tiff = await fromArrayBuffer(writeArrayBuffer(Float32Array.from(elevations), {
+    width: 4, height: 2, GTRasterTypeGeoKey: 1,
+  }));
+  grid.nativeImage = tiff.getImage();
+  for (const [lon, lat, expected] of [[-135, 45, -40], [-90, 0, -40], [-180, 45, -60],
+    [180, 45, -60], [-135, 90, -40], [135, -90, -400]]) {
+    assert.equal(grid.elevationAt(lon, lat), expected);
+    const sample = await grid.nativeSampler([lon, lat, lon, lat]);
+    assert.equal(sample.elevationAt(lon, lat), expected);
+  }
   assert.throws(() => new Terrain(grid.info, heights.slice(0, 2)), /complete geographic elevation grid/);
 });
 

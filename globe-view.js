@@ -1,5 +1,4 @@
 import { ATLANTIC, EARTH_RADIUS_M } from "./terrain.js";
-import { fromGeoTIFF } from "./vendor/rendering.min.js?v=3";
 
 const HEIGHT_SCALE = 8;
 const TILE_SIZE = 33;
@@ -57,13 +56,6 @@ export class GlobeView {
     globe.material = C.Material.fromType("ElevationRamp", { image: ramp });
     scene.screenSpaceCameraController.minimumZoomDistance = 20000;
     scene.screenSpaceCameraController.maximumZoomDistance = HOME_HEIGHT;
-    const viewport = window.visualViewport;
-    const updatePageZoom = () => {
-      // Let the browser receive its own zoom gesture on a magnified page.
-      this.target.classList.toggle("browser-zoomed", (viewport?.scale ?? 1) > 1.01);
-    };
-    viewport?.addEventListener("resize", updatePageZoom);
-    updatePageZoom();
     this.sea = scene.primitives.add(new C.Primitive({
       asynchronous: false,
       geometryInstances: new C.GeometryInstance({
@@ -108,12 +100,10 @@ export class GlobeView {
   async loadTile(rectangle, level) {
     const { west, south, east, north } = rectangle;
     const bounds = [west, south, east, north].map(this.cesium.Math.toDegrees);
+    let elevationAt = this.terrain.elevationAt;
     if (level >= 7 && this.terrain.info.sourceUrl) {
       try {
-        this.nativeSource ??= fromGeoTIFF(this.terrain.info.sourceUrl);
-        return await (await this.nativeSource).readRasters({
-          bbox: bounds, width: TILE_SIZE, height: TILE_SIZE, samples: [0], interleave: true, resampleMethod: "bilinear",
-        });
+        ({ elevationAt } = await this.terrain.nativeSampler(bounds));
       } catch {
         // Cesium can still render the overview where a source range is unavailable.
       }
@@ -122,7 +112,7 @@ export class GlobeView {
     for (let i = 0; i < heights.length; i++) {
       const x = (i % TILE_SIZE) / (TILE_SIZE - 1);
       const y = Math.floor(i / TILE_SIZE) / (TILE_SIZE - 1);
-      heights[i] = this.terrain.elevationAt(bounds[0] + x * (bounds[2] - bounds[0]), bounds[3] - y * (bounds[3] - bounds[1]));
+      heights[i] = elevationAt(bounds[0] + x * (bounds[2] - bounds[0]), bounds[3] - y * (bounds[3] - bounds[1]));
     }
     return heights;
   }

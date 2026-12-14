@@ -110,13 +110,14 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 
 .map-panel { position: absolute; inset: 0; }
-.section-panel { grid-row: 2; }
+.section-panel { position: relative; grid-row: 2; }
 .section-panel canvas { display: block; width: 100%; height: 100%; }
 .map-panel:focus-visible, .section-panel canvas:focus-visible { outline-offset: -3px; }
 #globe-surface { width: 100%; height: 100%; cursor: grab; }
 #globe-surface:active { cursor: grabbing; }
-.browser-zoomed .cesium-widget { touch-action: auto; }
-.browser-zoomed .cesium-widget canvas { pointer-events: none; }
+.browser-zoomed .ol-viewport,
+.browser-zoomed .cesium-widget,
+.browser-zoomed .cesium-widget canvas { touch-action: auto; }
 #globe-marker {
   position: absolute;
   top: -5px;

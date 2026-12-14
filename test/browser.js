@@ -3,10 +3,12 @@ import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeArrayBuffer } from "geotiff";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(await readFile(new URL("../terrain/etopo-2022.json", import.meta.url)));
+const overview = { ...manifest, sourceUrl: undefined };
 const publishedUrl = process.env.WIGGLE_URL;
 const screenshots = process.env.WIGGLE_SCREENSHOTS;
 const modes = ["Flat map", "Globe", "Cross-section"];
@@ -112,7 +114,7 @@ function fixture({ longitude, eastWestRadius, northSouthRadius }) {
   }
   return {
     data,
-    info: { ...manifest, width, height, resolutionArcMinutes: 60, name: "Test terrain" },
+    info: { ...overview, width, height, resolutionArcMinutes: 60, name: "Test terrain" },
   };
 }
 
@@ -128,6 +130,10 @@ try {
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
+  let replacement = { info: overview };
+  await page.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: replacement.info }));
+  await page.route("**/terrain/etopo-2022.i16", (route) =>
+    replacement.data ? route.fulfill({ body: replacement.data }) : route.continue());
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
@@ -208,6 +214,7 @@ try {
   console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
 
   const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await touch.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: overview }));
   await touch.goto(url);
   await touch.locator("#loading").waitFor({ state: "hidden" });
   const input = await touch.context().newCDPSession(touch);
@@ -248,7 +255,7 @@ try {
   assert.equal(await touch.evaluate(() => visualViewport.scale), 1);
   await input.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.8 });
   await touch.waitForFunction(
-    () => document.querySelector("#map-panel").classList.contains("browser-zoomed"),
+    () => document.querySelector("#stage").classList.contains("browser-zoomed"),
   );
   await pinch(95, 25);
   await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
@@ -274,9 +281,7 @@ try {
   console.log("OpenLayers and Cesium handle pinch zoom, and the browser can exit page magnification.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
-  let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
-  await page.route("**/terrain/etopo-2022.json", (route) => route.fulfill({ json: replacement.info }));
-  await page.route("**/terrain/etopo-2022.i16", (route) => route.fulfill({ body: replacement.data }));
+  replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
 
   for (const moved of [false, true]) {
     if (moved) replacement = fixture({ longitude: -35, eastWestRadius: 20, northSouthRadius: 5 });
@@ -297,16 +302,60 @@ try {
     if (moved) {
       const profile = page.locator("#profile");
       const { width, height } = await profile.boundingBox();
-      const longitude = -21;
-      const x = 62 + (longitude + 83.5) / 82.5 * (width - 81);
-      await profile.click({ position: { x, y: height / 2 } });
+      await profile.click({ position: { x: 0.75 * width, y: height / 2 } });
       await settled(page);
       await openTools(page);
       assert.equal(await page.locator("#sample-status").innerText(), "Exposed");
     }
   }
-  assert.deepEqual(errors, []);
   console.log("The same loading and view paths render both the displaced and reshaped test terrain.");
+
+  const sourceUrl = new URL("terrain/native-test.tif", url).href;
+  const width = 720;
+  const height = 360;
+  const native = new Float32Array(width * height).fill(-2000);
+  native.set([-600, 200], 109 * width + 207);
+  native.set([400, 800], 110 * width + 207);
+  const file = Buffer.from(writeArrayBuffer(native, { width, height, GTRasterTypeGeoKey: 1 }));
+  let ranges = 0;
+  await page.route(sourceUrl, async (route) => {
+    const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range);
+    const start = Number(first);
+    const end = Math.min(Number(last), file.length - 1);
+    ranges++;
+    await route.fulfill({
+      status: 206,
+      headers: { "Content-Range": `bytes ${start}-${end}/${file.length}` },
+      body: file.subarray(start, end + 1),
+    });
+  });
+  replacement = { info: { ...manifest, sourceUrl } };
+  await page.reload();
+  await page.locator("#loading").waitFor({ state: "hidden" });
+  assert.equal(ranges, 0, "overview startup stays independent of native terrain requests");
+  for (const mode of ["Flat map", "Cross-section", "Globe"]) {
+    await chooseView(page, mode);
+    await openTools(page);
+    await location.selectOption({ label: "Carolina shelf" });
+    await page.waitForFunction(() => document.querySelector("#sample-height").textContent === "+200 m");
+    assert.match(await page.locator("#sample-grid").textContent(), /30′/);
+    for (const level of [150, 300]) {
+      await number.fill(String(level));
+      await number.press("Tab");
+      await settled(page);
+      await verifySample(page, {
+        coordinates: "35.00° N, 76.00° W", elevation: "+200 m",
+        coverage: level > 200 ? "Submerged" : "Exposed", level: `+${level} m`,
+      });
+      if (mode === "Cross-section") {
+        const [, green] = await markerPixel(page, true);
+        assert.equal(green > 64, level > 200, "the section draws the same sampled terrain relative to water");
+      }
+    }
+  }
+  assert.ok(ranges > 0, "the source uses HTTP range reads");
+  assert.deepEqual(errors, []);
+  console.log("Range-loaded GeoTIFF elevations agree in all three views and are drawn in the Atlantic profile.");
 } finally {
   if (browser) await browser.close();
   if (server.listening) await new Promise((done) => server.close(done));

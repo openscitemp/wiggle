@@ -1,8 +1,8 @@
 import {
-  CircleStyle, DataTileSource, Feature, Fill, GeoMap, GeoTIFFSource, getPointResolution,
+  CircleStyle, DataTileSource, Feature, Fill, GeoMap, GeoTIFFSource, getPointResolution, Interaction,
   LineString, Point, Polygon, proj4, registerProjection, Stroke, Style, TileGrid,
   transform, VectorLayer, VectorSource, View, WebGLTileLayer,
-} from "./vendor/rendering.min.js?v=3";
+} from "./vendor/rendering.min.js?v=4";
 
 import { ATLANTIC } from "./terrain.js";
 
@@ -65,6 +65,10 @@ export class FlatView {
       controls: [],
       layers: [this.relief, new VectorLayer({ source: this.annotations, style: city, className: "ol-layer flat-annotations" })],
     });
+    this.map.addInteraction(new Interaction({
+      handleEvent: ({ originalEvent }) =>
+        originalEvent.pointerType !== "touch" || !target.closest(".browser-zoomed"),
+    }));
     this.projection = GEOGRAPHIC;
     this.setProjection("equirectangular");
     this.map.on("change:size", () => {
@@ -87,18 +91,6 @@ export class FlatView {
         : "";
     });
     this.map.on("moveend", () => this.updateDetail());
-
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", () => this.updatePageZoom(viewport.scale));
-    this.updatePageZoom(viewport?.scale ?? 1);
-  }
-
-  updatePageZoom(scale) {
-    const magnified = scale > 1.01;
-    if (this.pageMagnified === magnified) return;
-    this.pageMagnified = magnified;
-    for (const interaction of this.map.getInteractions().getArray()) interaction.setActive(!magnified);
-    this.map.getViewport().style.touchAction = magnified ? "auto" : "";
   }
 
   updateDetail() {

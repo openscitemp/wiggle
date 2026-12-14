@@ -25,12 +25,16 @@ function start(terrain) {
   let mode = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
+  let inspected;
+  let profileRequest;
+  let profileGrid;
   let frame = 0;
 
   const number = byId("water-number");
   const range = byId("water-range");
   const place = byId("place");
   const stage = byId("stage");
+  const tools = byId("terrain-tools");
   const tabs = Array.from(document.querySelectorAll("[data-view]"));
   for (const input of [number, range]) {
     input.min = terrain.minWaterLevel;
@@ -44,20 +48,49 @@ function start(terrain) {
   }
   place.value = "0";
 
+  function onTransect({ longitude, latitude }) {
+    return latitude === ATLANTIC.latitude && longitude >= ATLANTIC.west && longitude <= ATLANTIC.east;
+  }
+
+  function samplingGrid() {
+    if (!terrain.info.sourceUrl) return terrain;
+    if (profileGrid && onTransect(selection)) return profileGrid;
+    if (mode === "section") {
+      profileRequest ??= terrain.nativeSampler([ATLANTIC.west, ATLANTIC.latitude, ATLANTIC.east, ATLANTIC.latitude])
+        .then((grid) => {
+          profileGrid = grid;
+          section.setTerrain(grid);
+          redraw();
+        }, () => {});
+      return terrain;
+    }
+    if (tools.matches(":popover-open") && inspected?.point !== selection) {
+      const sample = inspected = { point: selection };
+      const { longitude, latitude } = selection;
+      terrain.nativeSampler([longitude, latitude, longitude, latitude]).then((grid) => {
+        sample.grid = grid;
+        if (inspected === sample) redraw();
+      }, () => {});
+    }
+    return inspected?.point === selection && inspected.grid ? inspected.grid : terrain;
+  }
+
   function draw() {
     frame = 0;
     const { longitude, latitude } = selection;
-    const value = terrain.elevationAt(longitude, latitude);
+    const grid = samplingGrid();
+    const value = grid.elevationAt(longitude, latitude);
     const clearance = value - waterLevel;
     const distance = Math.abs(clearance);
     byId("coordinates").textContent = `${coordinate(latitude, "S", "N")}, ${coordinate(longitude, "W", "E")}`;
+    byId("sample-grid").textContent = `Terrain elevation (${Number(grid.info.resolutionArcMinutes.toPrecision(3))}′)`;
     byId("sample-height").textContent = `${signedMeters.format(value)} m`;
     byId("sample-status").textContent = clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline";
     byId("sample-clearance").textContent = clearance === 0
       ? "At the water level"
       : `${distance < 1 ? "<1" : distanceMeters.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
     byId("current-level").textContent = `${signedMeters.format(waterLevel)} m`;
-    if (mode === "section") section.draw(waterLevel, longitude);
+    if (mode === "section") section.draw(waterLevel, longitude, value);
     else maps[mode].draw(waterLevel, selection);
   }
 
@@ -78,12 +111,16 @@ function start(terrain) {
   };
   const section = new SectionView(byId("profile"), terrain, select);
   new ResizeObserver(redraw).observe(stage);
+  const viewport = window.visualViewport;
+  // The browser receives pinch gestures when its page is already magnified.
+  const updatePageZoom = () => stage.classList.toggle("browser-zoomed", (viewport?.scale ?? 1) > 1.01);
+  viewport?.addEventListener("resize", updatePageZoom);
+  updatePageZoom();
 
   function changeView(next) {
     mode = next;
     const isSection = next === "section";
-    if (isSection && (selection.latitude !== ATLANTIC.latitude
-      || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) {
+    if (isSection && !onTransect(selection)) {
       select(landmarks[0]);
     }
     byId("flat-map").hidden = next !== "flat";
@@ -109,6 +146,7 @@ function start(terrain) {
   }
 
   for (const tab of tabs) tab.addEventListener("click", () => changeView(tab.dataset.view));
+  tools.addEventListener("toggle", redraw);
   byId("projection").addEventListener("change", (event) => maps.flat.setProjection(event.target.value));
   byId("zoom-in").addEventListener("click", () => maps[mode]?.zoom(1.35));
   byId("zoom-out").addEventListener("click", () => maps[mode]?.zoom(1 / 1.35));
@@ -132,7 +170,7 @@ function start(terrain) {
 
   byId("source").textContent = terrain.info.name;
   byId("source").href = terrain.info.citationUrl;
-  byId("grid-details").textContent = `Global · ${terrain.info.resolutionArcMinutes}′ grid · ${terrain.info.verticalDatum}`;
+  byId("grid-details").textContent = `Global · ${terrain.info.resolutionArcMinutes}′ overview · ${terrain.info.verticalDatum}`;
   byId("loading").hidden = true;
   byId("controls").disabled = false;
   byId("tools-toggle").disabled = false;

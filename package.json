@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "cesium": "1.148.1",
+    "chart.js": "4.6.3",
     "esbuild": "0.27.4",
     "geotiff": "3.1.0-beta.0",
     "ol": "10.11.0",

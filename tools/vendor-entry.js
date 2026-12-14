@@ -1,6 +1,8 @@
 export { fromUrl as fromGeoTIFF } from "geotiff";
+export { Chart, Filler, LineController, LineElement, LinearScale, PointElement } from "chart.js";
 export { default as GeoMap } from "ol/Map.js";
 export { default as View } from "ol/View.js";
+export { default as Interaction } from "ol/interaction/Interaction.js";
 export { default as Feature } from "ol/Feature.js";
 export { default as Point } from "ol/geom/Point.js";
 export { default as LineString } from "ol/geom/LineString.js";
