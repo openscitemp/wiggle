@@ -329,6 +329,16 @@ try {
       await settled(page);
       await openTools(page);
       assert.equal(await page.locator("#sample-status").innerText(), "Exposed");
+
+      await chooseView(page, "Globe");
+      await openTools(page);
+      await location.selectOption({ label: "Western Atlantic basin" });
+      await page.getByRole("button", { name: "Zoom in", exact: true }).evaluate(button => {
+        for (let i = 0; i < 36; i++) button.click();
+      });
+      await location.selectOption({ label: "Mid-Atlantic Ridge" });
+      await settled(page);
+      await page.locator("#globe-marker").waitFor();
     }
   }
   console.log("The same loading and view paths render both the displaced and reshaped test terrain.");

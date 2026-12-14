@@ -142,14 +142,21 @@ export class GlobeView {
     this.widget.scene.requestRender();
   }
 
-  focus(point) {
+  async focus(point) {
     this.center = point;
     if (!this.widget) return;
-    const height = this.widget.camera.positionCartographic.height;
-    this.widget.camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
-      point.longitude, point.latitude, Math.min(HOME_HEIGHT, height), this.ellipsoid,
+    const { camera, scene } = this.widget;
+    const height = camera.positionCartographic.height;
+    let minimum = MIN_ZOOM_DISTANCE;
+    if (height < this.terrain.maxWaterLevel * HEIGHT_SCALE + minimum) {
+      const { elevation } = await this.terrain.inspect(point.longitude, point.latitude);
+      if (this.center !== point) return;
+      minimum += Math.max(elevation, this.waterLevel, 0) * HEIGHT_SCALE;
+    }
+    camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
+      point.longitude, point.latitude, Math.min(HOME_HEIGHT, Math.max(height, minimum)), this.ellipsoid,
     ) });
-    this.widget.scene.requestRender();
+    scene.requestRender();
   }
 
   reset() {
@@ -164,9 +171,10 @@ export class GlobeView {
   zoom(factor) {
     if (!this.widget) return;
     const { camera, scene } = this.widget;
-    const height = camera.positionCartographic.height;
-    const next = Math.min(HOME_HEIGHT, Math.max(MIN_ZOOM_DISTANCE, height / factor));
-    camera.zoomIn(height - next);
+    const position = camera.positionCartographic;
+    const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
+    const distance = Math.max(MIN_ZOOM_DISTANCE, (position.height - ground) / factor);
+    camera.zoomIn(position.height - Math.min(HOME_HEIGHT, ground + distance));
     scene.requestRender();
   }
 }
