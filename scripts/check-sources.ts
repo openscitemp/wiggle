@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseManifest } from "../src/data/manifest.ts";
 import type { RasterSourceDefinition } from "../src/data/protocols.ts";
+import { createRasterAdapter } from "../src/data/geotiff-adapter.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
 
 const ORIGIN = "https://openscitemp.github.io";
@@ -31,7 +32,8 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
   );
   const [longitude, latitude] = source.probe;
   const assets = await client.assetsFor({ bounds: [longitude, latitude, longitude, latitude] });
-  assert.ok(assets.length > 0, `${source.name} did not publish an asset at its probe location.`);
+  const asset = assets[0];
+  assert.ok(asset, `${source.name} did not publish an asset at its probe location.`);
   await Promise.all(assets.map(async asset => {
     const response = await corsFetch(asset.href, source.adapter.wholeFile === true
       ? { method: "HEAD" }
@@ -42,7 +44,13 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
     }
     await response.body?.cancel();
   }));
+  const sampler = await createRasterAdapter(source.adapter).samplerFor(
+    asset,
+    [longitude, latitude, longitude, latitude],
+  );
+  assert.ok(sampler, `${source.name} could not open its probe asset.`);
+  assert.ok(Number.isFinite(sampler(longitude, latitude)), `${source.name} returned no elevation at its probe.`);
 }
 
 await Promise.all([manifest.overview, ...manifest.sources].map(probe));
-console.log(`Verified browser access to ${manifest.sources.length + 1} terrain sources.`);
+console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources.`);

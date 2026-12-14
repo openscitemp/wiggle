@@ -270,11 +270,11 @@ void test("failed sources back off while enabled fallback data remains usable", 
   assert.equal((await terrain.sourceStates())[0]?.enabled, false);
 });
 
-void test("the standard sample protocol preserves provenance beyond 255 sources", async () => {
-  const manifest = manifestWithSources(300);
+void test("the standard sample protocol preserves provenance beyond 1,000 sources", async () => {
+  const manifest = manifestWithSources(1_001);
   const terrain = await TerrainDataset.load(
     new URL("https://example.test/manifests/terrain.json"),
-    fakeDependencies(manifest, 300),
+    fakeDependencies(manifest, 1_001),
   );
   const frame = await terrain.sample({
     longitudes: Float64Array.of(0),
@@ -282,8 +282,8 @@ void test("the standard sample protocol preserves provenance beyond 255 sources"
     spacingArcSeconds: 1,
   });
   assert.ok(frame.provenance instanceof Uint16Array);
-  assert.equal(frame.provenance[0], 300);
-  assert.equal(frame.values[0], 300);
+  assert.equal(frame.provenance[0], 1_001);
+  assert.equal(frame.values[0], 1_001);
 });
 
 void test("invalid sampling grids are rejected at the data-layer boundary", async () => {
