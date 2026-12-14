@@ -309,3 +309,17 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .source-reading { text-align: end; }
 #sample-surface { display: block; font-weight: 400; }
 #sample-notice { margin-top: 10px; }
+.source-controls { margin: 14px 0 0; padding: 0; border: 0; }
+.source-controls legend { padding: 0; color: var(--muted); font-size: 0.74rem; }
+.source-controls label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid #2a3945;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.source-controls input { grid-row: 1 / span 2; margin: 0; accent-color: var(--accent); }
+.source-controls small { color: var(--muted); font-size: 0.68rem; }

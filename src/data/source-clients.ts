@@ -162,10 +162,13 @@ class S3SourceClient implements RasterSourceClient {
       const listing = new URL(this.endpoint);
       listing.search = new URLSearchParams({ "list-type": "2", prefix: key }).toString();
       pending = this.fetcher(listing).then(async (response) => {
-        if (!response.ok) return null;
+        if (!response.ok) throw new Error(`S3 discovery failed with HTTP ${response.status}.`);
         const xml = await response.text();
         return xml.includes(`<Key>${key}</Key>`) ? { bounds, href: new URL(key, this.endpoint).href } : null;
-      }).catch(() => null);
+      }).catch((error: unknown) => {
+        this.assets.delete(key);
+        throw error;
+      });
       this.assets.set(key, pending);
     }
     return pending;

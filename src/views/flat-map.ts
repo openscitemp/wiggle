@@ -226,6 +226,13 @@ export class FlatMapView {
     }
   }
 
+  sourcesChanged(): void {
+    this.detail.getSource()?.clear();
+    this.maximumZoom = 17;
+    this.map.getView().setMaxZoom(this.maximumZoom);
+    void this.constrainZoom();
+  }
+
   draw(waterLevel: number, selection: GeoPoint): void {
     if (!Number.isFinite(this.fitResolution)) this.reset();
     if (this.waterLevel !== waterLevel) {

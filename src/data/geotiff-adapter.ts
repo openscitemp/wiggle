@@ -68,12 +68,7 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   }
 
   async samplerFor(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null> {
-    try {
-      return await this.readWindow(await this.imageFor(asset.href), bounds, signal);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      return null;
-    }
+    return this.readWindow(await this.imageFor(asset.href), bounds, signal);
   }
 
   private imageFor(href: string): Promise<GeoTIFFImage> {
@@ -81,6 +76,9 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
     this.images.delete(href);
     image ??= openImage(href, this.definition.wholeFile === true);
     this.images.set(href, image);
+    void image.catch(() => {
+      if (this.images.get(href) === image) this.images.delete(href);
+    });
     if (this.images.size > 24) {
       const oldest = this.images.keys().next().value;
       if (oldest !== undefined) this.images.delete(oldest);

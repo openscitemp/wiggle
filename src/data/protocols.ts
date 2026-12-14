@@ -52,6 +52,13 @@ export interface SourceMetadata {
   surface?: string;
 }
 
+export interface SourceState {
+  enabled: boolean;
+  failures: number;
+  retryAt: number;
+  sourceIndex: number;
+}
+
 export interface RasterSourceDefinition extends SourceMetadata {
   adapter: DataAdapterDefinition;
   client: DataSourceDefinition;
@@ -130,4 +137,6 @@ export interface TerrainModel {
   elevationAt(longitude: number, latitude: number): number;
   match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null>;
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
+  setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]>;
+  sourceStates(): Promise<SourceState[]>;
 }

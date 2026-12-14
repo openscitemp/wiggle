@@ -3,7 +3,7 @@ import { createRasterAdapter, type RasterAdapterFactory } from "./geotiff-adapte
 import { parseManifest } from "./manifest.ts";
 import type {
   ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
-  SourceMetadata, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
+  SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
 
@@ -11,11 +11,15 @@ interface SourceLayer {
   adapter: RasterAdapter;
   client: RasterSourceClient;
   definition: RasterSourceDefinition;
+  enabled: boolean;
+  failures: number;
   provenance: number;
+  retryAt: number;
 }
 
 export interface TerrainDependencies {
   adapterFactory: RasterAdapterFactory;
+  clock: () => number;
   fetcher: typeof fetch;
   sourceClientFactory: SourceClientFactory;
 }
@@ -77,7 +81,12 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
   readonly sources: SourceMetadata[];
   private readonly layers: SourceLayer[];
 
-  private constructor(manifest: TerrainManifest, heights: Float32Array, dependencies: TerrainDependencies, baseUrl: URL) {
+  private constructor(
+    manifest: TerrainManifest,
+    heights: Float32Array,
+    private readonly dependencies: TerrainDependencies,
+    baseUrl: URL,
+  ) {
     super(manifest.overview, heights);
     if (manifest.sources.length >= 65_535) throw new Error("A terrain catalogue may contain at most 65,534 sources.");
     this.overview = sourceMetadata(manifest.overview);
@@ -86,7 +95,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
       definition,
       client: dependencies.sourceClientFactory(definition.client, baseUrl),
       adapter: dependencies.adapterFactory(definition.adapter),
+      enabled: true,
+      failures: 0,
       provenance: index + 1,
+      retryAt: 0,
     }));
     let minimum = this.layers.length > 0 ? -11_000 : 0;
     let maximum = this.layers.length > 0 ? 9_000 : 0;
@@ -103,6 +115,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     const fetcher = dependencies?.fetcher ?? fetch;
     const resolved: TerrainDependencies = {
       fetcher,
+      clock: dependencies?.clock ?? Date.now,
       sourceClientFactory: dependencies?.sourceClientFactory ?? createSourceClientFactory(fetcher),
       adapterFactory: dependencies?.adapterFactory ?? createRasterAdapter,
     };
@@ -131,11 +144,19 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     for (const layer of this.candidates(request.spacingArcSeconds)) {
       try {
         const asset = await layer.client.firstAssetFor({ bounds: request.bounds }, signal);
-        if (!asset || !intersects(asset, request.bounds)) continue;
-        if (asset.bounds === undefined && !await layer.adapter.covers(asset, request.bounds, signal)) continue;
+        if (!asset || !intersects(asset, request.bounds)) {
+          this.succeeded(layer);
+          continue;
+        }
+        if (asset.bounds === undefined && !await layer.adapter.covers(asset, request.bounds, signal)) {
+          this.succeeded(layer);
+          continue;
+        }
+        this.succeeded(layer);
         return { resolutionArcSeconds: layer.definition.arcSeconds, sourceIndex: layer.provenance };
       } catch (error) {
         if (signal?.aborted) throw error;
+        this.failed(layer);
       }
     }
     return request.spacingArcSeconds === 0
@@ -157,8 +178,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         assets = await layer.client.assetsFor({ bounds: requestedBounds }, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
+        this.failed(layer);
         continue;
       }
+      let failed = false;
       for (const asset of assets.filter(asset => intersects(asset, requestedBounds))) {
         const [west, south, east, north] = asset.bounds ?? requestedBounds;
         const left = query.longitudes.findIndex(longitude => longitude >= west);
@@ -172,7 +195,14 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
           query.longitudes[right] ?? east,
           query.latitudes[top] ?? north,
         ];
-        const sampler = await layer.adapter.samplerFor(asset, bounds, signal);
+        let sampler;
+        try {
+          sampler = await layer.adapter.samplerFor(asset, bounds, signal);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          failed = true;
+          continue;
+        }
         if (!sampler) continue;
         for (let row = top; row <= bottom; row++) {
           for (let column = left; column <= right; column++) {
@@ -188,6 +218,8 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         }
         if (missing === 0) break;
       }
+      if (failed) this.failed(layer);
+      else this.succeeded(layer);
       if (missing === 0) break;
     }
     if (!matched && query.spacingArcSeconds > 0) {
@@ -205,9 +237,38 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     return { values, provenance };
   }
 
+  setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]> {
+    const layer = this.layers[sourceIndex - 1];
+    if (!layer) return Promise.reject(new Error("Unknown terrain source."));
+    layer.enabled = enabled;
+    layer.failures = 0;
+    layer.retryAt = 0;
+    return this.sourceStates();
+  }
+
+  sourceStates(): Promise<SourceState[]> {
+    return Promise.resolve(this.layers.map(layer => ({
+      sourceIndex: layer.provenance,
+      enabled: layer.enabled,
+      failures: layer.failures,
+      retryAt: layer.retryAt,
+    })));
+  }
+
   private candidates(spacingArcSeconds: number): SourceLayer[] {
-    if (spacingArcSeconds === 0) return this.layers;
-    return this.layers.filter(layer => layer.definition.arcSeconds <= spacingArcSeconds)
+    const available = this.layers.filter(layer => layer.enabled && layer.retryAt <= this.dependencies.clock());
+    if (spacingArcSeconds === 0) return available;
+    return available.filter(layer => layer.definition.arcSeconds <= spacingArcSeconds)
       .toSorted((first, second) => second.definition.arcSeconds - first.definition.arcSeconds);
+  }
+
+  private failed(layer: SourceLayer): void {
+    layer.failures++;
+    layer.retryAt = this.dependencies.clock() + Math.min(60_000, 1_000 * 2 ** (layer.failures - 1));
+  }
+
+  private succeeded(layer: SourceLayer): void {
+    layer.failures = 0;
+    layer.retryAt = 0;
   }
 }

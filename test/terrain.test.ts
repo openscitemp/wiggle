@@ -64,6 +64,7 @@ function fakeDependencies(manifest: TerrainManifest, valueAtSource: number): Ter
       ? valueAtSource : Number.NaN),
   });
   return {
+    clock: Date.now,
     sourceClientFactory,
     adapterFactory,
     fetcher: () => Promise.resolve(new Response(JSON.stringify(manifest), {
@@ -221,6 +222,52 @@ void test("terrain matching refuses detail finer than enabled data can provide",
     latitudes: Float64Array.of(0),
     spacingArcSeconds: 0.5,
   }), /No enabled terrain dataset can provide/u);
+});
+
+void test("failed sources back off while enabled fallback data remains usable", async () => {
+  const manifest = manifestWithSources(2);
+  let now = 0;
+  let failedAttempts = 0;
+  const sourceClientFactory = (definition: DataSourceDefinition): RasterSourceClient => {
+    const href = typeof definition.url === "string" ? definition.url : "unknown.tif";
+    const asset: RasterAsset = { bounds: [-180, -90, 180, 90], href };
+    const load = (): Promise<readonly RasterAsset[]> => {
+      if (href === "detail-1.tif") {
+        failedAttempts++;
+        return Promise.reject(new Error("temporarily unavailable"));
+      }
+      return Promise.resolve([asset]);
+    };
+    return {
+      assetsFor: load,
+      firstAssetFor: () => load().then(assets => assets[0]),
+    };
+  };
+  const adapterFactory = (): RasterAdapter => ({
+    covers: () => Promise.resolve(true),
+    loadGrid: () => Promise.resolve(Float32Array.of(-100, 100)),
+    samplerFor: () => Promise.resolve(() => 2),
+  });
+  const terrain = await TerrainDataset.load(new URL("https://example.test/manifests/terrain.json"), {
+    clock: () => now,
+    sourceClientFactory,
+    adapterFactory,
+    fetcher: () => Promise.resolve(new Response(JSON.stringify(manifest))),
+  });
+  assert.equal((await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0 }))?.sourceIndex, 2);
+  assert.deepEqual((await terrain.sourceStates())[0], {
+    sourceIndex: 1,
+    enabled: true,
+    failures: 1,
+    retryAt: 1_000,
+  });
+  assert.equal((await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0 }))?.sourceIndex, 2);
+  assert.equal(failedAttempts, 1);
+  now = 1_000;
+  assert.equal((await terrain.match({ bounds: [0, 0, 0, 0], spacingArcSeconds: 0 }))?.sourceIndex, 2);
+  assert.equal(failedAttempts, 2);
+  await terrain.setSourceEnabled(1, false);
+  assert.equal((await terrain.sourceStates())[0]?.enabled, false);
 });
 
 void test("the standard sample protocol preserves provenance beyond 255 sources", async () => {

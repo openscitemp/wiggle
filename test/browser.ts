@@ -129,6 +129,11 @@ try {
   assert.deepEqual(await page.locator("#widget-stack .widget:not([hidden])").evaluateAll(
     widgets => widgets.map(widget => widget.id),
   ), ["inspect-widget", "water-widget"]);
+  const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
+  await sourceToggle.uncheck();
+  await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
+  await sourceToggle.check();
+  await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
   assert.equal(await page.locator("#sample-source").innerText(), "Test global terrain");
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");

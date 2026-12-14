@@ -1,6 +1,6 @@
 import type { GridInfo } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, SourceMetadata, TerrainMatch, TerrainMatchRequest,
+  ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
 } from "./protocols.ts";
 
 export interface TerrainBootstrap {
@@ -16,6 +16,8 @@ export interface WorkerOperations {
   load: { arguments: [manifestUrl: string]; result: TerrainBootstrap };
   match: { arguments: [request: TerrainMatchRequest]; result: TerrainMatch | null };
   sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
+  setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
+  sourceStates: { arguments: []; result: SourceState[] };
 }
 
 export type WorkerRequest = {
@@ -28,4 +30,4 @@ export type WorkerRequest = {
 
 export type WorkerResponse =
   | { id: number; ok: false; error: string }
-  | { id: number; ok: true; result: ElevationFrame | TerrainBootstrap | TerrainMatch | null };
+  | { id: number; ok: true; result: ElevationFrame | SourceState[] | TerrainBootstrap | TerrainMatch | null };

@@ -1,6 +1,7 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, TerrainMatch, TerrainMatchRequest, TerrainModel,
+  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
+  TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
 
@@ -16,6 +17,8 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
     bootstrap: TerrainBootstrap,
     private readonly requestMatch: (request: TerrainMatchRequest, signal?: AbortSignal) => Promise<TerrainMatch | null>,
     private readonly requestSample: (query: ElevationQuery, signal?: AbortSignal) => Promise<ElevationFrame>,
+    private readonly requestSetSourceEnabled: (sourceIndex: number, enabled: boolean) => Promise<SourceState[]>,
+    private readonly requestSourceStates: () => Promise<SourceState[]>,
   ) {
     super(bootstrap.info, bootstrap.heights);
     this.overview = bootstrap.overview;
@@ -30,6 +33,14 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 
   match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null> {
     return this.requestMatch(request, signal);
+  }
+
+  setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]> {
+    return this.requestSetSourceEnabled(sourceIndex, enabled);
+  }
+
+  sourceStates(): Promise<SourceState[]> {
+    return this.requestSourceStates();
   }
 }
 
@@ -84,6 +95,8 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
       bootstrap,
       (match, signal) => request("match", [match], signal),
       (query, signal) => request("sample", [query], signal),
+      (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
+      () => request("sourceStates", []),
     );
   } catch (error) {
     worker.terminate();

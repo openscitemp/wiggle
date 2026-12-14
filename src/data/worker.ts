@@ -29,9 +29,17 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.sample(request.arguments[0], controller.signal);
       post({ id: request.id, ok: true, result }, [result.values.buffer, result.provenance.buffer]);
-    } else {
+    } else if (request.operation === "match") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.match(request.arguments[0], controller.signal);
+      post({ id: request.id, ok: true, result });
+    } else if (request.operation === "setSourceEnabled") {
+      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const result = await terrain.setSourceEnabled(...request.arguments);
+      post({ id: request.id, ok: true, result });
+    } else {
+      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const result = await terrain.sourceStates();
       post({ id: request.id, ok: true, result });
     }
   } catch (error) {

@@ -39,6 +39,7 @@ export class GlobeView {
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
   private transect?: Cesium.Polyline;
+  private tilingScheme?: Cesium.GeographicTilingScheme;
   private waterLevel = 0;
   private widget?: Cesium.CesiumWidget;
 
@@ -121,22 +122,22 @@ export class GlobeView {
     scene.requestRender();
   }
 
+  sourcesChanged(): void {
+    if (!this.widget || !this.cesium || !this.tilingScheme) return;
+    this.widget.scene.globe.terrainProvider = this.createTerrainProvider();
+    void this.constrainZoom();
+  }
+
   private async start(): Promise<void> {
     globalThis.CESIUM_BASE_URL = new URL("vendor/cesium/", document.baseURI).href;
     const C = this.cesium = await import("cesium");
     const ellipsoid = this.ellipsoid = new C.Ellipsoid(EARTH_RADIUS_M, EARTH_RADIUS_M, EARTH_RADIUS_M);
-    const tilingScheme = new C.GeographicTilingScheme({ ellipsoid });
-    const terrainProvider = new C.CustomHeightmapTerrainProvider({
-      tilingScheme,
-      width: TILE_SIZE,
-      height: TILE_SIZE,
-      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level)),
-    });
+    this.tilingScheme = new C.GeographicTilingScheme({ ellipsoid });
     const globe = new C.Globe(ellipsoid);
     this.widget = new C.CesiumWidget(required(this.target, "#globe-surface"), {
       globe,
       ellipsoid,
-      terrainProvider,
+      terrainProvider: this.createTerrainProvider(),
       baseLayer: false,
       scene3DOnly: true,
       skyBox: false,
@@ -218,6 +219,17 @@ export class GlobeView {
     const bounds = [rectangle.west, rectangle.south, rectangle.east, rectangle.north]
       .map(this.cesium.Math.toDegrees) as Bounds;
     return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true)).values;
+  }
+
+  private createTerrainProvider(): Cesium.CustomHeightmapTerrainProvider {
+    if (!this.cesium || !this.tilingScheme) throw new Error("Cesium is not initialized.");
+    const tilingScheme = this.tilingScheme;
+    return new this.cesium.CustomHeightmapTerrainProvider({
+      tilingScheme,
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level)),
+    });
   }
 
   private surfacePoint({ longitude, latitude }: GeoPoint): Cesium.Cartesian3 {

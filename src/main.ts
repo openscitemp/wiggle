@@ -6,6 +6,7 @@ import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
+import { mountSourceControls } from "./ui/source-controls.ts";
 import { mountWidgetDock, type ViewName } from "./ui/widgets.ts";
 import { CrossSectionView } from "./views/cross-section.ts";
 import { FlatMapView } from "./views/flat-map.ts";
@@ -70,6 +71,14 @@ function start(terrain: TerrainModel): void {
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
+  const refreshSources = mountSourceControls(required("source-controls"), terrain, () => {
+    inspection = undefined;
+    profileRequest = undefined;
+    flat.sourcesChanged();
+    globe.sourcesChanged();
+    if (mode === "section") changeView(mode);
+    redraw();
+  });
 
   for (const input of [number, range]) {
     input.min = String(terrain.minWaterLevel);
@@ -95,7 +104,7 @@ function start(terrain: TerrainModel): void {
           source: terrain.sources[provenance] ?? terrain.overview,
         };
         if (inspection === pending) redraw();
-      }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => void refreshSources());
     }
     return inspection?.point === selection && inspection.reading
       ? inspection.reading
@@ -150,7 +159,10 @@ function start(terrain: TerrainModel): void {
           spacingArcSeconds: 15,
         });
         section.setSamples(longitudes, result.values);
-      }).then(redraw);
+      }).then(redraw).catch(() => {
+        profileRequest = undefined;
+        void refreshSources();
+      });
     }
     required("flat-map").hidden = next !== "flat";
     required("map-panel").hidden = next !== "globe";
