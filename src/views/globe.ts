@@ -1,5 +1,5 @@
 import type * as Cesium from "cesium";
-import { ATLANTIC, EARTH_RADIUS_M, type Bounds, type GeoPoint } from "../domain/geo.ts";
+import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
@@ -256,13 +256,19 @@ export class GlobeView {
     if (!rectangle) return;
     const west = this.cesium.Math.toDegrees(rectangle.west);
     const east = this.cesium.Math.toDegrees(rectangle.east);
-    const bounds: Bounds = west <= east
-      ? [west, this.cesium.Math.toDegrees(rectangle.south), east, this.cesium.Math.toDegrees(rectangle.north)]
-      : [-180, this.cesium.Math.toDegrees(rectangle.south), 180, this.cesium.Math.toDegrees(rectangle.north)];
+    const bounds = splitBoundsAtAntimeridian(
+      west,
+      this.cesium.Math.toDegrees(rectangle.south),
+      east,
+      this.cesium.Math.toDegrees(rectangle.north),
+    );
     this.matchRequest?.abort();
     const request = this.matchRequest = new AbortController();
     try {
-      const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
+      const matches = await Promise.all(bounds.map(viewport =>
+        this.terrain.match({ bounds: viewport, spacingArcSeconds: 0 }, request.signal)));
+      const match = matches.filter(value => value !== null)
+        .toSorted((first, second) => first.resolutionArcSeconds - second.resolutionArcSeconds)[0];
       if (!match || request !== this.matchRequest) return;
       const frustum = camera.frustum;
       const fieldOfView = ("fovy" in frustum ? frustum.fovy : undefined) ?? Math.PI / 3;

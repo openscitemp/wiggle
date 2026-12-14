@@ -28,6 +28,12 @@ export function intersectsBounds(first: Bounds, second: Bounds): boolean {
     && first[1] <= second[3] && first[3] >= second[1];
 }
 
+export function splitBoundsAtAntimeridian(west: number, south: number, east: number, north: number): Bounds[] {
+  return west <= east
+    ? [[west, south, east, north]]
+    : [[west, south, 180, north], [-180, south, east, north]];
+}
+
 export function wrapLongitude(longitude: number): number {
   if (longitude >= -180 && longitude < 180) return longitude;
   return ((longitude + 180) % 360 + 360) % 360 - 180;

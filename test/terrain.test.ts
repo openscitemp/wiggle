@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { writeArrayBuffer } from "geotiff";
 import { test } from "vitest";
 import { createRasterAdapterFactory } from "../src/data/geotiff-adapter.ts";
 import { parseManifest } from "../src/data/manifest.ts";
+import { splitBoundsAtAntimeridian } from "../src/domain/geo.ts";
 import type {
   DataAdapterDefinition, DataSourceDefinition, RasterAdapter, RasterAsset, RasterSourceClient, SpatialAssetQuery,
   TerrainManifest,
@@ -112,7 +114,8 @@ void test("an S3 client discovers exact public tiles on demand and reuses the lo
 
 void test("a STAC client resolves the current viewport to public mirrored assets", async () => {
   let requested: URL | undefined;
-  const factory = createSourceClientFactory(request => {
+  const fetcher: typeof fetch = function (this: unknown, request) {
+    assert.equal(this, undefined);
     requested = new URL(request instanceof Request ? request.url : request);
     return Promise.resolve(new Response(JSON.stringify({
       type: "FeatureCollection",
@@ -123,7 +126,8 @@ void test("a STAC client resolves the current viewport to public mirrored assets
         assets: { data: { href: "s3://upstream/tile.tif" } },
       }],
     })));
-  });
+  };
+  const factory = createSourceClientFactory(fetcher);
   const client = factory({
     type: "stac",
     endpoint: "https://catalog.example.test/v1/",
@@ -181,7 +185,7 @@ void test("new source clients and raster adapters register without changing the 
       };
     },
   }]);
-  const adapterFactory = createRasterAdapterFactory([{
+  const adapterFactory = createRasterAdapterFactory(fetch, [{
     type: "fixture-raster",
     create: () => ({
       covers: () => Promise.resolve(true),
@@ -204,6 +208,41 @@ void test("new source clients and raster adapters register without changing the 
     { bounds: [-180, -90, 180, 90] },
     { bounds: [0, 0, 0, 0] },
   ]);
+});
+
+void test("the injected transport reaches raster adapters", async () => {
+  const manifest = manifestWithSources(0);
+  const raster = writeArrayBuffer(Float32Array.of(-100, 100), {
+    width: 2,
+    height: 1,
+    GTRasterTypeGeoKey: 1,
+    GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [180, 180, 0],
+    ModelTiepoint: [0, 0, 0, -180, 90, 0],
+  });
+  const requests: string[] = [];
+  const ranges: string[] = [];
+  const fetcher: typeof fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    requests.push(url.href);
+    if (url.pathname.endsWith(".json")) return Promise.resolve(new Response(JSON.stringify(manifest)));
+    const range = new Headers(init?.headers).get("range");
+    assert.ok(range);
+    ranges.push(range);
+    const match = /^bytes=(\d+)-(\d+)$/u.exec(range);
+    assert.ok(match);
+    const start = Number(match[1]);
+    const end = Math.min(Number(match[2]), raster.byteLength - 1);
+    return Promise.resolve(new Response(raster.slice(start, end + 1), {
+      status: 206,
+      headers: { "content-range": `bytes ${start}-${end}/${raster.byteLength}` },
+    }));
+  };
+  const terrain = await TerrainDataset.load(new URL("https://example.test/manifests/terrain.json"), { fetcher });
+  assert.deepEqual(Array.from(terrain.heights), [-100, 100]);
+  assert.equal(requests[0], "https://example.test/manifests/terrain.json");
+  assert.ok(requests.slice(1).every(url => url === "https://example.test/manifests/overview.tif"));
+  assert.ok(ranges.length > 0);
 });
 
 void test("terrain matching refuses detail finer than enabled data can provide", async () => {
@@ -297,4 +336,11 @@ void test("invalid sampling grids are rejected at the data-layer boundary", asyn
     latitudes: Float64Array.of(0),
     spacingArcSeconds: 1,
   }), /Longitudes must increase/u);
+});
+
+void test("a viewport crossing the antimeridian stays split around the current view", () => {
+  assert.deepEqual(splitBoundsAtAntimeridian(170, -10, -175, 20), [
+    [170, -10, 180, 20],
+    [-180, -10, -175, 20],
+  ]);
 });

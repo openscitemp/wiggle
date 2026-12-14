@@ -1,4 +1,4 @@
-import { fromArrayBuffer, fromUrl, type GeoTIFFImage } from "geotiff";
+import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient, type GeoTIFFImage } from "geotiff";
 import { bilinear, intersectsBounds, type Bounds } from "../domain/geo.ts";
 import type {
   DataAdapterDefinition, ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
@@ -8,10 +8,43 @@ import { optionalBoolean } from "../common/validation.ts";
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
-async function openImage(url: string, wholeFile: boolean): Promise<GeoTIFFImage> {
+type Fetcher = typeof fetch;
+
+class AdapterResponse extends BaseResponse {
+  constructor(private readonly response: Response) {
+    super();
+  }
+
+  get status(): number {
+    return this.response.status;
+  }
+
+  getHeader(name: string): string | undefined {
+    return this.response.headers.get(name) ?? undefined;
+  }
+
+  getData(): Promise<ArrayBuffer> {
+    return this.response.arrayBuffer();
+  }
+}
+
+class AdapterClient extends BaseClient {
+  private readonly fetcher: Fetcher;
+
+  constructor(url: string, fetcher: Fetcher) {
+    super(url);
+    this.fetcher = (input, init) => fetcher(input, init);
+  }
+
+  async request(options: RequestInit = {}): Promise<BaseResponse> {
+    return new AdapterResponse(await this.fetcher(this.url, options));
+  }
+}
+
+async function openImage(url: string, wholeFile: boolean, fetcher: Fetcher): Promise<GeoTIFFImage> {
   const tiff = wholeFile
-    ? await fromArrayBuffer(await fetchFile(url))
-    : await fromUrl(url, { cacheSize: 32 });
+    ? await fromArrayBuffer(await fetchFile(url, fetcher))
+    : await fromCustomClient(new AdapterClient(url, fetcher), { cacheSize: 32 });
   const image = await tiff.getImage();
   const keys = image.getGeoKeys();
   const [dx, dy] = image.getResolution();
@@ -23,8 +56,8 @@ async function openImage(url: string, wholeFile: boolean): Promise<GeoTIFFImage>
   return image;
 }
 
-async function fetchFile(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url);
+async function fetchFile(url: string, fetcher: Fetcher): Promise<ArrayBuffer> {
+  const response = await fetcher(url);
   if (!response.ok) throw new Error(`Terrain request failed with HTTP ${response.status}.`);
   return response.arrayBuffer();
 }
@@ -44,7 +77,7 @@ function geoTiffDefinition(definition: DataAdapterDefinition): GeoTiffAdapterDef
 export class GeoTiffElevationAdapter implements RasterAdapter {
   private readonly images = new Map<string, Promise<GeoTIFFImage>>();
 
-  constructor(private readonly definition: GeoTiffAdapterDefinition) {}
+  constructor(private readonly definition: GeoTiffAdapterDefinition, private readonly fetcher: Fetcher) {}
 
   async covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean> {
     signal?.throwIfAborted();
@@ -74,7 +107,7 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   private imageFor(href: string): Promise<GeoTIFFImage> {
     let image = this.images.get(href);
     this.images.delete(href);
-    image ??= openImage(href, this.definition.wholeFile === true);
+    image ??= openImage(href, this.definition.wholeFile === true, this.fetcher);
     this.images.set(href, image);
     void image.catch(() => {
       if (this.images.get(href) === image) this.images.delete(href);
@@ -122,19 +155,21 @@ export class GeoTiffElevationAdapter implements RasterAdapter {
   }
 }
 
-export type RasterAdapterProvider = DriverProvider<DataAdapterDefinition, [], RasterAdapter>;
+export type RasterAdapterProvider = DriverProvider<DataAdapterDefinition, [fetcher: Fetcher], RasterAdapter>;
 
 export type RasterAdapterFactory = (definition: DataAdapterDefinition) => RasterAdapter;
 
 const BUILT_IN_PROVIDERS: readonly RasterAdapterProvider[] = [{
   type: "geotiff",
-  create: definition => new GeoTiffElevationAdapter(geoTiffDefinition(definition)),
+  create: (definition, fetcher) => new GeoTiffElevationAdapter(geoTiffDefinition(definition), fetcher),
 }];
 
 export function createRasterAdapterFactory(
+  fetcher: Fetcher = fetch,
   extensions: readonly RasterAdapterProvider[] = [],
 ): RasterAdapterFactory {
-  return createDriverFactory([...BUILT_IN_PROVIDERS, ...extensions], "raster adapter");
+  const create = createDriverFactory([...BUILT_IN_PROVIDERS, ...extensions], "raster adapter");
+  return definition => create(definition, fetcher);
 }
 
 export const createRasterAdapter = createRasterAdapterFactory();

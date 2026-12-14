@@ -1,5 +1,5 @@
 import { intersectsBounds, TerrainGrid, WORLD, type Bounds } from "../domain/geo.ts";
-import { createRasterAdapter, type RasterAdapterFactory } from "./geotiff-adapter.ts";
+import { createRasterAdapterFactory, type RasterAdapterFactory } from "./geotiff-adapter.ts";
 import { parseManifest } from "./manifest.ts";
 import type {
   ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
@@ -117,7 +117,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
       fetcher,
       clock: dependencies?.clock ?? Date.now,
       sourceClientFactory: dependencies?.sourceClientFactory ?? createSourceClientFactory(fetcher),
-      adapterFactory: dependencies?.adapterFactory ?? createRasterAdapter,
+      adapterFactory: dependencies?.adapterFactory ?? createRasterAdapterFactory(fetcher),
     };
     const response = await fetcher(url);
     if (!response.ok) throw new Error("The terrain manifest could not be loaded.");

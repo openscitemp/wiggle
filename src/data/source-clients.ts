@@ -132,12 +132,14 @@ class TemplateSourceClient implements RasterSourceClient {
 class S3SourceClient implements RasterSourceClient {
   private readonly assets = new Map<string, Promise<RasterAsset | null>>();
   private readonly endpoint: URL;
+  private readonly fetcher: Fetcher;
 
   constructor(
     private readonly definition: S3ClientDefinition,
     baseUrl: URL,
-    private readonly fetcher: Fetcher,
+    fetcher: Fetcher,
   ) {
+    this.fetcher = (input, init) => fetcher(input, init);
     this.endpoint = new URL(definition.endpoint, baseUrl);
     if (!this.endpoint.pathname.endsWith("/")) this.endpoint.pathname += "/";
   }
@@ -178,12 +180,14 @@ class S3SourceClient implements RasterSourceClient {
 class StacSourceClient implements RasterSourceClient {
   private readonly assetBaseUrl?: URL;
   private readonly endpoint: URL;
+  private readonly fetcher: Fetcher;
 
   constructor(
     private readonly definition: StacClientDefinition,
     baseUrl: URL,
-    private readonly fetcher: Fetcher,
+    fetcher: Fetcher,
   ) {
+    this.fetcher = (input, init) => fetcher(input, init);
     this.endpoint = new URL(definition.endpoint, baseUrl);
     if (!this.endpoint.pathname.endsWith("/")) this.endpoint.pathname += "/";
     if (definition.assetBaseUrl) {

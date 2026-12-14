@@ -114,6 +114,9 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
 const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 const errors: string[] = [];
 page.on("pageerror", error => errors.push(error.message));
+page.on("requestfailed", request => errors.push(
+  `${request.method()} ${request.url()} ${request.failure()?.errorText ?? "failed"}`,
+));
 page.on("console", message => {
   if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
 });
@@ -121,6 +124,8 @@ page.on("console", message => {
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
+    [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
