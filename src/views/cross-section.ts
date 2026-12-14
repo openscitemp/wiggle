@@ -2,8 +2,8 @@ import {
   Chart, Filler, LineController, LineElement, LinearScale, PointElement, type Point,
 } from "chart.js";
 import { ATLANTIC, EARTH_RADIUS_M, type GeoPoint } from "../domain/geo.ts";
-import { LAND_SNOW, snowPosition } from "../domain/snow.ts";
-import type { SnowCoverage } from "../data/protocols.ts";
+import { snowPosition } from "../domain/snow.ts";
+import type { CoverageFrame } from "../data/protocols.ts";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -17,7 +17,7 @@ export class CrossSectionView {
   private longitude = ATLANTIC.west;
   private longitudes: Float64Array<ArrayBufferLike> = new Float64Array();
   private rock: Point[] = [];
-  private snow?: SnowCoverage;
+  private snow?: CoverageFrame;
 
   constructor(
     private readonly surface: HTMLCanvasElement,
@@ -38,7 +38,7 @@ export class CrossSectionView {
     }));
   }
 
-  setSnow(snow: SnowCoverage | undefined): void {
+  setSnow(snow: CoverageFrame | undefined): void {
     this.snow = snow;
   }
 
@@ -92,7 +92,7 @@ export class CrossSectionView {
       const longitudeAtPoint = this.longitudes[index];
       if (longitudeAtPoint === undefined || !Number.isFinite(point.y)) return [];
       const [row, column] = snowPosition(coverage.width, coverage.height, longitudeAtPoint, ATLANTIC.latitude);
-      return coverage.values[row * coverage.width + column] === LAND_SNOW ? [point] : [];
+      return (coverage.values[row * coverage.width + column] ?? 0) > 0 ? [point] : [];
     }) : [];
     chosen.data = [{ x: distance(longitude), y: elevation }];
     this.chart.update("none");

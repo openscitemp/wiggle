@@ -1,6 +1,6 @@
 import { wrapLongitude } from "./geo.ts";
+import type { CoverageSample } from "../data/protocols.ts";
 
-export const LAND_SNOW = 2;
 export const SNOW_COLOR = [248, 252, 255, 218] as const;
 
 export function snowPosition(width: number, height: number, longitude: number, latitude: number): [number, number] {
@@ -10,24 +10,10 @@ export function snowPosition(width: number, height: number, longitude: number, l
   return [row, column];
 }
 
-export function snowObservationDate(year: number, day: number): Date {
-  if (!Number.isInteger(day) || day < 1) throw new Error("Invalid observation day.");
-  const date = new Date(Date.UTC(year, 0, day));
-  if (date.getUTCFullYear() !== year) throw new Error("Observation day outside the archive year.");
-  return date;
-}
-
-export function snowReading(value: number): string {
-  switch (value) {
-    case 0:
-    case 3:
-    case 110:
-      return "Outside land snow coverage";
-    case 1:
-      return "Snow-free land";
-    case LAND_SNOW:
-      return "Snow or ice on land";
-    default:
-      return "Land cover undetermined";
-  }
+export function snowReading(sample: CoverageSample): string {
+  if (sample.status === "outside") return "Outside land snow coverage";
+  if (sample.status !== "available") return "Land cover undetermined";
+  if (sample.value <= 0) return "Snow-free land";
+  if (sample.value >= 1) return "Snow or ice on land";
+  return `${Math.round(sample.value * 100)}% snow cover`;
 }

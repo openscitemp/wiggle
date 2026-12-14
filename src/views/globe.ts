@@ -1,9 +1,9 @@
 import type * as Cesium from "cesium";
 import { ViewLoadController } from "../common/view-load.ts";
 import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
-import { LAND_SNOW, SNOW_COLOR } from "../domain/snow.ts";
+import { SNOW_COLOR } from "../domain/snow.ts";
 import { sampleBounds } from "../data/queries.ts";
-import type { SnowCoverage, TerrainModel } from "../data/protocols.ts";
+import type { CoverageFrame, TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 
 declare global {
@@ -41,7 +41,7 @@ export class GlobeView {
   private readonly requests = new ViewLoadController(() => void this.constrainZoom());
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
-  private snow?: SnowCoverage;
+  private snow?: CoverageFrame;
   private snowLayer?: Cesium.ImageryLayer;
   private snowRevision = 0;
   private transect?: Cesium.Polyline;
@@ -87,7 +87,7 @@ export class GlobeView {
     this.widget.scene.requestRender();
   }
 
-  setSnow(snow: SnowCoverage | undefined): void {
+  setSnow(snow: CoverageFrame | undefined): void {
     this.snow = snow;
     void this.updateSnowOverlay();
   }
@@ -253,14 +253,15 @@ export class GlobeView {
     if (!context) return;
     const image = context.createImageData(snow.width, snow.height);
     for (let cell = 0; cell < snow.values.length; cell++) {
-      if (snow.values[cell] === LAND_SNOW) image.data.set(SNOW_COLOR, cell * 4);
+      const coverage = Math.max(0, Math.min(1, snow.values[cell] ?? Number.NaN));
+      if (coverage > 0) image.data.set([...SNOW_COLOR.slice(0, 3), Math.round(SNOW_COLOR[3] * coverage)], cell * 4);
     }
     context.putImageData(image, 0, 0);
     try {
       const provider = await this.cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL("image/png"), {
         rectangle: this.cesium.Rectangle.fromDegrees(-180, -90, 180, 90),
         ellipsoid: this.ellipsoid,
-        credit: "NOAA NESDIS AutoSnow (GMASI)",
+        credit: snow.attribution,
       });
       if (revision !== this.snowRevision || !this.widget) return;
       this.snowLayer = layers.addImageryProvider(provider);

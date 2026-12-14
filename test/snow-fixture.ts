@@ -7,8 +7,15 @@ export const snowJanuaryAsset = "GMASI-Snowice-2km_v1r0_blend_s202501150000000_e
 export const snowJulyAsset = "GMASI-Snowice-2km_v1r0_blend_s202507210000000_e202507212359599_c202507220000000.nc";
 export const snowCatalog = `<a href="${snowJanuaryAsset}">January</a><a href="${snowJulyAsset}">July</a>`;
 export const snowManifest = {
-  year: 2025,
-  source: { name: "Test AutoSnow", citationUrl: "https://example.test/snow", catalogUrl: "../snow/" },
+  source: {
+    type: "autosnow",
+    name: "Test AutoSnow",
+    citationUrl: "https://example.test/snow",
+    catalogUrl: "../snow/",
+    year: 2025,
+    arcSeconds: 72,
+    surface: "Test daily snow cover",
+  },
 };
 
 export async function snowFixture(values: Uint8Array): Promise<Buffer> {

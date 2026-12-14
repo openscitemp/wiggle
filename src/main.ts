@@ -2,9 +2,11 @@ import "ol/ol.css";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
 import { connectData } from "./data/worker-client.ts";
-import type { SnowCoverage, SnowDataset, SourceMetadata, TerrainModel } from "./data/protocols.ts";
+import type {
+  CoverageFrame, CoverageSample, SourceMetadata, TemporalCoverageDataset, TerrainModel,
+} from "./data/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
-import { snowObservationDate, snowReading } from "./domain/snow.ts";
+import { snowReading } from "./domain/snow.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
 import { mountSourceControls } from "./ui/source-controls.ts";
@@ -56,18 +58,19 @@ function isView(value: string | undefined): value is ViewName {
   return value === "flat" || value === "globe" || value === "section";
 }
 
-function start(terrain: TerrainModel, snow: SnowDataset): void {
+function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
+  if (snow.times.length === 0) throw new Error("The snow source has no available times.");
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
   let inspection: { point: GeoPoint; reading?: Reading } | undefined;
   let profileRequest: Promise<void> | undefined;
   let snowController: AbortController | undefined;
-  let snowCoverage: SnowCoverage | null | undefined;
-  let snowInspection: { point: GeoPoint; controller: AbortController; value?: number } | undefined;
+  let snowCoverage: CoverageFrame | null | undefined;
+  let snowInspection: { point: GeoPoint; controller: AbortController; sample?: CoverageSample } | undefined;
   let snowFailures = 0;
   let snowRetryTimer: number | undefined;
-  let snowObservationDay = 15;
+  let snowTimeIndex = Math.min(14, snow.times.length - 1);
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -84,8 +87,7 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
   const snowStatus = required<HTMLElement>("snow-status");
   const snowToggle = required<HTMLInputElement>("snow-toggle");
   const snowAsset = required<HTMLAnchorElement>("snow-asset");
-  const maxSnowDay = (Date.UTC(snow.year + 1, 0, 1) - Date.UTC(snow.year, 0, 1)) / 86_400_000;
-  snowDay.max = String(maxSnowDay);
+  snowDay.max = String(snow.times.length);
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
   const limits = {
     flat: { reached: false, resolutionArcSeconds: 0 },
@@ -223,7 +225,7 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
     redraw();
   }
 
-  function applySnow(coverage: SnowCoverage | null | undefined): void {
+  function applySnow(coverage: CoverageFrame | null | undefined): void {
     snowCoverage = coverage;
     snowInspection?.controller.abort();
     snowInspection = undefined;
@@ -251,19 +253,20 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
       snowInspection?.controller.abort();
       const controller = new AbortController();
       const pending: NonNullable<typeof snowInspection> = snowInspection = { point: selection, controller };
-      void snow.at(snowObservationDay, selection, controller.signal).then(value => {
-        pending.value = value;
+      const time = snow.times[snowTimeIndex];
+      if (!time) throw new Error("The selected snow time is unavailable.");
+      void snow.at(time, selection, controller.signal).then(sample => {
+        pending.sample = sample;
         if (snowInspection === pending) redraw();
       }).catch(error => {
         if (controller.signal.aborted) return;
         console.error("Snow observation could not be sampled.", error);
-        pending.value = Number.NaN;
+        pending.sample = { status: "unknown" };
         if (snowInspection === pending) redraw();
       });
     }
-    const value = snowInspection?.value;
-    reading.textContent = value === undefined ? "Reading observation…"
-      : Number.isNaN(value) ? "Observation unavailable" : snowReading(value);
+    const sample = snowInspection?.sample;
+    reading.textContent = sample === undefined ? "Reading coverage…" : snowReading(sample);
   }
 
   function cancelSnowRequest(): void {
@@ -283,8 +286,10 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
     }
     if (snowCoverage !== undefined || snowController || snowRetryTimer !== undefined) return;
     const controller = snowController = new AbortController();
-    snowStatus.textContent = "Loading satellite observation…";
-    void snow.overview(snowObservationDay, controller.signal).then(result => {
+    const time = snow.times[snowTimeIndex];
+    if (!time) throw new Error("The selected snow time is unavailable.");
+    snowStatus.textContent = "Loading snow coverage…";
+    void snow.overview(time, controller.signal).then(result => {
       if (controller.signal.aborted || snowController !== controller) return;
       snowFailures = 0;
       snowStatus.textContent = result
@@ -307,10 +312,12 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
     });
   }
 
-  function setSnowDay(day: number): void {
-    snowObservationDay = Math.max(1, Math.min(maxSnowDay, Math.round(day)));
-    snowDay.value = String(snowObservationDay);
-    snowDateLabel.value = snowDate.format(snowObservationDate(snow.year, snowObservationDay));
+  function setSnowTime(position: number): void {
+    snowTimeIndex = Math.max(0, Math.min(snow.times.length - 1, Math.round(position) - 1));
+    snowDay.value = String(snowTimeIndex + 1);
+    const time = snow.times[snowTimeIndex];
+    if (!time) throw new Error("The selected snow time is unavailable.");
+    snowDateLabel.value = snowDate.format(new Date(`${time}T00:00:00Z`));
     cancelSnowRequest();
     applySnow(undefined);
   }
@@ -325,7 +332,7 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
   required("zoom-out").addEventListener("click", () => mode !== "section" && maps[mode].zoom(1 / 1.35));
   required("reset-view").addEventListener("click", () => mode !== "section" && maps[mode].reset());
   range.addEventListener("input", () => setWaterLevel(range.valueAsNumber));
-  snowDay.addEventListener("input", () => setSnowDay(snowDay.valueAsNumber));
+  snowDay.addEventListener("input", () => setSnowTime(snowDay.valueAsNumber));
   number.addEventListener("input", () => {
     if (number.validity.valid && Number.isFinite(number.valueAsNumber)) setWaterLevel(number.valueAsNumber, false);
   });
@@ -343,7 +350,7 @@ function start(terrain: TerrainModel, snow: SnowDataset): void {
   required<HTMLButtonElement>("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
-  setSnowDay(snowObservationDay);
+  setSnowTime(snowTimeIndex + 1);
 }
 
 mountCacheReset(required<HTMLButtonElement>("clear-caches"));

@@ -17,9 +17,9 @@ import TileGrid from "ol/tilegrid/TileGrid.js";
 import proj4 from "proj4";
 import { ViewLoadController } from "../common/view-load.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
-import { LAND_SNOW, SNOW_COLOR } from "../domain/snow.ts";
+import { SNOW_COLOR } from "../domain/snow.ts";
 import { sampleBounds } from "../data/queries.ts";
-import type { SnowCoverage, TerrainModel } from "../data/protocols.ts";
+import type { CoverageFrame, TerrainModel } from "../data/protocols.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -54,8 +54,9 @@ const sampleSpan: ExpressionValue = ["clamp", ["*", 2 * Math.SQRT2, ["resolution
 const northwestSlope: ExpressionValue = ["/", ["-", ["band", 1, -1, -1], ["band", 1, 1, 1]], sampleSpan];
 const light: ExpressionValue = ["clamp", ["+", 235, ["*", 150, northwestSlope]], 150, 255];
 const shadedTerrain: ExpressionValue = ["*", terrainColor, ["color", light]];
-const snowColor: ExpressionValue = ["case", ["==", ["band", 1], LAND_SNOW],
-  ["color", SNOW_COLOR[0], SNOW_COLOR[1], SNOW_COLOR[2], SNOW_COLOR[3] / 255],
+const snowColor: ExpressionValue = ["case", [">", ["band", 1], 0],
+  ["color", SNOW_COLOR[0], SNOW_COLOR[1], SNOW_COLOR[2],
+    ["*", SNOW_COLOR[3] / 255, ["clamp", ["band", 1], 0, 1]]],
   ["color", 0, 0, 0, 0],
 ];
 
@@ -248,7 +249,7 @@ export class FlatMapView {
     this.requests.schedule();
   }
 
-  setSnow(snow: SnowCoverage | undefined): void {
+  setSnow(snow: CoverageFrame | undefined): void {
     this.snowLayer.setSource(snow ? new DataTileSource({
       projection: GEOGRAPHIC,
       tileSize: [snow.width, snow.height],

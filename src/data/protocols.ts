@@ -74,13 +74,10 @@ export interface TerrainManifest {
   sources: RasterSourceDefinition[];
 }
 
+export interface SnowSourceDefinition extends SourceMetadata, DriverDefinition {}
+
 export interface SnowManifest {
-  year: number;
-  source: {
-    catalogUrl: string;
-    citationUrl: string;
-    name: string;
-  };
+  source: SnowSourceDefinition;
 }
 
 export interface RasterAsset {
@@ -124,13 +121,18 @@ export interface ElevationFrame {
   values: Float32Array;
 }
 
-export interface SnowCoverage {
+export interface CoverageFrame {
   assetUrl: string;
+  attribution: string;
   nativeArcSeconds: number;
-  values: Uint8Array<ArrayBuffer>;
+  values: Float32Array<ArrayBuffer>;
   height: number;
   width: number;
 }
+
+export type CoverageSample =
+  | { status: "available"; value: number }
+  | { status: "outside" | "unknown" };
 
 export interface TerrainMatchRequest {
   bounds: Bounds;
@@ -159,9 +161,9 @@ export interface TerrainModel {
   sourceStates(): Promise<SourceState[]>;
 }
 
-export interface SnowDataset {
+export interface TemporalCoverageDataset {
   readonly source: SourceMetadata;
-  readonly year: number;
-  overview(day: number, signal?: AbortSignal): Promise<SnowCoverage | null>;
-  at(day: number, location: GeoPoint, signal?: AbortSignal): Promise<number>;
+  readonly times: readonly string[];
+  overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null>;
+  at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample>;
 }

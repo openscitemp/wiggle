@@ -1,6 +1,7 @@
 import type { GeoPoint, GridInfo } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, SnowCoverage, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
+  CoverageFrame, CoverageSample, ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch,
+  TerrainMatchRequest,
 } from "./protocols.ts";
 
 export interface TerrainBootstrap {
@@ -14,7 +15,7 @@ export interface TerrainBootstrap {
 
 export interface SnowBootstrap {
   source: SourceMetadata;
-  year: number;
+  times: readonly string[];
 }
 
 export interface DataBootstrap {
@@ -26,8 +27,8 @@ export interface WorkerOperations {
   load: { arguments: [terrainManifestUrl: string, snowManifestUrl: string]; result: DataBootstrap };
   match: { arguments: [request: TerrainMatchRequest]; result: TerrainMatch | null };
   sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
-  snowOverview: { arguments: [day: number]; result: SnowCoverage | null };
-  snowAt: { arguments: [day: number, location: GeoPoint]; result: number };
+  snowOverview: { arguments: [time: string]; result: CoverageFrame | null };
+  snowAt: { arguments: [time: string, location: GeoPoint]; result: CoverageSample };
   setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
   sourceStates: { arguments: []; result: SourceState[] };
 }
@@ -43,4 +44,5 @@ export type WorkerRequest = {
 export type WorkerResponse =
   | { id: number; progress: number }
   | { id: number; ok: false; error: string }
-  | { id: number; ok: true; result: DataBootstrap | ElevationFrame | SnowCoverage | number | SourceState[] | TerrainMatch | null };
+  | { id: number; ok: true; result: CoverageFrame | CoverageSample | DataBootstrap | ElevationFrame
+    | SourceState[] | TerrainMatch | null };

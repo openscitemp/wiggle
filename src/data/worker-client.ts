@@ -1,7 +1,7 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SnowDataset, SourceMetadata, SourceState,
-  TerrainMatch, TerrainMatchRequest, TerrainModel,
+  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TemporalCoverageDataset, TerrainMatch,
+  TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
 
@@ -48,7 +48,7 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 }
 
 export interface WorkerData {
-  snow: SnowDataset;
+  snow: TemporalCoverageDataset;
   terrain: TerrainModel;
 }
 
@@ -108,10 +108,10 @@ export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL,
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
-    const snow: SnowDataset = {
+    const snow: TemporalCoverageDataset = {
       ...bootstrap.snow,
-      overview: (day, signal) => request("snowOverview", [day], signal),
-      at: (day, location, signal) => request("snowAt", [day, location], signal),
+      overview: (time, signal) => request("snowOverview", [time], signal),
+      at: (time, location, signal) => request("snowAt", [time, location], signal),
     };
     return { terrain, snow };
   } catch (error) {

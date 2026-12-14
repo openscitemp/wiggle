@@ -1,5 +1,5 @@
 import type {
-  DriverDefinition, OverviewDefinition, RasterSourceDefinition, SnowManifest, TerrainManifest,
+  DriverDefinition, OverviewDefinition, RasterSourceDefinition, SnowManifest, SnowSourceDefinition, TerrainManifest,
 } from "./protocols.ts";
 import { optionalText, positive, positiveInteger, record, text } from "../common/validation.ts";
 
@@ -63,12 +63,16 @@ export function parseManifest(value: unknown): TerrainManifest {
 export function parseSnowManifest(value: unknown): SnowManifest {
   const manifest = record(value, "Snow manifest");
   const source = record(manifest.source, "Snow manifest source");
+  const definition: SnowSourceDefinition = {
+    ...source,
+    type: text(source.type, "Snow manifest source.type"),
+    name: text(source.name, "Snow manifest source.name"),
+    citationUrl: text(source.citationUrl, "Snow manifest source.citationUrl"),
+    surface: optionalText(source.surface, "Snow manifest source.surface"),
+    notice: optionalText(source.notice, "Snow manifest source.notice"),
+    arcSeconds: positive(source.arcSeconds, "Snow manifest source.arcSeconds"),
+  };
   return {
-    year: positiveInteger(manifest.year, "Snow manifest year"),
-    source: {
-      name: text(source.name, "Snow manifest source.name"),
-      citationUrl: text(source.citationUrl, "Snow manifest source.citationUrl"),
-      catalogUrl: text(source.catalogUrl, "Snow manifest source.catalogUrl"),
-    },
+    source: definition,
   };
 }
