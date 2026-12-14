@@ -108,7 +108,9 @@ await new Promise<void>((resolveListen, reject) => {
   server.listen(0, "127.0.0.1", resolveListen);
 });
 const address = server.address() as AddressInfo;
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
+  ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
+  : undefined);
 const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 const errors: string[] = [];
 page.on("pageerror", error => errors.push(error.message));

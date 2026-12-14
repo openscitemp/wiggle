@@ -19,6 +19,7 @@ export function mountSourceControls(
   changed: () => void,
 ): () => Promise<void> {
   const controls = new Map<number, Control>();
+  let retryTimer: number | undefined;
   terrain.sources.slice(1).forEach((source, index) => {
     const sourceIndex = index + 1;
     const label = document.createElement("label");
@@ -45,18 +46,25 @@ export function mountSourceControls(
   });
 
   function render(states: SourceState[]): void {
+    window.clearTimeout(retryTimer);
     for (const state of states) {
       const control = controls.get(state.sourceIndex);
       if (!control) continue;
       control.input.checked = state.enabled;
       control.status.textContent = stateText(state);
     }
+    const retryAt = Math.min(...states.filter(state => state.enabled && state.retryAt > Date.now())
+      .map(state => state.retryAt));
+    if (Number.isFinite(retryAt)) retryTimer = window.setTimeout(() => render(states), retryAt - Date.now());
   }
 
   async function refresh(): Promise<void> {
     render(await terrain.sourceStates());
   }
 
+  new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) void refresh();
+  }).observe(container);
   void refresh();
   return refresh;
 }

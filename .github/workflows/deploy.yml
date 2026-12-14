@@ -34,8 +34,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:sources
-      - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
       - name: Publish the orphan dist branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
