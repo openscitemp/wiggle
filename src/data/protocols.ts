@@ -81,11 +81,9 @@ export interface ClimateSourceDefinition extends SourceMetadata {
 }
 
 export interface SnowManifest {
-  height: number;
   modelCitationUrl: string;
   modelName: string;
   source: ClimateSourceDefinition;
-  width: number;
 }
 
 export interface RasterAsset {

@@ -73,8 +73,6 @@ export function parseSnowManifest(value: unknown): SnowManifest {
     precipitationVariable: text(source.precipitationVariable, "Snow manifest source.precipitationVariable"),
   };
   return {
-    width: positiveInteger(manifest.width, "Snow manifest.width"),
-    height: positiveInteger(manifest.height, "Snow manifest.height"),
     modelName: text(manifest.modelName, "Snow manifest.modelName"),
     modelCitationUrl: text(manifest.modelCitationUrl, "Snow manifest.modelCitationUrl"),
     source: definition,

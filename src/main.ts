@@ -275,7 +275,7 @@ function start(terrain: TerrainModel, snow: SnowModel): void {
     void snow.sample(query, controller.signal).then(result => {
       if (controller.signal.aborted || snowController !== controller) return;
       snowFailures = 0;
-      snowStatus.textContent = `Ready · ${360 / snow.width}° working grid`;
+      snowStatus.textContent = `Ready · ${360 / snow.width}° source grid`;
       applySnow({ ...result, width: snow.width, height: snow.height });
     }).catch(error => {
       if (controller.signal.aborted) return;

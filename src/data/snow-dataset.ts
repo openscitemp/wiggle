@@ -7,7 +7,6 @@ import type {
 } from "./protocols.ts";
 
 const MONTHS = 12;
-const MAX_CELLS = 1_048_576;
 
 interface ClimateGrid {
   precipitation: Float32Array[];
@@ -17,7 +16,6 @@ interface ClimateGrid {
 function validateQuery(query: SnowQuery): void {
   if (!Number.isInteger(query.dayOfYear) || query.dayOfYear < 1 || query.dayOfYear > 365
     || query.longitudes.length === 0 || query.latitudes.length === 0
-    || query.longitudes.length * query.latitudes.length > MAX_CELLS
     || !Array.from(query.longitudes).every(Number.isFinite)
     || !Array.from(query.latitudes).every(Number.isFinite)) {
     throw new Error("Invalid snow query.");
@@ -62,8 +60,8 @@ export class ClimateSnowDataset implements SnowModel {
     fetcher: typeof fetch,
   ) {
     this.fetcher = detachFetcher(fetcher);
-    this.width = manifest.width;
-    this.height = manifest.height;
+    this.width = Math.round(360 * 3_600 / manifest.source.arcSeconds);
+    this.height = Math.round(180 * 3_600 / manifest.source.arcSeconds);
     this.modelName = manifest.modelName;
     this.modelCitationUrl = manifest.modelCitationUrl;
     this.source = sourceMetadata(manifest);

@@ -59,14 +59,12 @@ const manifest = {
   }],
 };
 const snowManifest = {
-  width: 4,
-  height: 2,
   modelName: "Test snow model",
   modelCitationUrl: "https://example.test/model",
   source: {
     name: "Test climate normals",
     citationUrl: "https://example.test/climate",
-    arcSeconds: 162_000,
+    arcSeconds: 324_000,
     serviceUrl: "../climate",
     temperatureVariable: "T2M",
     precipitationVariable: "PRECTOTCORR_SUM",

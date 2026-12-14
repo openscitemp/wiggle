@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vitest";
 import { parseSnowManifest } from "../src/data/manifest.ts";
+import { ClimateSnowDataset } from "../src/data/snow-dataset.ts";
 import { simulateSnow } from "../src/data/snow-model.ts";
 
 const snowManifest: unknown = JSON.parse(await readFile(
@@ -9,13 +10,14 @@ const snowManifest: unknown = JSON.parse(await readFile(
   "utf8",
 ));
 
-void test("the snow catalogue declares a public climate service and published model", () => {
+void test("the snow catalogue uses all resolution published by its climate source", async () => {
   const manifest = parseSnowManifest(snowManifest);
-  assert.equal(manifest.width, 360);
-  assert.equal(manifest.height, 180);
   assert.equal(manifest.source.arcSeconds, 1_800);
   assert.match(manifest.source.serviceUrl, /^https:\/\/gis\.earthdata\.nasa\.gov\//u);
   assert.equal(manifest.modelCitationUrl, "https://doi.org/10.5194/essd-14-5573-2022");
+  const dataset = await ClimateSnowDataset.load(new URL("https://example.test/snow.json"),
+    () => Promise.resolve(new Response(JSON.stringify(snowManifest))));
+  assert.deepEqual([dataset.width, dataset.height], [720, 360]);
 });
 
 void test("the model keeps warm climates snow-free", () => {
