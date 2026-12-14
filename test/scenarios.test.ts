@@ -36,6 +36,8 @@ void test("WebAssembly SNOW-17 matches independently compiled NOAA Fortran fixtu
     const config = definition(fixture.latitude);
     const model = new Snow17(await WebAssembly.instantiate(compiled), config);
     const stepMs = fixture.hours * 3_600_000;
+    let precipitationTotal = 0;
+    let outflowTotal = 0;
     for (let index = 0; index < reference.temperature.length; index++) {
       const date = new Date(Date.parse(fixture.start) + index * stepMs).toISOString().replace(".000Z", "Z");
       const result = await model.advance(forcing(config, [reference.temperature[index], reference.precipitation[index],
@@ -49,9 +51,30 @@ void test("WebAssembly SNOW-17 matches independently compiled NOAA Fortran fixtu
         assert.ok(Math.abs(actual - expected) <= Math.max(0.0001, Math.abs(expected) * 0.00003),
           `${fixture.latitude}°, step ${index}, ${id}: ${actual} vs native Fortran ${expected}`);
       }
+      const { swe, runoff } = result.outputs;
+      assert.ok(swe.kind === "scalar" && runoff.kind === "scalar");
+      precipitationTotal += reference.precipitation[index];
+      outflowTotal += runoff.values[2];
+      assert.ok(Math.abs(precipitationTotal - outflowTotal - swe.values[2]) < 0.0001,
+        `Precipitation must equal stored water plus outflow at ${fixture.hours} hours, step ${index}`);
     }
     model.close();
   }
+});
+
+void test("native fixtures isolate season and latitude; elevation alone does not downscale forcing", () => {
+  const fixture = (latitude: number, elevation: number, month: number) => {
+    const found = reference.cases.find(value => value.latitude === latitude && value.elevation === elevation
+      && value.pressure === 1013.25 && value.hours === 24 && new Date(value.start).getUTCMonth() === month - 1);
+    assert.ok(found, `Missing isolated fixture for ${latitude}°, ${elevation} m, month ${month}`);
+    return found.expected;
+  };
+  const winter = fixture(50, 0, 1);
+  const summer = fixture(50, 0, 7);
+  assert.notDeepEqual(winter.map(value => value[0]), summer.map(value => value[0]));
+  assert.deepEqual(summer, fixture(70, 0, 7));
+  assert.notDeepEqual(fixture(50, 0, 4).map(value => value[0]), fixture(70, 0, 4).map(value => value[0]));
+  assert.deepEqual(fixture(50, 3000, 1), winter);
 });
 
 void test("snow masks persist after missing forcing, reset restores state, and cancellation is atomic", async () => {

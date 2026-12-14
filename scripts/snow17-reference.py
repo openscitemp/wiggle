@@ -23,7 +23,9 @@ with tempfile.TemporaryDirectory(prefix="wiggle-snow17-reference-") as directory
     cases = []
     for latitude, elevation, pressure, month, hours in [(50, 0, 1013.25, 1, 24), (70, 0, 1013.25, 7, 24),
            (50, 3000, 700, 7, 24), (0, 0, 1013.25, 1, 24),
-           *[(50, 0, 1013.25, 7, hours) for hours in (1, 2, 3, 4, 6, 8, 12)]]:
+           *[(50, 0, 1013.25, 7, hours) for hours in (1, 2, 3, 4, 6, 8, 12)],
+           (50, 3000, 1013.25, 1, 24), (50, 0, 1013.25, 7, 24),
+           (50, 0, 1013.25, 4, 24), (70, 0, 1013.25, 4, 24)]:
         state = (ctypes.c_float * 19)()
         previous = ctypes.c_float(0)
         parameters = [ctypes.c_float(value) for value in PARAMETERS[:11]]
