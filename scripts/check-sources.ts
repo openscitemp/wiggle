@@ -68,7 +68,7 @@ async function probeSnow(): Promise<void> {
     ["Antarctica", 0, -84, 1, 1],
   ] as const;
   for (const [day, expectedColumn] of [[21, 3], [202, 4]] as const) {
-    const time = snow.times[day - 1];
+    const time = snow.times[day - 1]?.key;
     assert.ok(time);
     const coverage = await snow.overview(time);
     assert.ok(coverage, `Day ${day} is missing.`);

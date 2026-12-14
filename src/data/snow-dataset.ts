@@ -6,7 +6,7 @@ import type { GeoPoint } from "../domain/geo.ts";
 import { snowPosition } from "../domain/snow.ts";
 import { parseSnowManifest } from "./manifest.ts";
 import type {
-  CoverageFrame, CoverageSample, SnowSourceDefinition, SourceMetadata, TemporalCoverageDataset,
+  CoverageFrame, CoverageSample, SnowSourceDefinition, SourceMetadata, TemporalCoverageDataset, TemporalPosition,
 } from "./protocols.ts";
 
 const OVERVIEW_WIDTH = 720;
@@ -44,10 +44,15 @@ async function openRaster(buffer: ArrayBuffer): Promise<SnowRaster> {
 
 type Frame = SnowRaster & { url: URL; width: number; height: number };
 
-function observationTimes(year: number): string[] {
-  const times: string[] = [];
+const observationDate = new Intl.DateTimeFormat("en", {
+  day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+});
+
+function observationTimes(year: number): TemporalPosition[] {
+  const times: TemporalPosition[] = [];
   for (let time = Date.UTC(year, 0, 1); new Date(time).getUTCFullYear() === year; time += 86_400_000) {
-    times.push(new Date(time).toISOString().slice(0, 10));
+    const date = new Date(time);
+    times.push({ key: date.toISOString().slice(0, 10), label: observationDate.format(date) });
   }
   return times;
 }
@@ -61,7 +66,7 @@ function coverageSample(classification: number | undefined): CoverageSample {
 
 class AutoSnowDataset implements TemporalCoverageDataset {
   readonly sources: readonly SourceMetadata[];
-  readonly times: readonly string[];
+  readonly times: readonly TemporalPosition[];
   private archive?: Map<string, string>;
   private cached?: Frame;
   private readonly fetcher: typeof fetch;
@@ -138,7 +143,9 @@ class AutoSnowDataset implements TemporalCoverageDataset {
     time: string, signal: AbortSignal | undefined, read: (frame: Frame) => Result,
   ): Promise<Result | undefined> {
     signal?.throwIfAborted();
-    if (!this.times.includes(time)) throw new Error("Observation time is outside the source range.");
+    if (!this.times.some(position => position.key === time)) {
+      throw new Error("Observation time is outside the source range.");
+    }
     const date = time.replaceAll("-", "");
     if (!this.archive) {
       const response = await this.fetcher(this.catalogUrl, { signal });
@@ -180,17 +187,21 @@ const createSnowDataset = createDriverFactory<SnowSourceDefinition, [URL, typeof
 
 class SnowSeries implements TemporalCoverageDataset {
   readonly sources: readonly SourceMetadata[];
-  readonly times: readonly string[];
+  readonly times: readonly TemporalPosition[];
   private readonly sourceByTime = new Map<string, TemporalCoverageDataset>();
+  private readonly timeByKey = new Map<string, TemporalPosition>();
 
   constructor(datasets: readonly TemporalCoverageDataset[]) {
     this.sources = datasets.flatMap(dataset => dataset.sources);
     for (const dataset of datasets) {
       for (const time of dataset.times) {
-        if (!this.sourceByTime.has(time)) this.sourceByTime.set(time, dataset);
+        if (!this.sourceByTime.has(time.key)) {
+          this.sourceByTime.set(time.key, dataset);
+          this.timeByKey.set(time.key, time);
+        }
       }
     }
-    this.times = [...this.sourceByTime.keys()].sort();
+    this.times = [...this.timeByKey.values()].sort((first, second) => first.key.localeCompare(second.key));
   }
 
   overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null> {

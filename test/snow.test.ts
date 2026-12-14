@@ -26,10 +26,11 @@ void test("daily observations keep dates, north-to-south rows and missing classe
   });
   const north = { longitude: 45, latitude: 45 };
   const south = { longitude: 45, latitude: -45 };
-  const januaryTime = dataset.times[14];
-  const julyTime = dataset.times[201];
-  const missingTime = dataset.times[277];
+  const januaryTime = dataset.times[14]?.key;
+  const julyTime = dataset.times[201]?.key;
+  const missingTime = dataset.times[277]?.key;
   assert.equal(januaryTime, "2025-01-15");
+  assert.equal(dataset.times[14]?.label, "January 15, 2025");
   assert.equal(julyTime, "2025-07-21");
   assert.ok(missingTime);
 
@@ -73,8 +74,8 @@ void test("a source series routes each time to its provider without changing the
     throw new Error(`Unexpected request: ${path}`);
   });
 
-  assert.equal(dataset.times[0], "2024-01-01");
-  assert.equal(dataset.times.at(-1), "2025-12-31");
+  assert.equal(dataset.times[0]?.key, "2024-01-01");
+  assert.equal(dataset.times.at(-1)?.key, "2025-12-31");
   assert.equal(dataset.times.length, 731);
   assert.deepEqual(dataset.sources.map(source => source.name), ["Historical snow", "Test AutoSnow"]);
   assert.equal((await dataset.overview("2024-01-15"))?.source.name, "Historical snow");

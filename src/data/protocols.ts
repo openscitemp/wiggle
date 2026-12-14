@@ -134,6 +134,11 @@ export type CoverageSample =
   | { status: "available"; value: number }
   | { status: "outside" | "unknown" };
 
+export interface TemporalPosition {
+  key: string;
+  label: string;
+}
+
 export interface TerrainMatchRequest {
   bounds: Bounds;
   spacingArcSeconds: number;
@@ -163,7 +168,7 @@ export interface TerrainModel {
 
 export interface TemporalCoverageDataset {
   readonly sources: readonly SourceMetadata[];
-  readonly times: readonly string[];
-  overview(time: string, signal?: AbortSignal): Promise<CoverageFrame | null>;
-  at(time: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample>;
+  readonly times: readonly TemporalPosition[];
+  overview(timeKey: string, signal?: AbortSignal): Promise<CoverageFrame | null>;
+  at(timeKey: string, location: GeoPoint, signal?: AbortSignal): Promise<CoverageSample>;
 }

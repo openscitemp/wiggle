@@ -33,7 +33,6 @@ const landmarks: GeoPoint[] = [
 ];
 const signedMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
 const distanceMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
-const snowDate = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 interface Reading {
   elevation: number;
@@ -267,7 +266,7 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
       const pending: NonNullable<typeof snowInspection> = snowInspection = { point: selection, controller };
       const time = snow.times[snowTimeIndex];
       if (!time) throw new Error("The selected snow time is unavailable.");
-      void snow.at(time, selection, controller.signal).then(sample => {
+      void snow.at(time.key, selection, controller.signal).then(sample => {
         pending.sample = sample;
         if (snowInspection === pending) redraw();
       }).catch(error => {
@@ -301,7 +300,7 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
     const time = snow.times[snowTimeIndex];
     if (!time) throw new Error("The selected snow time is unavailable.");
     snowStatus.textContent = "Loading snow coverage…";
-    void snow.overview(time, controller.signal).then(result => {
+    void snow.overview(time.key, controller.signal).then(result => {
       if (controller.signal.aborted || snowController !== controller) return;
       snowFailures = 0;
       snowStatus.textContent = result
@@ -329,7 +328,7 @@ function start(terrain: TerrainModel, snow: TemporalCoverageDataset): void {
     snowDay.value = String(snowTimeIndex + 1);
     const time = snow.times[snowTimeIndex];
     if (!time) throw new Error("The selected snow time is unavailable.");
-    snowDateLabel.value = snowDate.format(new Date(`${time}T00:00:00Z`));
+    snowDateLabel.value = time.label;
     cancelSnowRequest();
     applySnow(undefined);
   }

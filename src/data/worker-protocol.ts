@@ -1,7 +1,7 @@
 import type { GeoPoint, GridInfo } from "../domain/geo.ts";
 import type {
   CoverageFrame, CoverageSample, ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch,
-  TerrainMatchRequest,
+  TemporalPosition, TerrainMatchRequest,
 } from "./protocols.ts";
 
 export interface TerrainBootstrap {
@@ -15,7 +15,7 @@ export interface TerrainBootstrap {
 
 export interface SnowBootstrap {
   sources: SourceMetadata[];
-  times: readonly string[];
+  times: readonly TemporalPosition[];
 }
 
 export interface DataBootstrap {
