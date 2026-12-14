@@ -21,7 +21,7 @@
       <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
     </div>
     <div id="loading" class="loading-indicator">
-      <progress id="loading-progress" aria-label="Loading terrain" max="100" value="0"></progress>
+      <progress id="loading-progress" aria-label="Loading data" max="100" value="0"></progress>
       <output id="loading-percent" for="loading-progress">0%</output>
     </div>
     <p id="detail-limit" class="detail-limit" role="status" aria-live="polite" hidden>Maximum detail reached</p>
@@ -38,6 +38,7 @@
 
     <div id="widget-menu" class="widget-menu" popover role="group" aria-label="Choose terrain widgets">
       <label><input type="checkbox" aria-controls="water-widget"> Water level</label>
+      <label><input id="snow-toggle" type="checkbox" aria-controls="snow-widget"> Snow and ice</label>
       <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
       <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
       <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
@@ -62,6 +63,19 @@
             <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
             <label for="water-range" class="sr-only">Raise or lower water level</label>
             <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
+          </section>
+
+          <section id="snow-widget" class="widget" aria-labelledby="snow-title" hidden>
+            <h2 id="snow-title">Snow and ice</h2>
+            <div class="snow-date-row">
+              <output id="snow-date" for="snow-day">15 January</output>
+              <small id="snow-status" class="subtle">Off</small>
+            </div>
+            <label for="snow-day" class="sr-only">Day of year for seasonal snow</label>
+            <input id="snow-day" type="range" min="1" max="365" step="1" value="15">
+            <p class="subtle">Land snow from <a id="snow-source">NASA POWER climate normals</a>, using the
+              <a id="snow-model">CHELSA-BIOCLIM+ model</a>. Blue indicates persistent modeled cover; glacier flow
+              and sea ice are not simulated.</p>
           </section>
 
           <section id="inspect-widget" class="widget inspect-panel" aria-labelledby="inspect-title" hidden>
@@ -89,6 +103,10 @@
               <div>
                 <dt>Water coverage</dt>
                 <dd id="sample-status">—</dd>
+              </div>
+              <div>
+                <dt>Snow and ice</dt>
+                <dd id="sample-snow">Off</dd>
               </div>
             </dl>
             <p class="subtle" id="sample-clearance"></p>

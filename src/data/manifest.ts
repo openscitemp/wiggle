@@ -1,5 +1,5 @@
 import type {
-  DriverDefinition, OverviewDefinition, RasterSourceDefinition, TerrainManifest,
+  ClimateSourceDefinition, DriverDefinition, OverviewDefinition, RasterSourceDefinition, SnowManifest, TerrainManifest,
 } from "./protocols.ts";
 import { optionalText, positive, positiveInteger, record, text } from "../common/validation.ts";
 
@@ -57,5 +57,26 @@ export function parseManifest(value: unknown): TerrainManifest {
   return {
     overview,
     sources: manifest.sources.map((entry, index) => sourceDefinition(entry, `Terrain manifest sources[${index}]`)),
+  };
+}
+
+export function parseSnowManifest(value: unknown): SnowManifest {
+  const manifest = record(value, "Snow manifest");
+  const source = record(manifest.source, "Snow manifest source");
+  const arcSeconds = positive(source.arcSeconds, "Snow manifest source.arcSeconds");
+  const definition: ClimateSourceDefinition = {
+    name: text(source.name, "Snow manifest source.name"),
+    citationUrl: text(source.citationUrl, "Snow manifest source.citationUrl"),
+    arcSeconds,
+    serviceUrl: text(source.serviceUrl, "Snow manifest source.serviceUrl"),
+    temperatureVariable: text(source.temperatureVariable, "Snow manifest source.temperatureVariable"),
+    precipitationVariable: text(source.precipitationVariable, "Snow manifest source.precipitationVariable"),
+  };
+  return {
+    width: positiveInteger(manifest.width, "Snow manifest.width"),
+    height: positiveInteger(manifest.height, "Snow manifest.height"),
+    modelName: text(manifest.modelName, "Snow manifest.modelName"),
+    modelCitationUrl: text(manifest.modelCitationUrl, "Snow manifest.modelCitationUrl"),
+    source: definition,
   };
 }

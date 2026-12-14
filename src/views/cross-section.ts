@@ -2,6 +2,8 @@ import {
   Chart, Filler, LineController, LineElement, LinearScale, PointElement, type Point,
 } from "chart.js";
 import { ATLANTIC, EARTH_RADIUS_M, type GeoPoint } from "../domain/geo.ts";
+import { snowIndex } from "../domain/snow.ts";
+import type { SnowCoverage } from "../data/protocols.ts";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -13,7 +15,9 @@ const LABEL_COLOR = "#a8b9c1";
 export class CrossSectionView {
   private chart?: Chart<"line", Point[]>;
   private longitude = ATLANTIC.west;
+  private longitudes: Float64Array<ArrayBufferLike> = new Float64Array();
   private rock: Point[] = [];
+  private snow?: SnowCoverage;
 
   constructor(
     private readonly surface: HTMLCanvasElement,
@@ -27,10 +31,15 @@ export class CrossSectionView {
   }
 
   setSamples(longitudes: Float64Array, heights: Float32Array): void {
+    this.longitudes = longitudes;
     this.rock = Array.from(longitudes, (longitude, index) => ({
       x: distance(longitude),
       y: heights[index] ?? Number.NaN,
     }));
+  }
+
+  setSnow(snow: SnowCoverage | undefined): void {
+    this.snow = snow;
   }
 
   draw(waterLevel: number, longitude: number, elevation: number): void {
@@ -41,6 +50,7 @@ export class CrossSectionView {
         datasets: [
           { data: [], fill: "start", order: 2, backgroundColor: "#22617b", borderColor: "#87dae8", borderDash: [5, 5] },
           { data: [], fill: "start", order: 1, backgroundColor: "#48443a", borderColor: "#c8bd8b" },
+          { data: [], showLine: false, pointRadius: 2.5, backgroundColor: "#e9f8ff", pointBorderWidth: 0 },
           { data: [], pointRadius: 4, backgroundColor: "#ffefac", pointBorderWidth: 0 },
         ],
       },
@@ -73,10 +83,17 @@ export class CrossSectionView {
         },
       },
     });
-    const [water, rock, chosen] = this.chart.data.datasets;
-    if (!water || !rock || !chosen) throw new Error("The cross-section datasets are incomplete.");
+    const [water, rock, snow, chosen] = this.chart.data.datasets;
+    if (!water || !rock || !snow || !chosen) throw new Error("The cross-section datasets are incomplete.");
     water.data = [{ x: 0, y: waterLevel }, { x: SECTION_KM, y: waterLevel }];
     rock.data = this.rock;
+    const coverage = this.snow;
+    snow.data = coverage ? this.rock.flatMap((point, index) => {
+      const longitudeAtPoint = this.longitudes[index];
+      if (longitudeAtPoint === undefined || typeof point.y !== "number" || point.y < waterLevel) return [];
+      const cell = snowIndex(coverage, longitudeAtPoint, ATLANTIC.latitude);
+      return (coverage.snowWaterEquivalent[cell] ?? 0) >= 1 ? [point] : [];
+    }) : [];
     chosen.data = [{ x: distance(longitude), y: elevation }];
     this.chart.update("none");
   }

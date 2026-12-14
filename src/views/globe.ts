@@ -2,7 +2,7 @@ import type * as Cesium from "cesium";
 import { ViewLoadController } from "../common/view-load.ts";
 import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
-import type { TerrainModel } from "../data/protocols.ts";
+import type { SnowCoverage, TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 
 declare global {
@@ -40,6 +40,9 @@ export class GlobeView {
   private readonly requests = new ViewLoadController(() => void this.constrainZoom());
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
+  private snow?: SnowCoverage;
+  private snowLayer?: Cesium.ImageryLayer;
+  private snowRevision = 0;
   private transect?: Cesium.Polyline;
   private tilingScheme?: Cesium.GeographicTilingScheme;
   private waterLevel = 0;
@@ -59,6 +62,7 @@ export class GlobeView {
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
+    const waterChanged = this.waterLevel !== waterLevel;
     this.waterLevel = waterLevel;
     this.selection = selection;
     if (!this.widget || !this.cesium || !this.sea || !this.transect) {
@@ -81,6 +85,12 @@ export class GlobeView {
     }));
     this.widget.resize();
     this.widget.scene.requestRender();
+    if (waterChanged && this.snow) void this.updateSnowOverlay();
+  }
+
+  setSnow(snow: SnowCoverage | undefined): void {
+    this.snow = snow;
+    void this.updateSnowOverlay();
   }
 
   async focus(point: GeoPoint): Promise<void> {
@@ -218,9 +228,59 @@ export class GlobeView {
     scene.postRender.addEventListener(() => this.placeMarker());
     camera.moveStart.addEventListener(() => this.requests.cancel());
     camera.moveEnd.addEventListener(() => this.requests.schedule());
+    void this.updateSnowOverlay();
     await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
+  }
+
+  private async updateSnowOverlay(): Promise<void> {
+    const revision = ++this.snowRevision;
+    if (!this.widget || !this.cesium) return;
+    const layers = this.widget.scene.imageryLayers;
+    if (this.snowLayer) {
+      layers.remove(this.snowLayer, true);
+      this.snowLayer = undefined;
+    }
+    const snow = this.snow;
+    if (!snow) {
+      this.widget.scene.requestRender();
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = snow.width;
+    canvas.height = snow.height;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const image = context.createImageData(snow.width, snow.height);
+    for (let row = 0; row < snow.height; row++) {
+      const latitude = 90 - (row + 0.5) * 180 / snow.height;
+      for (let column = 0; column < snow.width; column++) {
+        const cell = row * snow.width + column;
+        const equivalent = snow.snowWaterEquivalent[cell] ?? 0;
+        const longitude = -180 + (column + 0.5) * 360 / snow.width;
+        if (!(equivalent >= 1) || this.terrain.elevationAt(longitude, latitude) <= this.waterLevel) continue;
+        const pixel = cell * 4;
+        const permanent = (snow.persistent[cell] ?? 0) > 0;
+        image.data[pixel] = permanent ? 200 : 248;
+        image.data[pixel + 1] = permanent ? 233 : 252;
+        image.data[pixel + 2] = 255;
+        image.data[pixel + 3] = permanent ? 242 : 210;
+      }
+    }
+    context.putImageData(image, 0, 0);
+    try {
+      const provider = await this.cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL("image/png"), {
+        rectangle: this.cesium.Rectangle.fromDegrees(-180, -90, 180, 90),
+        ellipsoid: this.ellipsoid,
+        credit: "NASA POWER climate normals",
+      });
+      if (revision !== this.snowRevision || !this.widget) return;
+      this.snowLayer = layers.addImageryProvider(provider);
+      this.widget.scene.requestRender();
+    } catch (error) {
+      if (revision === this.snowRevision) console.error("Snow overlay could not be drawn.", error);
+    }
   }
 
   private async loadTile(rectangle: Cesium.Rectangle, signal: AbortSignal): Promise<Float32Array> {

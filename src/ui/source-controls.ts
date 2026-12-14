@@ -1,8 +1,14 @@
-import type { SourceState, TerrainModel } from "../data/protocols.ts";
+import type { SourceMetadata, SourceState, TerrainModel } from "../data/protocols.ts";
 import { duringLoad } from "./loading.ts";
 
 interface Control {
   input: HTMLInputElement;
+  status: HTMLElement;
+}
+
+export interface LinkedSourceControl {
+  input: HTMLInputElement;
+  source: SourceMetadata;
   status: HTMLElement;
 }
 
@@ -17,6 +23,7 @@ export function mountSourceControls(
   container: HTMLElement,
   terrain: TerrainModel,
   changed: () => void,
+  linked?: LinkedSourceControl,
 ): () => Promise<void> {
   const controls = new Map<number, Control>();
   let retryTimer: number | undefined;
@@ -44,6 +51,28 @@ export function mountSourceControls(
       });
     });
   });
+  if (linked) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const description = document.createElement("span");
+    const status = document.createElement("small");
+    input.type = "checkbox";
+    description.textContent = `${linked.source.name} · ${linked.source.arcSeconds / 3_600}°`;
+    const sync = (): void => {
+      input.checked = linked.input.checked;
+      status.textContent = linked.status.textContent;
+    };
+    input.addEventListener("change", () => {
+      linked.input.checked = input.checked;
+      linked.input.dispatchEvent(new Event("change"));
+      sync();
+    });
+    linked.input.addEventListener("change", sync);
+    new MutationObserver(sync).observe(linked.status, { childList: true, characterData: true, subtree: true });
+    sync();
+    label.append(input, description, status);
+    container.append(label);
+  }
 
   function render(states: SourceState[]): void {
     window.clearTimeout(retryTimer);

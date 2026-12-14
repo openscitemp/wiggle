@@ -74,6 +74,20 @@ export interface TerrainManifest {
   sources: RasterSourceDefinition[];
 }
 
+export interface ClimateSourceDefinition extends SourceMetadata {
+  precipitationVariable: string;
+  serviceUrl: string;
+  temperatureVariable: string;
+}
+
+export interface SnowManifest {
+  height: number;
+  modelCitationUrl: string;
+  modelName: string;
+  source: ClimateSourceDefinition;
+  width: number;
+}
+
 export interface RasterAsset {
   bounds?: Bounds;
   href: string;
@@ -115,6 +129,23 @@ export interface ElevationFrame {
   values: Float32Array;
 }
 
+export interface SnowQuery {
+  dayOfYear: number;
+  latitudes: Float64Array;
+  longitudes: Float64Array;
+}
+
+export interface SnowFrame {
+  persistent: Uint8Array;
+  snowDays: Uint16Array;
+  snowWaterEquivalent: Float32Array;
+}
+
+export interface SnowCoverage extends SnowFrame {
+  height: number;
+  width: number;
+}
+
 export interface TerrainMatchRequest {
   bounds: Bounds;
   spacingArcSeconds: number;
@@ -140,4 +171,13 @@ export interface TerrainModel {
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
   setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]>;
   sourceStates(): Promise<SourceState[]>;
+}
+
+export interface SnowModel {
+  readonly height: number;
+  readonly modelCitationUrl: string;
+  readonly modelName: string;
+  readonly source: SourceMetadata;
+  readonly width: number;
+  sample(query: SnowQuery, signal?: AbortSignal): Promise<SnowFrame>;
 }

@@ -16,6 +16,22 @@ const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 
   ModelPixelScale: [90, 90, 0],
   ModelTiepoint: [0, 0, 0, -180, 90, 0],
 }));
+const coldClimate = Buffer.from(writeArrayBuffer(Float32Array.from({ length: 8 }, () => -5), {
+  width: 4,
+  height: 2,
+  GTRasterTypeGeoKey: 1,
+  GeographicTypeGeoKey: 4326,
+  ModelPixelScale: [90, 90, 0],
+  ModelTiepoint: [0, 0, 0, -180, 90, 0],
+}));
+const wetClimate = Buffer.from(writeArrayBuffer(Float32Array.from({ length: 8 }, () => 10), {
+  width: 4,
+  height: 2,
+  GTRasterTypeGeoKey: 1,
+  GeographicTypeGeoKey: 4326,
+  ModelPixelScale: [90, 90, 0],
+  ModelTiepoint: [0, 0, 0, -180, 90, 0],
+}));
 const manifest = {
   overview: {
     name: "Test global terrain",
@@ -41,6 +57,20 @@ const manifest = {
     client: { type: "url", url: "../overview.tif" },
     adapter: { type: "geotiff" },
   }],
+};
+const snowManifest = {
+  width: 4,
+  height: 2,
+  modelName: "Test snow model",
+  modelCitationUrl: "https://example.test/model",
+  source: {
+    name: "Test climate normals",
+    citationUrl: "https://example.test/climate",
+    arcSeconds: 162_000,
+    serviceUrl: "../climate",
+    temperatureVariable: "T2M",
+    precipitationVariable: "PRECTOTCORR_SUM",
+  },
 };
 const mime: Record<string, string> = {
   ".css": "text/css",
@@ -72,6 +102,18 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
   if (pathname === "/wiggle/") documentRequests++;
   if (pathname === "/wiggle/manifests/terrain.json") {
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
+    return;
+  }
+  if (pathname === "/wiggle/manifests/snow.json") {
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(snowManifest));
+    return;
+  }
+  if (pathname === "/wiggle/climate/exportImage") {
+    const rule = JSON.parse(new URL(request.url ?? "", "http://localhost").searchParams.get("mosaicRule") ?? "{}") as {
+      multidimensionalDefinition?: { variableName?: string }[];
+    };
+    const variable = rule.multidimensionalDefinition?.[0]?.variableName;
+    sendRange(response, variable === "T2M" ? coldClimate : wetClimate, request.headers.range, "image/tiff");
     return;
   }
   if (pathname === "/wiggle/overview.tif") {
@@ -125,10 +167,12 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  const loading = page.getByRole("progressbar", { name: "Loading terrain" });
   await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
-  await loading.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => {
+    const indicator = document.querySelector<HTMLElement>("#loading");
+    return indicator?.hidden === true && document.querySelector("#loading-percent")?.textContent === "100%";
+  });
   assert.equal(await page.locator("#loading-percent").innerText(), "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
@@ -139,10 +183,23 @@ try {
   await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
+  await menu.getByRole("checkbox", { name: "Snow and ice", exact: true }).check();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator("#widget-stack .widget:not([hidden])").evaluateAll(
     widgets => widgets.map(widget => widget.id),
-  ), ["inspect-widget", "water-widget", "navigation-widget"]);
+  ), ["inspect-widget", "water-widget", "navigation-widget", "snow-widget"]);
+  try {
+    await page.locator("#snow-status").filter({ hasText: /Ready/u }).waitFor({ timeout: 10_000 });
+  } catch (error) {
+    throw new Error(`Snow simulation did not become ready: ${await page.locator("#snow-status").innerText()}\n`
+      + errors.join("\n"), { cause: error });
+  }
+  await page.locator("#place").selectOption({ label: "Swiss Alps" });
+  await settled(page);
+  assert.match(await page.locator("#sample-snow").innerText(), /snow/u);
+  assert.equal(await page.locator("#source-controls").getByRole("checkbox", {
+    name: /Test climate normals/u,
+  }).isChecked(), true);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
   await sourceToggle.uncheck();
   await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
@@ -168,7 +225,7 @@ try {
   await page.locator("#profile").waitFor({ state: "visible" });
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -180,22 +237,22 @@ try {
 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
   await page.context().setOffline(true);
   await page.reload();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   await page.context().setOffline(false);
 
   const navigation = page.waitForEvent("framenavigated");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("button", { name: "Clear cached app and data" }).click();
   await navigation;
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

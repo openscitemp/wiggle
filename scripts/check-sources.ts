@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { parseManifest } from "../src/data/manifest.ts";
+import { fromArrayBuffer } from "geotiff";
+import { parseManifest, parseSnowManifest } from "../src/data/manifest.ts";
 import type { RasterSourceDefinition } from "../src/data/protocols.ts";
 import { createRasterAdapter } from "../src/data/geotiff-adapter.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
@@ -8,6 +9,10 @@ import { createSourceClientFactory } from "../src/data/source-clients.ts";
 const ORIGIN = "https://openscitemp.github.io";
 const manifest = parseManifest(JSON.parse(await readFile(
   new URL("../manifests/terrain.json", import.meta.url),
+  "utf8",
+)));
+const snowManifest = parseSnowManifest(JSON.parse(await readFile(
+  new URL("../manifests/snow.json", import.meta.url),
   "utf8",
 )));
 
@@ -52,5 +57,34 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
   assert.ok(Number.isFinite(sampler(longitude, latitude)), `${source.name} returned no elevation at its probe.`);
 }
 
-await Promise.all([manifest.overview, ...manifest.sources].map(probe));
-console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources.`);
+async function probeClimate(variable: string): Promise<void> {
+  const url = new URL(`${snowManifest.source.serviceUrl}/exportImage`);
+  url.searchParams.set("bbox", "-1,-1,1,1");
+  url.searchParams.set("bboxSR", "4326");
+  url.searchParams.set("imageSR", "4326");
+  url.searchParams.set("adjustAspectRatio", "false");
+  url.searchParams.set("size", "2,2");
+  url.searchParams.set("format", "tiff");
+  url.searchParams.set("pixelType", "F32");
+  url.searchParams.set("mosaicRule", JSON.stringify({
+    mosaicMethod: "esriMosaicCenter",
+    multidimensionalDefinition: [{
+      variableName: variable, dimensionName: "month", values: [1], isSlice: true,
+    }],
+    mosaicOperation: "MT_FIRST",
+  }));
+  url.searchParams.set("f", "image");
+  const response = await corsFetch(url);
+  const tiff = await fromArrayBuffer(await response.arrayBuffer());
+  const image = await tiff.getImage();
+  const values = await image.readRasters({ samples: [0], interleave: true });
+  assert.ok(Array.from(values).every(Number.isFinite), `${variable} returned invalid climate values.`);
+}
+
+await Promise.all([
+  ...[manifest.overview, ...manifest.sources].map(probe),
+  probeClimate(snowManifest.source.temperatureVariable),
+  probeClimate(snowManifest.source.precipitationVariable),
+]);
+console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources and `
+  + `${snowManifest.source.name}.`);

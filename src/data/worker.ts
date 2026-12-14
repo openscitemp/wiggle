@@ -1,11 +1,13 @@
 /// <reference lib="webworker" />
 
 import { TerrainDataset } from "./terrain-dataset.ts";
+import { ClimateSnowDataset } from "./snow-dataset.ts";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
 let terrain: TerrainDataset | undefined;
+let snow: ClimateSnowDataset | undefined;
 
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;
@@ -22,10 +24,22 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
   const progress = (percentage: number): void => post({ id: request.id, progress: percentage });
   try {
     if (request.operation === "load") {
-      terrain = await TerrainDataset.load(new URL(request.arguments[0]), undefined, progress);
+      [terrain, snow] = await Promise.all([
+        TerrainDataset.load(new URL(request.arguments[0]), undefined, progress),
+        ClimateSnowDataset.load(new URL(request.arguments[1])),
+      ]);
       const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
-      const result = { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
-      post({ id: request.id, ok: true, result }, [result.heights.buffer]);
+      const result = {
+        terrain: { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel },
+        snow: {
+          width: snow.width,
+          height: snow.height,
+          modelName: snow.modelName,
+          modelCitationUrl: snow.modelCitationUrl,
+          source: snow.source,
+        },
+      };
+      post({ id: request.id, ok: true, result }, [result.terrain.heights.buffer]);
     } else if (request.operation === "sample") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.sample(request.arguments[0], controller.signal, progress);
@@ -34,6 +48,12 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.match(request.arguments[0], controller.signal, progress);
       post({ id: request.id, ok: true, result });
+    } else if (request.operation === "snow") {
+      if (!snow) throw new Error("Snow data has not been loaded.");
+      const result = await snow.sample(request.arguments[0], controller.signal, progress);
+      post({ id: request.id, ok: true, result }, [
+        result.snowWaterEquivalent.buffer, result.snowDays.buffer, result.persistent.buffer,
+      ]);
     } else if (request.operation === "setSourceEnabled") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
       const result = await terrain.setSourceEnabled(...request.arguments);

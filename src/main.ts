@@ -1,9 +1,10 @@
 import "ol/ol.css";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
-import { connectTerrain } from "./data/worker-client.ts";
-import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
-import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
+import { connectData } from "./data/worker-client.ts";
+import type { SnowCoverage, SnowModel, SourceMetadata, TerrainModel } from "./data/protocols.ts";
+import { ATLANTIC, atlanticLongitudes, axis, type GeoPoint } from "./domain/geo.ts";
+import { snowIndex } from "./domain/snow.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
 import { mountSourceControls } from "./ui/source-controls.ts";
@@ -13,6 +14,7 @@ import { FlatMapView } from "./views/flat-map.ts";
 import { GlobeView } from "./views/globe.ts";
 
 const MANIFEST_URL = new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI);
+const SNOW_MANIFEST_URL = new URL(`manifests/snow.json?v=${CACHE_VERSION}`, document.baseURI);
 const landmarks: GeoPoint[] = [
   { name: "Mid-Atlantic Ridge", longitude: -35, latitude: ATLANTIC.latitude },
   { name: "Carolina shelf", longitude: -76, latitude: ATLANTIC.latitude },
@@ -29,6 +31,7 @@ const landmarks: GeoPoint[] = [
 ];
 const signedMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
 const distanceMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
+const snowDate = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", timeZone: "UTC" });
 
 interface Reading {
   elevation: number;
@@ -53,12 +56,17 @@ function isView(value: string | undefined): value is ViewName {
   return value === "flat" || value === "globe" || value === "section";
 }
 
-function start(terrain: TerrainModel): void {
+function start(terrain: TerrainModel, snow: SnowModel): void {
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
   let inspection: { point: GeoPoint; reading?: Reading } | undefined;
   let profileRequest: Promise<void> | undefined;
+  let snowController: AbortController | undefined;
+  let snowCoverage: SnowCoverage | undefined;
+  let snowFailures = 0;
+  let snowRetryTimer: number | undefined;
+  let snowSimulationDay = 15;
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -70,12 +78,16 @@ function start(terrain: TerrainModel): void {
   const surface = required<HTMLElement>("sample-surface");
   const notice = required<HTMLElement>("sample-notice");
   const detailLimit = required<HTMLElement>("detail-limit");
+  const snowDay = required<HTMLInputElement>("snow-day");
+  const snowDateLabel = required<HTMLOutputElement>("snow-date");
+  const snowStatus = required<HTMLElement>("snow-status");
+  const snowToggle = required<HTMLInputElement>("snow-toggle");
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
   const limits = {
     flat: { reached: false, resolutionArcSeconds: 0 },
     globe: { reached: false, resolutionArcSeconds: 0 },
   };
-  const flat = new FlatMapView(required("flat-map"), terrain, landmarks, select,
+  const flat = new FlatMapView(required("flat-map"), terrain, snow, landmarks, select,
     (reached, resolutionArcSeconds) => setDetailLimit("flat", reached, resolutionArcSeconds));
   const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
     (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
@@ -89,7 +101,9 @@ function start(terrain: TerrainModel): void {
     globe.sourcesChanged();
     if (mode === "section") changeView(mode);
     redraw();
-  });
+  }, { input: snowToggle, source: snow.source, status: snowStatus });
+  required<HTMLAnchorElement>("snow-source").href = snow.source.citationUrl;
+  required<HTMLAnchorElement>("snow-model").href = snow.modelCitationUrl;
 
   for (const input of [number, range]) {
     input.min = String(terrain.minWaterLevel);
@@ -151,12 +165,14 @@ function start(terrain: TerrainModel): void {
     surface.hidden = source.surface === undefined;
     notice.textContent = source.notice ?? "";
     notice.hidden = source.notice === undefined;
+    renderSnowReading(elevation);
     required("sample-status").textContent = clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline";
     required("sample-clearance").textContent = clearance === 0
       ? "At the water level"
       : `${distance < 1 ? "<1" : distanceMetres.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
     if (mode === "section") section.draw(waterLevel, longitude, elevation);
     else maps[mode].draw(waterLevel, selection);
+    syncSnow();
   }
 
   function redraw(): void {
@@ -204,6 +220,91 @@ function start(terrain: TerrainModel): void {
     redraw();
   }
 
+  function applySnow(coverage: SnowCoverage | undefined): void {
+    snowCoverage = coverage;
+    flat.setSnow(coverage);
+    globe.setSnow(coverage);
+    section.setSnow(coverage);
+    redraw();
+  }
+
+  function renderSnowReading(elevation: number): void {
+    const reading = required("sample-snow");
+    if (!snowToggle.checked) {
+      reading.textContent = "Off";
+      return;
+    }
+    if (!snowCoverage) {
+      reading.textContent = snowFailures > 0 ? "Data temporarily unavailable" : "Loading climate normals…";
+      return;
+    }
+    if (elevation <= waterLevel) {
+      reading.textContent = "Not modeled over water";
+      return;
+    }
+    const cell = snowIndex(snowCoverage, selection.longitude, selection.latitude);
+    const equivalent = snowCoverage.snowWaterEquivalent[cell] ?? 0;
+    if (!(equivalent >= 1)) {
+      reading.textContent = "Snow-free";
+      return;
+    }
+    const persistent = (snowCoverage.persistent[cell] ?? 0) > 0;
+    reading.textContent = `${persistent ? "Persistent" : "Seasonal"} snow · ${Math.round(equivalent)} kg/m² SWE`
+      + ` · ${snowCoverage.snowDays[cell] ?? 0} days/year`;
+  }
+
+  function syncSnow(): void {
+    if (!snowToggle.checked) {
+      snowController?.abort();
+      snowController = undefined;
+      window.clearTimeout(snowRetryTimer);
+      snowRetryTimer = undefined;
+      snowFailures = 0;
+      snowStatus.textContent = "Off";
+      if (snowCoverage) applySnow(undefined);
+      return;
+    }
+    if (snowCoverage || snowController || snowRetryTimer !== undefined) return;
+    const controller = snowController = new AbortController();
+    snowStatus.textContent = "Loading climate normals and simulating…";
+    const query = {
+      dayOfYear: snowSimulationDay,
+      longitudes: Float64Array.from(axis(-180, 180, snow.width, false)),
+      latitudes: Float64Array.from(axis(90, -90, snow.height, false)),
+    };
+    void snow.sample(query, controller.signal).then(result => {
+      if (controller.signal.aborted || snowController !== controller) return;
+      snowFailures = 0;
+      snowStatus.textContent = `Ready · ${360 / snow.width}° working grid`;
+      applySnow({ ...result, width: snow.width, height: snow.height });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      console.error("Snow simulation failed.", error);
+      snowFailures++;
+      const delay = Math.min(60_000, 1_000 * 2 ** (snowFailures - 1));
+      snowStatus.textContent = `Climate source unavailable · retrying in ${Math.ceil(delay / 1_000)}s`;
+      snowRetryTimer = window.setTimeout(() => {
+        snowRetryTimer = undefined;
+        redraw();
+      }, delay);
+    }).finally(() => {
+      if (snowController === controller) snowController = undefined;
+      redraw();
+    });
+  }
+
+  function setSnowDay(day: number): void {
+    snowSimulationDay = Math.max(1, Math.min(365, Math.round(day)));
+    snowDay.value = String(snowSimulationDay);
+    snowDateLabel.value = snowDate.format(new Date(Date.UTC(2001, 0, snowSimulationDay)));
+    snowController?.abort();
+    snowController = undefined;
+    window.clearTimeout(snowRetryTimer);
+    snowRetryTimer = undefined;
+    snowFailures = 0;
+    applySnow(undefined);
+  }
+
   for (const tab of tabs) tab.addEventListener("click", () => {
     if (isView(tab.dataset.view)) changeView(tab.dataset.view);
   });
@@ -214,6 +315,7 @@ function start(terrain: TerrainModel): void {
   required("zoom-out").addEventListener("click", () => mode !== "section" && maps[mode].zoom(1 / 1.35));
   required("reset-view").addEventListener("click", () => mode !== "section" && maps[mode].reset());
   range.addEventListener("input", () => setWaterLevel(range.valueAsNumber));
+  snowDay.addEventListener("input", () => setSnowDay(snowDay.valueAsNumber));
   number.addEventListener("input", () => {
     if (number.validity.valid && Number.isFinite(number.valueAsNumber)) setWaterLevel(number.valueAsNumber, false);
   });
@@ -231,13 +333,15 @@ function start(terrain: TerrainModel): void {
   required<HTMLButtonElement>("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
+  setSnowDay(snowSimulationDay);
 }
 
 mountCacheReset(required<HTMLButtonElement>("clear-caches"));
 void registerCacheWorker().catch(console.error);
 
 try {
-  start(await connectTerrain(MANIFEST_URL, duringLoad));
+  const { terrain, snow } = await connectData(MANIFEST_URL, SNOW_MANIFEST_URL, duringLoad);
+  start(terrain, snow);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   const alert = required("error");

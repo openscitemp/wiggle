@@ -1,9 +1,9 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
-  TerrainModel,
+  ElevationFrame, ElevationQuery, LoadTracker, SnowFrame, SnowModel, SnowQuery, SourceMetadata, SourceState,
+  TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
-import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
+import type { SnowBootstrap, TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
 
 interface PendingRequest {
   finish(error: Error | null, result?: unknown): void;
@@ -47,7 +47,35 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
   }
 }
 
-export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Promise<TerrainModel> {
+class WorkerSnow implements SnowModel {
+  readonly height: number;
+  readonly modelCitationUrl: string;
+  readonly modelName: string;
+  readonly source: SourceMetadata;
+  readonly width: number;
+
+  constructor(
+    bootstrap: SnowBootstrap,
+    private readonly requestSample: (query: SnowQuery, signal?: AbortSignal) => Promise<SnowFrame>,
+  ) {
+    this.width = bootstrap.width;
+    this.height = bootstrap.height;
+    this.modelName = bootstrap.modelName;
+    this.modelCitationUrl = bootstrap.modelCitationUrl;
+    this.source = bootstrap.source;
+  }
+
+  sample(query: SnowQuery, signal?: AbortSignal): Promise<SnowFrame> {
+    return this.requestSample(query, signal);
+  }
+}
+
+export interface WorkerData {
+  snow: SnowModel;
+  terrain: TerrainModel;
+}
+
+export async function connectData(terrainManifestUrl: URL, snowManifestUrl: URL, track: LoadTracker): Promise<WorkerData> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
@@ -95,14 +123,16 @@ export async function connectTerrain(manifestUrl: URL, track: LoadTracker): Prom
   }
 
   try {
-    const bootstrap = await request("load", [manifestUrl.href]);
-    return new WorkerTerrain(
-      bootstrap,
+    const bootstrap = await request("load", [terrainManifestUrl.href, snowManifestUrl.href]);
+    const terrain = new WorkerTerrain(
+      bootstrap.terrain,
       (match, signal) => request("match", [match], signal),
       (query, signal) => request("sample", [query], signal),
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
+    const snow = new WorkerSnow(bootstrap.snow, (query, signal) => request("snow", [query], signal));
+    return { terrain, snow };
   } catch (error) {
     worker.terminate();
     throw error;

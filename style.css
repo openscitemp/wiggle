@@ -295,6 +295,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 
 .level-row { display: flex; margin: 12px 0 5px; }
+.snow-date-row { align-items: baseline; display: flex; gap: 12px; justify-content: space-between; }
 .level-input {
   display: flex;
   align-items: center;

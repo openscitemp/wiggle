@@ -1,0 +1,14 @@
+{
+  "width": 360,
+  "height": 180,
+  "modelName": "CHELSA-BIOCLIM+ temperature-index snow model",
+  "modelCitationUrl": "https://doi.org/10.5194/essd-14-5573-2022",
+  "source": {
+    "name": "NASA POWER climatology",
+    "citationUrl": "https://power.larc.nasa.gov/docs/services/api/temporal/climatology/",
+    "arcSeconds": 1800,
+    "serviceUrl": "https://gis.earthdata.nasa.gov/portal/rest/services/POWER/POWER_CLIMATOLOGY_METEOROLOGY_LST/ImageServer",
+    "temperatureVariable": "T2M",
+    "precipitationVariable": "PRECTOTCORR_SUM"
+  }
+}
