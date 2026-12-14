@@ -18,10 +18,18 @@ import { zarrObjects } from "./zarr-fixture.ts";
 
 const WKT = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH]]";
 const WEB_MERCATOR_WKT = "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]";
+let largeTiffBytes: ArrayBuffer;
 
 beforeAll(async () => {
   const wasm = await readFile(new URL("../node_modules/@fieldglass/wasm/full/fieldglass_wasm_bg.wasm", import.meta.url));
   await initFieldglass({ module_or_path: wasm });
+  // Encode the real six-million-cell fixture during setup, outside the sampler's timeout.
+  const width = 3000;
+  const height = 2000;
+  largeTiffBytes = writeArrayBuffer(new Float32Array(width * height).fill(17), {
+    width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [0.01, 0.01, 0], ModelTiepoint: [0, 0, 0, 0, 20, 0],
+  });
 });
 
 function lasHeader(pointDataOffset: number, pointCount: number, vlrCount: number): Buffer {
@@ -352,12 +360,7 @@ void test("native GeoTIFF inspection retains a cell erased by overview sampling"
 });
 
 void test("large GeoTIFF sampling splits native decode windows and honors cancellation", async () => {
-  const width = 3000;
-  const height = 2000;
-  const tiff = await fromArrayBuffer(writeArrayBuffer(new Float32Array(width * height).fill(17), {
-    width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
-    ModelPixelScale: [0.01, 0.01, 0], ModelTiepoint: [0, 0, 0, 0, 20, 0],
-  }));
+  const tiff = await fromArrayBuffer(largeTiffBytes);
   const image = await tiff.getImage();
   const reads = vi.spyOn(image, "readRasters");
   const sampler = new GeoTiffSampler(image);
@@ -370,7 +373,9 @@ void test("large GeoTIFF sampling splits native decode windows and honors cancel
   }
   const abort = new AbortController();
   abort.abort(new Error("cancelled native read"));
+  const completedReads = reads.mock.calls.length;
   await assert.rejects(sampler.sampleBounds([0.005, 0.005, 29.995, 19.995], 4, 4, 0, abort.signal), /cancelled native/u);
+  assert.equal(reads.mock.calls.length, completedReads);
   await tiff.close();
 });
 
