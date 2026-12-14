@@ -13,6 +13,7 @@ const SECTION_KM = distance(ATLANTIC.east);
 const LABEL_COLOR = "#a8b9c1";
 
 export class CrossSectionView {
+  private readonly events = new AbortController();
   private chart?: Chart<"line", Point[]>;
   private longitude = ATLANTIC.west;
   private longitudes: Float64Array<ArrayBufferLike> = new Float64Array();
@@ -27,7 +28,12 @@ export class CrossSectionView {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       this.selectAt(this.longitude + (event.key === "ArrowLeft" ? -0.25 : 0.25));
-    });
+    }, { signal: this.events.signal });
+  }
+
+  dispose(): void {
+    this.events.abort();
+    this.chart?.destroy();
   }
 
   setSamples(longitudes: Float64Array, heights: Float32Array): void {

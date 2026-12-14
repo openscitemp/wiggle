@@ -139,34 +139,38 @@ await new Promise<void>((resolveListen, reject) => {
   server.listen(0, "127.0.0.1", resolveListen);
 });
 const address = server.address() as AddressInfo;
+const appUrl = `http://127.0.0.1:${address.port}/wiggle/`;
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
   ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
   : undefined);
 const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 const errors: string[] = [];
 page.on("pageerror", error => errors.push(error.message));
-page.on("requestfailed", request => errors.push(
-  `${request.method()} ${request.url()} ${request.failure()?.errorText ?? "failed"}`,
-));
+page.on("requestfailed", request => {
+  const failure = request.failure()?.errorText ?? "failed";
+  if (failure !== "net::ERR_ABORTED") errors.push(`${request.method()} ${request.url()} ${failure}`);
+});
 page.on("console", message => {
   if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
 });
 
 try {
-  await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
+  await page.goto(appUrl);
+  await page.waitForFunction(() => Number.parseInt(document.querySelector("#loading-percent")?.textContent ?? "", 10) > 0);
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
   await page.waitForFunction(() => {
     const indicator = document.querySelector<HTMLElement>("#loading");
     return indicator?.hidden === true && document.querySelector("#loading-percent")?.textContent === "100%";
   });
-  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
+  assert.equal(await page.getByRole("button", { name: "Flat map", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
-  await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
+  const inspect = menu.getByRole("checkbox", { name: "Inspect a location", exact: true });
+  await inspect.press("Space");
+  assert.equal(await inspect.isChecked(), true);
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Snow and ice", exact: true }).check();
@@ -182,16 +186,19 @@ try {
   }
   await page.locator("#place").selectOption({ label: "Swiss Alps" });
   await page.getByText("Snow or ice on land", { exact: true }).waitFor();
+  await settled(page);
   const januaryPixel = await snowPixel(page);
   assert.ok((januaryPixel[0] ?? 0) > 200, `Expected January snow color, got ${januaryPixel.join(", ")}.`);
   await page.locator("#snow-day").fill("202");
   await page.getByText("Snow-free land", { exact: true }).waitFor();
   assert.match(await page.locator("#snow-date").innerText(), /July 21, 2025/u);
+  assert.match(await page.locator("#snow-day").getAttribute("aria-valuetext") ?? "", /July 21, 2025/u);
+  await settled(page);
   const julyPixel = await snowPixel(page);
   assert.ok((julyPixel[0] ?? 255) < (januaryPixel[0] ?? 0) - 40,
     `July map kept its January snow color. July pixel: ${julyPixel.join(", ")}.`);
   assert.equal(await page.locator("#snow-asset").getAttribute("href"),
-    `http://127.0.0.1:${address.port}/wiggle/snow/${snowJulyAsset}`);
+    new URL(`snow/${snowJulyAsset}`, appUrl).href);
   await page.locator("#snow-day").fill("278");
   await page.getByText("No observation in the archive", { exact: true }).first().waitFor();
   await page.locator("#snow-day").fill("202");
@@ -207,7 +214,8 @@ try {
   assert.equal(await page.locator("#sample-source").innerText(), "Test global terrain");
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");
-  await page.locator("#sample-status").getByText("Submerged", { exact: true }).waitFor();
+  await page.locator("#sample-status").filter({ hasText: /^Submerged$/u }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("water"), "4000");
 
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let index = 0; index < 30; index++) {
@@ -225,6 +233,11 @@ try {
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.goBack();
+  await page.locator("#profile").waitFor({ state: "visible" });
+  assert.equal(new URL(page.url()).searchParams.get("view"), "section");
+  await page.goForward();
+  await page.locator("#globe-surface canvas").first().waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -233,6 +246,11 @@ try {
   const dock = await page.locator("#terrain-widgets").boundingBox();
   assert.equal(dock?.width, 390);
   assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
+  const drawer = page.getByRole("button", { name: "Expand widgets" });
+  assert.equal(await page.getByRole("spinbutton", { name: "Water level in metres" }).count(), 0);
+  await drawer.press("Enter");
+  await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
+  await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
@@ -241,7 +259,8 @@ try {
   await page.context().setOffline(true);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true);
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });

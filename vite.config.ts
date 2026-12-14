@@ -1,3 +1,5 @@
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
@@ -20,7 +22,7 @@ export default defineConfig({
     },
   },
   worker: { format: "es" },
-  plugins: [viteStaticCopy({
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), viteStaticCopy({
     targets: [
       { src: ".nojekyll", dest: "." },
       { src: "manifests", dest: "." },

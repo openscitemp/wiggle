@@ -1,0 +1,91 @@
+import type { CoverageFrame, TerrainModel } from "../data/protocols.ts";
+import type { GeoPoint } from "../domain/geo.ts";
+import { CrossSectionView } from "../views/cross-section.ts";
+import { FlatMapView } from "../views/flat-map.ts";
+import { GlobeView } from "../views/globe.ts";
+import { duringLoad } from "./loading.ts";
+import { landmarks, type UiState } from "./ui-url.ts";
+
+export interface ViewSurfaces {
+  flat: HTMLElement;
+  globe: { surface: HTMLElement; marker: HTMLElement };
+  section: HTMLCanvasElement;
+  stage: HTMLElement;
+}
+
+export interface ViewCallbacks {
+  select(point: GeoPoint): void;
+  detailLimit(view: "flat" | "globe", reached: boolean, resolution: number): void;
+  reportError(view: UiState["view"], error: unknown): void;
+  refreshSources(): void;
+}
+
+export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
+  { select, detailLimit, reportError, refreshSources }: ViewCallbacks) {
+  const flat = new FlatMapView(surfaces.flat, terrain, landmarks, select,
+    (reached, resolution) => detailLimit("flat", reached, resolution), error => reportError("flat", error), refreshSources);
+  const globe = new GlobeView(surfaces.globe.surface, surfaces.globe.marker, terrain, landmarks, select, duringLoad,
+    (reached, resolution) => detailLimit("globe", reached, resolution), error => reportError("globe", error), refreshSources);
+  const section = new CrossSectionView(surfaces.section, select);
+  let latest: { state: UiState; elevation: number } | undefined;
+  let frame = 0;
+  const draw = (): void => {
+    frame = 0;
+    if (!latest) return;
+    const { state, elevation } = latest;
+    try {
+      if (state.view === "section") section.draw(state.water, state.point.longitude, elevation);
+      else ({ flat, globe })[state.view].draw(state.water, state.point);
+    } catch (error) {
+      reportError(state.view, error);
+    }
+  };
+  const redraw = (): void => {
+    if (frame === 0) frame = requestAnimationFrame(draw);
+  };
+  const observer = new ResizeObserver(redraw);
+  observer.observe(surfaces.stage);
+  return {
+    update(state: UiState, elevation: number): void {
+      if (state.view !== latest?.state.view) {
+        flat.setActive(state.view === "flat");
+        globe.setActive(state.view === "globe");
+      }
+      if (state.projection !== (latest?.state.projection ?? "equirectangular")) flat.setProjection(state.projection);
+      latest = { state, elevation };
+      redraw();
+    },
+    setSamples(longitudes: Float64Array, heights: Float32Array): void {
+      section.setSamples(longitudes, heights);
+      redraw();
+    },
+    setSnow(coverage: CoverageFrame | undefined): void {
+      flat.setSnow(coverage);
+      globe.setSnow(coverage);
+      section.setSnow(coverage);
+      redraw();
+    },
+    sourcesChanged(): void {
+      flat.sourcesChanged();
+      globe.sourcesChanged();
+      section.setSamples(new Float64Array(), new Float32Array());
+    },
+    focus(point: GeoPoint): void {
+      flat.focus(point);
+      void globe.focus(point).catch((error: unknown) => reportError("globe", error));
+    },
+    navigate(view: UiState["view"], factor?: number): void {
+      if (view === "section") return;
+      if (factor === undefined) ({ flat, globe })[view].reset();
+      else ({ flat, globe })[view].zoom(factor);
+    },
+    dispose(): void {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      flat.dispose();
+      globe.dispose();
+      section.dispose();
+    },
+  };
+}
+export type ViewAdapter = ReturnType<typeof mountViews>;

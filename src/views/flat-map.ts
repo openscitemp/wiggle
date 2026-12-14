@@ -65,6 +65,7 @@ function coordinates(point: GeoPoint): [number, number] {
 }
 
 export class FlatMapView {
+  private active = false;
   private readonly annotations: VectorSource;
   private readonly detail: WebGLTileLayer;
   private extent: Extent = WORLD;
@@ -73,7 +74,7 @@ export class FlatMapView {
   private maximumZoom = 17;
   private projection = GEOGRAPHIC;
   private readonly relief: WebGLTileLayer;
-  private readonly requests = new ViewLoadController(() => void this.constrainZoom());
+  private readonly requests = new ViewLoadController(() => { void this.constrainZoom(); });
   private readonly selection: Feature<Point>;
   private readonly snowLayer: WebGLTileLayer;
   private waterLevel = 0;
@@ -84,6 +85,8 @@ export class FlatMapView {
     landmarks: GeoPoint[],
     select: (point: GeoPoint) => void,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
+    private readonly reportError: (error: unknown) => void,
+    private readonly refreshSources: () => void,
   ) {
     const { width, height } = terrain.info;
     const overview = new DataTileSource({
@@ -167,7 +170,7 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
-      this.requests.schedule();
+      if (this.active) this.requests.schedule();
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -246,7 +249,13 @@ export class FlatMapView {
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
     this.detailLimit(false, 0);
-    this.requests.schedule();
+    if (this.active) this.requests.schedule();
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (active) this.requests.schedule();
+    else this.requests.cancel();
   }
 
   setSnow(snow: CoverageFrame | undefined): void {
@@ -273,6 +282,12 @@ export class FlatMapView {
     this.selection.getGeometry()?.setCoordinates(transform(coordinates(selection), GEOGRAPHIC, this.projection));
   }
 
+  dispose(): void {
+    this.requests.cancel();
+    this.map.dispose();
+    this.map.getLayers().forEach(layer => layer.dispose());
+  }
+
   private async constrainZoom(): Promise<void> {
     const size = this.map.getSize();
     const view = this.map.getView();
@@ -290,7 +305,8 @@ export class FlatMapView {
     const request = this.requests.start();
     try {
       const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
-      if (!match || !this.requests.isCurrent(request)) {
+      if (!this.requests.isCurrent(request)) return;
+      if (!match) {
         this.detailLimit(false, 0);
         return;
       }
@@ -308,7 +324,9 @@ export class FlatMapView {
         match.resolutionArcSeconds,
       );
     } catch (error) {
-      if (!request.signal.aborted) throw error;
+      if (this.requests.isCurrent(request)) this.reportError(error);
+    } finally {
+      if (this.requests.isCurrent(request)) this.refreshSources();
     }
   }
 
