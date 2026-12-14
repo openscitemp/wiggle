@@ -1,5 +1,5 @@
 import type { Bounds } from "../domain/geo.ts";
-import type { FieldBatch, FieldMetadata, FieldSelection, OpenFieldResult, ScalarTile } from "../fields/protocols.ts";
+import type { FieldBatch, FieldMetadata, FieldSelection, FieldSource, OpenFieldResult, ScalarTile } from "../fields/protocols.ts";
 
 export interface ScenarioGrid {
   bounds: Bounds;
@@ -9,16 +9,43 @@ export interface ScenarioGrid {
 
 export interface ScenarioDefinition {
   grid: ScenarioGrid;
-  inputs: Readonly<Record<string, { field: OpenFieldResult; selection: FieldSelection; resampling?: "linear" | "nearest" }>>;
+  inputs: Readonly<Record<string, ScenarioInput>>;
   model: string;
   parameters: Readonly<Record<string, number>>;
 }
 
-export interface ScenarioStep {
+interface StepSelection {
   /** Beginning of the forcing interval, in UTC. */
   date: string;
-  hours: number;
   selections?: Readonly<Record<string, FieldSelection>>;
+}
+
+export type ScenarioStep = StepSelection & ({ hours: number; months?: never } | { hours?: never; months: 1 });
+
+interface ForcingFrame {
+  selection: FieldSelection;
+  source: Extract<FieldSource, { kind: "url" }>;
+}
+
+export type ScenarioForcing = { calendar: "gregorian" } & (
+  | { kind: "dated"; frames: readonly (ForcingFrame & { start: string; end: string })[] }
+  | { kind: "climatology"; period: readonly [startYear: number, endYear: number];
+    frames: readonly (ForcingFrame & { month: number })[] }
+);
+
+export type ScenarioInput = { resampling?: "linear" | "nearest" } & (
+  | { field: OpenFieldResult; selection: FieldSelection }
+  | { forcing: ScenarioForcing }
+);
+
+export interface ScenarioForcingMetadata {
+  calendar?: "gregorian";
+  end: string;
+  kind: "field" | ScenarioForcing["kind"];
+  period?: readonly [number, number];
+  provenance: FieldMetadata["provenance"];
+  selection: FieldSelection;
+  start: string;
 }
 
 export interface OpenScenarioResult {
@@ -29,6 +56,7 @@ export interface OpenScenarioResult {
 export interface ScenarioResult {
   /** Committed simulation time at the end of the interval, in UTC. */
   date: string;
+  forcing?: Readonly<Record<string, ScenarioForcingMetadata>>;
   outputs: Readonly<Record<string, FieldBatch>>;
 }
 

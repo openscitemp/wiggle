@@ -12,6 +12,8 @@ import reference from "./snow17-reference.json" with { type: "json" };
 import type { WorkerOperations, WorkerRequest, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
+const forcingFiles = new Map([["/wiggle/forcing-first.nc", scenarioForcingFixture([10, 90])],
+  ["/wiggle/forcing-second.nc", scenarioForcingFixture([80, 20])]]);
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
   width: 4,
   height: 2,
@@ -77,6 +79,11 @@ function sendRange(response: ServerResponse, body: Buffer, range: string | undef
 
 async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  const forcing = forcingFiles.get(pathname);
+  if (forcing) {
+    sendRange(response, forcing, request.headers.range, "application/octet-stream");
+    return;
+  }
   if (pathname === "/wiggle/") documentRequests++;
   if (pathname === "/wiggle/manifests/terrain.json") {
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
@@ -163,14 +170,37 @@ async function scenarioWorker(page: Page): Promise<void> {
       await request("resetScenario", [scenario.scenarioId]);
       const short = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 3 }]);
       await request("closeScenario", [scenario.scenarioId]);
+      const dates = ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"];
+      const managed = await request("openScenario", [{ model: "snow17", parameters,
+        grid: { bounds: [-0.5, 49.5, 1.5, 51.5], width: 2, height: 2 },
+        inputs: Object.fromEntries(field.metadata.variables.map(variable => [variable.name,
+          ["temperature", "precipitation"].includes(variable.name) ? { forcing: { calendar: "gregorian", kind: "dated",
+            frames: ["first", "second"].map((name, index) => ({ start: dates[index], end: dates[index + 1],
+              source: { kind: "url", url: new URL(`../forcing-${name}.nc`, url).href },
+              selection: { variableId: variable.id, indices: { time: index } } })) } }
+            : { field, selection: { variableId: variable.id }, resampling: "nearest" }])) }]);
+      const managedFirst = await request("advanceScenario", [managed.scenarioId, { date: dates[0], hours: 24 }]);
+      const managedSecond = await request("advanceScenario", [managed.scenarioId, { date: dates[1], hours: 24 }]);
+      await request("resetScenario", [managed.scenarioId]);
+      const managedReset = await request("advanceScenario", [managed.scenarioId, { date: dates[0], hours: 24 }]);
+      await request("closeScenario", [managed.scenarioId]);
+      const borrowed = await request("probeField", [field.fieldId, { latitude: 50, longitude: 0,
+        variableId: field.metadata.variables.find(variable => variable.name === "elevation")?.id }]);
       await request("closeField", [field.fieldId]);
       const values = [first, second, reset, short].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
       return { values, dates: [first.date, second.date, reset.date, short.date],
+        managed: [managedFirst, managedSecond, managedReset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null),
+        forcingSource: managedSecond.forcing?.precipitation.provenance[0]?.id,
+        forcingTime: managedSecond.forcing?.precipitation.selection.indices?.time, borrowedValue: borrowed.value,
         mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
     } finally { worker.terminate(); }
   }, { url: `http://127.0.0.1:${address.port}/wiggle/assets/${workerFile}`,
     bytes: [...scenarioForcingFixture()], parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])) });
   assert.deepEqual(result.values, [10, 20, 10, 1.25]);
+  assert.deepEqual(result.managed, [10, 30, 10]);
+  assert.ok(result.forcingSource?.endsWith("/wiggle/forcing-second.nc"));
+  assert.equal(result.forcingTime, 1);
+  assert.equal(result.borrowedValue, 0);
   assert.deepEqual(result.dates, ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-01T03:00:00Z"]);
   assert.equal(result.mask.filter(value => value === 1).length, 3);
   assert.ok(result.provenance > 0);

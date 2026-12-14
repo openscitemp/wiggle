@@ -5,6 +5,7 @@ import type { FieldMetadata, ScalarTile, ScientificFieldService } from "../src/f
 import type { ScenarioDefinition } from "../src/scenarios/protocols.ts";
 import { Snow17 } from "../src/scenarios/snow17.ts";
 import { ScenarioManager } from "../src/scenarios/service.ts";
+import { scenarioInterval } from "../src/scenarios/calendar.ts";
 import reference from "./snow17-reference.json" with { type: "json" };
 
 let compiled: WebAssembly.Module;
@@ -171,7 +172,7 @@ void test("scenario reset cancels active and queued steps and preserves input ow
   };
   const manager = new ScenarioManager(fields, { fixture: () => Promise.resolve({
     metadata,
-    advance: (_inputs, step) => { advances++; return Promise.resolve({ date: new Date(Date.parse(step.date) + step.hours * 3_600_000)
+    advance: (_inputs, step) => { advances++; return Promise.resolve({ date: new Date(scenarioInterval(step).end)
       .toISOString().replace(".000Z", "Z"), outputs: {} }); },
     close: () => { closes++; }, reset: () => { resets++; },
   }) });

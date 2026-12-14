@@ -1,5 +1,6 @@
 import { FieldError, type FieldMetadata, type ScalarTile } from "../fields/protocols.ts";
 import { rasterTopology } from "../fields/coordinates.ts";
+import { inputProvenance } from "./forcing.ts";
 import type { ScenarioDefinition, ScenarioModel, ScenarioResult, ScenarioStep } from "./protocols.ts";
 
 // NOAA-OWP/snow17 0228bca51b3ed3aea28c81a963879dd0ff74453f, Anderson (2006).
@@ -70,13 +71,14 @@ export class Snow17 implements ScenarioModel {
     this.metadata = {
       defaultKind: "scalar", format: "derived", id: "snow17", name: "SNOW-17 land snow scenario",
       provenance: [{ id: "snow17", label: "NOAA SNOW-17 · Anderson (2006)", url: SNOW17_REFERENCE },
-        ...Object.values(definition.inputs).flatMap(input => input.field.metadata.provenance)],
+        ...Object.values(definition.inputs).flatMap(inputProvenance)],
       topology: rasterTopology(bounds, width, height),
       variables: variables.map(variable => ({ ...variable, axes: [], kind: "scalar" })),
     };
   }
 
   async advance(inputs: Readonly<Record<string, ScalarTile>>, step: ScenarioStep, signal: AbortSignal): Promise<ScenarioResult> {
+    if (step.hours === undefined) throw new FieldError("unsupported", "SNOW-17 accepts hourly weather steps, not calendar-month climate forcing.");
     const timestamp = Date.parse(step.date);
     if (this.nextDate !== undefined && timestamp !== this.nextDate) {
       throw new FieldError("invalid-request", "SNOW-17 steps must be consecutive; reset before changing the simulation clock.");
