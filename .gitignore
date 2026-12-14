@@ -8,3 +8,4 @@ __pycache__/
 /terrain/*.i16
 /terrain/*.tif
 /terrain/*.tiff
+/.worktrees/
