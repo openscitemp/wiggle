@@ -62,26 +62,10 @@ function isView(value: string | undefined): value is ViewName {
 
 function start(
   terrain: TerrainModel,
-  observationDataset: TemporalCoverageDataset | null,
-  observationError: Error | null,
+  observationsReady: Promise<TemporalCoverageDataset>,
 ): void {
-  const observationFailure = observationError ?? new Error("Satellite snow observations are unavailable.");
-  const observationsAvailable = observationDataset !== null;
-  const observations: TemporalCoverageDataset = observationDataset ?? {
-    sources: [{
-      name: "Satellite snow observations",
-      citationUrl: SNOW_OBSERVATION_MANIFEST_URL.href,
-      arcSeconds: 0,
-      surface: "Unavailable",
-    }],
-    times: [{ key: "unavailable", label: "Unavailable" }],
-    overview: () => Promise.reject(observationFailure),
-    at: () => Promise.reject(observationFailure),
-  };
-  const initialObservationSource = observations.sources[0];
-  if (observations.times.length === 0 || !initialObservationSource) {
-    throw new Error("The snow observation source has no available data.");
-  }
+  let observations: TemporalCoverageDataset | null = null;
+  let observationError: Error | null = null;
   let mode: ViewName = "flat";
   let waterLevel = 0;
   let selection = landmarks[0];
@@ -92,8 +76,10 @@ function start(
   let observationInspection: { point: GeoPoint; controller: AbortController; sample?: CoverageSample } | undefined;
   let observationFailures = 0;
   let observationRetryTimer: number | undefined;
-  let observationTimeIndex = observations.times.length - 1;
-  let activeObservationSource = initialObservationSource;
+  let observationTimeIndex = 0;
+  let activeObservationSource: SourceMetadata = {
+    name: "Satellite snow observations", citationUrl: SNOW_OBSERVATION_MANIFEST_URL.href, arcSeconds: 0,
+  };
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -110,9 +96,8 @@ function start(
   const observationStatus = required<HTMLElement>("snow-observation-status");
   const observationToggle = required<HTMLInputElement>("snow-observation-toggle");
   const observationAsset = required<HTMLAnchorElement>("snow-observation-asset");
-  observationTime.max = String(observations.times.length);
-  observationTime.disabled = !observationsAvailable;
-  if (!observationsAvailable) observationStatus.title = observationFailure.message;
+  observationTime.disabled = true;
+  observationStatus.textContent = "Loading sources…";
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
   const limits = {
     flat: { reached: false, resolutionArcSeconds: 0 },
@@ -278,6 +263,11 @@ function start(
       reading.textContent = "Off";
       return;
     }
+    const dataset = observations;
+    if (!dataset) {
+      reading.textContent = observationError ? "Observations unavailable" : "Loading sources…";
+      return;
+    }
     if (!snowObservation) {
       reading.textContent = snowObservation === null ? "No observation for this date"
         : observationFailures > 0 ? "Data temporarily unavailable" : "Loading observation…";
@@ -288,9 +278,9 @@ function start(
       observationInspection?.controller.abort();
       const controller = new AbortController();
       const pending: NonNullable<typeof observationInspection> = observationInspection = { point: selection, controller };
-      const time = observations.times[observationTimeIndex];
+      const time = dataset.times[observationTimeIndex];
       if (!time) throw new Error("The selected snow time is unavailable.");
-      void observations.at(time.key, selection, controller.signal).then(sample => {
+      void dataset.at(time.key, selection, controller.signal).then(sample => {
         pending.sample = sample;
         if (observationInspection === pending) redraw();
       }).catch(error => {
@@ -313,9 +303,10 @@ function start(
   }
 
   function syncSnowObservation(): void {
-    if (!observationsAvailable) {
+    const dataset = observations;
+    if (!dataset) {
       cancelObservationRequest();
-      observationStatus.textContent = "Unavailable";
+      observationStatus.textContent = observationError ? "Unavailable" : "Loading sources…";
       if (snowObservation !== undefined) applySnowObservation(undefined);
       return;
     }
@@ -327,10 +318,10 @@ function start(
     }
     if (snowObservation !== undefined || observationController || observationRetryTimer !== undefined) return;
     const controller = observationController = new AbortController();
-    const time = observations.times[observationTimeIndex];
+    const time = dataset.times[observationTimeIndex];
     if (!time) throw new Error("The selected snow time is unavailable.");
     observationStatus.textContent = "Loading satellite observation…";
-    void observations.overview(time.key, controller.signal).then(result => {
+    void dataset.overview(time.key, controller.signal).then(result => {
       if (controller.signal.aborted || observationController !== controller) return;
       observationFailures = 0;
       observationStatus.textContent = result
@@ -354,9 +345,11 @@ function start(
   }
 
   function setObservationTime(position: number): void {
-    observationTimeIndex = Math.max(0, Math.min(observations.times.length - 1, Math.round(position) - 1));
+    const dataset = observations;
+    if (!dataset) return;
+    observationTimeIndex = Math.max(0, Math.min(dataset.times.length - 1, Math.round(position) - 1));
     observationTime.value = String(observationTimeIndex + 1);
-    const time = observations.times[observationTimeIndex];
+    const time = dataset.times[observationTimeIndex];
     if (!time) throw new Error("The selected snow time is unavailable.");
     observationDateLabel.value = time.label;
     cancelObservationRequest();
@@ -391,19 +384,34 @@ function start(
   required<HTMLButtonElement>("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);
-  setObservationTime(observationTimeIndex + 1);
+  void observationsReady.then(dataset => {
+    const source = dataset.sources[0];
+    if (!source || dataset.times.length === 0) throw new Error("The snow observation source has no available data.");
+    observations = dataset;
+    activeObservationSource = source;
+    renderObservationSource();
+    observationTime.max = String(dataset.times.length);
+    observationTime.disabled = false;
+    observationStatus.textContent = "Off";
+    setObservationTime(dataset.times.length);
+  }).catch((error: unknown) => {
+    observationError = error instanceof Error ? error : new Error(String(error));
+    observationStatus.title = observationError.message;
+    observationStatus.textContent = "Unavailable";
+    redraw();
+  });
 }
 
 mountCacheReset(required<HTMLButtonElement>("clear-caches"));
 void registerCacheWorker().catch(console.error);
 
 try {
-  const { terrain, snowObservations, snowObservationError } = await connectData(
+  const { terrain, snowObservations } = await connectData(
     MANIFEST_URL,
     SNOW_OBSERVATION_MANIFEST_URL,
     duringLoad,
   );
-  start(terrain, snowObservations, snowObservationError);
+  start(terrain, snowObservations);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   const alert = required("error");

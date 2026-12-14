@@ -54,6 +54,8 @@ const mime: Record<string, string> = {
 };
 let documentRequests = 0;
 let observationManifestAvailable = true;
+let holdObservationManifest = false;
+let releaseObservationManifest: (() => void) | undefined;
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -79,6 +81,7 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     return;
   }
   if (pathname === "/wiggle/manifests/snow-observations.json") {
+    if (holdObservationManifest) await new Promise<void>(resolve => { releaseObservationManifest = resolve; });
     if (observationManifestAvailable) {
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(snowManifest));
     } else {
@@ -257,6 +260,29 @@ try {
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
+
+  holdObservationManifest = true;
+  const slowContext = await browser.newContext({ viewport: { width: 1_280, height: 800 } });
+  try {
+    const slowPage = await slowContext.newPage();
+    await slowPage.goto(`http://127.0.0.1:${address.port}/wiggle/`);
+    await slowPage.getByRole("button", { name: "Tools", exact: true }).waitFor({ state: "visible" });
+    await slowPage.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+    assert.equal(await slowPage.getByRole("button", { name: "Globe" }).isEnabled(), true);
+    assert.equal(await slowPage.locator("#snow-observation-time").isDisabled(), true);
+    assert.match(await slowPage.locator("#snow-observation-status").innerText(), /Loading sources/u);
+    releaseObservationManifest?.();
+    holdObservationManifest = false;
+    await slowPage.waitForFunction(() => {
+      const input = document.querySelector<HTMLInputElement>("#snow-observation-time");
+      return input !== null && !input.disabled;
+    });
+    assert.equal(await slowPage.locator("#snow-observation-date").innerText(), "July 21, 2025");
+  } finally {
+    releaseObservationManifest?.();
+    holdObservationManifest = false;
+    await slowContext.close();
+  }
 
   observationManifestAvailable = false;
   const degradedContext = await browser.newContext({ viewport: { width: 1_280, height: 800 } });

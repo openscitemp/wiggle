@@ -48,8 +48,7 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 }
 
 export interface WorkerData {
-  snowObservations: TemporalCoverageDataset | null;
-  snowObservationError: Error | null;
+  snowObservations: Promise<TemporalCoverageDataset>;
   terrain: TerrainModel;
 }
 
@@ -81,8 +80,10 @@ export async function connectData(
     operation: Operation,
     args: WorkerOperations[Operation]["arguments"],
     signal?: AbortSignal,
+    showProgress = true,
   ): Promise<WorkerOperations[Operation]["result"]> {
-    return track(progress => new Promise((resolve, reject) => {
+    const load = (progress: (percentage: number) => void): Promise<WorkerOperations[Operation]["result"]> =>
+      new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
         reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Data request cancelled.")));
         return;
@@ -101,17 +102,12 @@ export async function connectData(
       pending.set(id, { finish, progress });
       signal?.addEventListener("abort", abort, { once: true });
       worker.postMessage({ id, operation, arguments: args });
-    }));
+      });
+    return showProgress ? track(load) : load(() => undefined);
   }
 
   try {
-    const [bootstrap, observationResult] = await Promise.all([
-      request("loadTerrain", [terrainManifestUrl.href]),
-      request("loadSnowObservations", [snowObservationManifestUrl.href]).then(
-        value => ({ error: null, value }),
-        (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)), value: null }),
-      ),
-    ]);
+    const bootstrap = await request("loadTerrain", [terrainManifestUrl.href]);
     const terrain = new WorkerTerrain(
       bootstrap,
       (match, signal) => request("match", [match], signal),
@@ -119,12 +115,13 @@ export async function connectData(
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );
-    const snowObservations: TemporalCoverageDataset | null = observationResult.value && {
-      ...observationResult.value,
+    const snowObservations = request("loadSnowObservations", [snowObservationManifestUrl.href], undefined, false)
+      .then((value): TemporalCoverageDataset => ({
+      ...value,
       overview: (time, signal) => request("snowObservationOverview", [time], signal),
       at: (time, location, signal) => request("snowObservationAt", [time, location], signal),
-    };
-    return { terrain, snowObservations, snowObservationError: observationResult.error };
+      }));
+    return { terrain, snowObservations };
   } catch (error) {
     worker.terminate();
     throw error;
