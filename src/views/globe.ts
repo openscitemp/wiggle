@@ -196,6 +196,8 @@ export class GlobeView {
     this.fields.clear();
     this.widget?.destroy();
     this.widget = undefined;
+    this.appearance?.dispose();
+    this.appearance = undefined;
   }
 
   setField(layer: FieldLayer): void {

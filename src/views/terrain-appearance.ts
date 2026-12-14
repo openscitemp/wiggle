@@ -6,6 +6,7 @@ export interface GlobeTerrainAppearance {
   material: Cesium.Material;
   sea: Cesium.Primitive;
   update(waterLevel: number | undefined): void;
+  dispose(): void;
 }
 
 export interface SectionTerrainAppearance {
@@ -74,7 +75,7 @@ export const defaultTerrainAppearance: TerrainAppearanceProvider = {
       appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true, closed: true }),
     });
     const uniforms = material.uniforms as { image: HTMLCanvasElement; minimumHeight: number; maximumHeight: number };
-    return { material, sea, update(waterLevel) {
+    return { material, sea, dispose: () => { material.destroy(); }, update(waterLevel) {
       const level = waterLevel ?? 0;
       uniforms.image = waterLevel === undefined ? ramps.monochrome : ramps.water;
       uniforms.minimumHeight = (level - 7_500) * heightScale;

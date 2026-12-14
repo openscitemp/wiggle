@@ -51,6 +51,10 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
 
 The user approved a generic worker `ScenarioService` owning simulation state, forcing bindings, parameters, advance/reset, and output as existing field batches. `ScientificFieldService` continues to own data reads. The implemented service and independently checked SNOW-17 candidate adapter are described in `native-raster-and-scenarios.md`; this does not establish a complete global snow/ice product or authorize a satellite replay substitution.
 
+### Visualization composition
+
+- `docs/visualization.md` describes the typed renderer factories and native terrain appearance providers. `FieldLayer`/`FieldBatch`, scientific readers/models, and worker/storage contracts remain the data boundary. Providers are selected at mount time and can be replaced by disposing and remounting.
+
 ### Unit: terrain-explorer-page
 
 - Read first:
