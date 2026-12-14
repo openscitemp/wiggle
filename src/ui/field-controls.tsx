@@ -3,6 +3,7 @@ import { Alert, Button } from "@mui/material";
 import { useStore } from "zustand";
 import { FieldError, type ScientificFieldService } from "../fields/protocols.ts";
 import { viewportRequests } from "../fields/viewport.ts";
+import { beginDisplayWork } from "./loading.ts";
 import { axisText, fieldRequest, nativeSize, openLayer, sharedScalarRange, sliceAxes, type FieldControls } from "./scientific-layer.ts";
 import type { TerrainController } from "./terrain-controller.ts";
 import type { ViewName } from "./ui-url.ts";
@@ -27,7 +28,8 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
   const [animate, setAnimate] = useState(false);
   const opacity = useRef(0.72);
   const published = useRef(new Set<string>());
-  const viewport = useStore(controller.status, state => state.viewport);
+  const viewport = useStore(controller.status, state =>
+    view === "section" || metadata.defaultKind === "features" ? undefined : state.viewport);
   const [result, setResult] = useState<{ view: ViewName; controls: FieldControls; text: string; error?: boolean }>();
   const { variable, indices, contours } = controls;
   const axes = sliceAxes(variable);
@@ -52,9 +54,13 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
     const windows = request.kind === "section" || request.kind === "features" ? [request]
       : viewport ? viewportRequests(viewport).map(window => ({ ...request, ...window })) : [];
     if (windows.length === 0) return;
+    const display = beginDisplayWork();
     void (async () => {
       const batches = [];
-      for (const window of windows) batches.push(await service.read(fieldId, window, abort.signal));
+      for (const window of windows) {
+        batches.push(await service.read(fieldId, window, abort.signal));
+        display.report(Math.round(100 * batches.length / windows.length));
+      }
       return sharedScalarRange(batches);
     })().then(batches => {
       if (abort.signal.aborted) return;
@@ -71,8 +77,11 @@ function LayerSettings({ id, source, service, controller, view }: Props & { id: 
       published.current.clear();
       setResult({ view, controls, text: failure(error), error: true });
       setAnimate(false);
-    });
-    return () => abort.abort();
+    }).finally(display.finish);
+    return () => {
+      abort.abort();
+      display.finish();
+    };
   }, [service, controller, controls, fieldId, id, metadata, shown, view, viewport]);
   useEffect(() => {
     if (!shown || !animate || !time || !current || current.error) return;

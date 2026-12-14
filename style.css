@@ -120,8 +120,8 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .status-bar[data-loading] {
   color: #fff;
   background: linear-gradient(90deg,
-    #39776e 0 var(--loading-progress),
-    #162532 var(--loading-progress) 100%);
+    #39776e 0 var(--loading-progress, 100%),
+    #162532 var(--loading-progress, 100%) 100%);
 }
 .status-bar output {
   font-size: 0.72rem;

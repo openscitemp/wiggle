@@ -3,7 +3,6 @@ import { createStore } from "zustand/vanilla";
 import type { GeoPoint } from "../domain/geo.ts";
 import type { FieldLayer, FieldProbe, FieldViewport } from "../fields/protocols.ts";
 import { fieldReading } from "./scientific-layer.ts";
-import { duringLoad } from "./loading.ts";
 import { selectPoint, type UiStore } from "./state.ts";
 import { sourceStatesKey, type TerrainData } from "./terrain-data.ts";
 import { initialPoint, type ViewName } from "./ui-url.ts";
@@ -84,7 +83,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
       const pending: NonNullable<typeof inspection> = inspection = { point };
       void queries.fetchQuery({
         queryKey: pointKey(point),
-        queryFn: ({ signal }) => duringLoad(() => data.inspect(point, signal)),
+        queryFn: ({ signal }) => data.inspect(point, signal),
         gcTime: 0,
       }).then(reading => {
         if (inspection !== pending) return;
@@ -110,7 +109,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
     }
     if (profile || profileReady || status.getState().errors.section) return;
     const request = profile = new AbortController();
-    void duringLoad(() => data.profile(request.signal)).then(({ longitudes, heights }) => {
+    void data.profile(request.signal).then(({ longitudes, heights }) => {
       if (profile !== request) return;
       profileReady = true;
       views?.setSamples(longitudes, heights);

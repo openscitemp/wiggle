@@ -1,8 +1,9 @@
 import { intersectsBounds, TerrainGrid, WORLD, type Bounds } from "../domain/geo.ts";
 import { createRasterAdapterFactory, type RasterAdapterFactory } from "./geotiff-adapter.ts";
 import { parseManifest } from "./manifest.ts";
+import { sampleCoverageGrid } from "./queries.ts";
 import type {
-  ElevationFrame, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
+  ElevationFrame, ElevationGridQuery, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
   ProgressReporter, SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
@@ -184,6 +185,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     return request.spacingArcSeconds === 0
       ? { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 }
       : null;
+  }
+
+  sampleGrid(grid: ElevationGridQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {
+    return sampleCoverageGrid(this, grid, signal, progress);
   }
 
   async sample(query: ElevationQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {

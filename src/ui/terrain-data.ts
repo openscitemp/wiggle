@@ -1,16 +1,12 @@
 import { CACHE_VERSION } from "../common/version.ts";
 import { connectData } from "../data/worker-client.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "../domain/geo.ts";
-import { duringLoad } from "./loading.ts";
 import { mountViews, type ViewCallbacks, type ViewSurfaces } from "./view-adapter.ts";
 
 export const sourceStatesKey = ["terrain-source-states"] as const;
 
 async function connectTerrainData() {
-  const { terrain, fields, scenarios } = await connectData(
-    new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI),
-    duringLoad,
-  );
+  const { terrain, fields, scenarios } = await connectData(new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI));
 
   function overviewReading(point: GeoPoint) {
     return { elevation: terrain.elevationAt(point.longitude, point.latitude), source: terrain.overview };

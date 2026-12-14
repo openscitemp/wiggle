@@ -1,6 +1,6 @@
 import { TerrainGrid } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
+  ElevationFrame, ElevationGridQuery, ElevationQuery, LoadTracker, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
   TerrainModel,
 } from "./protocols.ts";
 import type { TerrainBootstrap, WorkerOperations, WorkerResponse } from "./worker-protocol.ts";
@@ -24,6 +24,7 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
     bootstrap: TerrainBootstrap,
     private readonly requestMatch: (request: TerrainMatchRequest, signal?: AbortSignal) => Promise<TerrainMatch | null>,
     private readonly requestSample: (query: ElevationQuery, signal?: AbortSignal) => Promise<ElevationFrame>,
+    private readonly requestGrid: (query: ElevationGridQuery, signal?: AbortSignal) => Promise<ElevationFrame>,
     private readonly requestSetSourceEnabled: (sourceIndex: number, enabled: boolean) => Promise<SourceState[]>,
     private readonly requestSourceStates: () => Promise<SourceState[]>,
   ) {
@@ -36,6 +37,10 @@ class WorkerTerrain extends TerrainGrid implements TerrainModel {
 
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame> {
     return this.requestSample(query, signal);
+  }
+
+  sampleGrid(query: ElevationGridQuery, signal?: AbortSignal): Promise<ElevationFrame> {
+    return this.requestGrid(query, signal);
   }
 
   match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null> {
@@ -57,8 +62,9 @@ export interface ConnectedData {
   terrain: TerrainModel;
 }
 
-export async function connectData(manifestUrl: URL, track: LoadTracker): Promise<ConnectedData> {
+export async function connectData(manifestUrl: URL, track?: LoadTracker): Promise<ConnectedData> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  const run: LoadTracker = track ?? (work => work(() => undefined));
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
   let failure: Error | undefined;
@@ -85,7 +91,7 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
     signal?: AbortSignal,
     transfer: Transferable[] = [],
   ): Promise<WorkerOperations[Operation]["result"]> {
-    return track(progress => new Promise((resolve, reject) => {
+    return run(progress => new Promise((resolve, reject) => {
       if (failure || signal?.aborted) {
         reject(failure ?? (signal?.reason instanceof Error ? signal.reason : new Error("Terrain request cancelled.")));
         return;
@@ -119,7 +125,7 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
       };
       pending.set(id, { finish, progress: percentage => { if (!settled) progress(percentage); } });
       signal?.addEventListener("abort", abort, { once: true });
-      try { worker.postMessage({ id, operation, arguments: args }, transfer); }
+      try { worker.postMessage({ id, operation, arguments: args, reportProgress: track !== undefined }, transfer); }
       catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
     }));
   }
@@ -130,6 +136,7 @@ export async function connectData(manifestUrl: URL, track: LoadTracker): Promise
       bootstrap,
       (match, signal) => request("match", [match], signal),
       (query, signal) => request("sample", [query], signal),
+      (query, signal) => request("sampleGrid", [query], signal),
       (sourceIndex, enabled) => request("setSourceEnabled", [sourceIndex, enabled]),
       () => request("sourceStates", []),
     );

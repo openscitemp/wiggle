@@ -25,7 +25,8 @@ scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
 });
 
 async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>, controller: AbortController): Promise<void> {
-  const progress = (percentage: number): void => post({ id: request.id, progress: percentage });
+  const progress = request.reportProgress === false ? undefined
+    : (percentage: number): void => post({ id: request.id, progress: percentage });
   try {
     if (request.operation === "load") {
       terrain = await TerrainDataset.load(new URL(request.arguments[0]), undefined, progress);
@@ -53,9 +54,11 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
     } else if (request.operation === "closeField") {
       await fields.close(request.arguments[0]);
       post({ id: request.id, ok: true, result: undefined });
-    } else if (request.operation === "sample") {
+    } else if (request.operation === "sample" || request.operation === "sampleGrid") {
       if (!terrain) throw new Error("Terrain has not been loaded.");
-      const result = await terrain.sample(request.arguments[0], controller.signal, progress);
+      const result = request.operation === "sampleGrid"
+        ? await terrain.sampleGrid(request.arguments[0], controller.signal, progress)
+        : await terrain.sample(request.arguments[0], controller.signal, progress);
       post({ id: request.id, ok: true, result }, [result.values.buffer, result.provenance.buffer]);
     } else if (request.operation === "match") {
       if (!terrain) throw new Error("Terrain has not been loaded.");

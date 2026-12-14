@@ -129,6 +129,13 @@ export interface TerrainMatch {
 export type ProgressReporter = (percentage: number) => void;
 export type LoadTracker = <Result>(load: (progress: ProgressReporter) => Promise<Result>) => Promise<Result>;
 
+export interface ElevationGridQuery {
+  bounds: Bounds;
+  width: number;
+  height: number;
+  edges: boolean;
+}
+
 export interface TerrainModel {
   readonly heights: Float32Array;
   readonly info: GridInfo;
@@ -139,6 +146,7 @@ export interface TerrainModel {
   elevationAt(longitude: number, latitude: number): number;
   match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null>;
   sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
+  sampleGrid(query: ElevationGridQuery, signal?: AbortSignal): Promise<ElevationFrame>;
   setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]>;
   sourceStates(): Promise<SourceState[]>;
 }

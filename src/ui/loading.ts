@@ -1,33 +1,27 @@
 import { createStore } from "zustand/vanilla";
-import type { ProgressReporter } from "../data/protocols.ts";
+import type { LoadingEvent, LoadingStatus } from "./loading-state.ts";
 
-export const loadingStore = createStore(() => ({ percentage: 0, visible: false }));
-const pending = new Map<symbol, number>();
-let hideTimer: ReturnType<typeof setTimeout> | undefined;
+export const loadingStore = createStore<LoadingStatus>()(() => ({ visible: false }));
+let worker: Worker | undefined;
+let nextId = 0;
 
-function render(): void {
-  const percentage = pending.size === 0 ? 100
-    : Math.round(Array.from(pending.values()).reduce((sum, value) => sum + value, 0) / pending.size);
-  if (percentage !== loadingStore.getState().percentage || !loadingStore.getState().visible) {
-    loadingStore.setState({ percentage, visible: true });
+function send(event: LoadingEvent): void {
+  if (!worker) {
+    worker = new Worker(new URL("./loading-worker.ts", import.meta.url), { type: "module" });
+    worker.addEventListener("message", ({ data }: MessageEvent<LoadingStatus>) => loadingStore.setState(data, true));
   }
+  worker.postMessage(event);
 }
 
-export async function duringLoad<Result>(work: (progress: ProgressReporter) => Promise<Result>): Promise<Result> {
-  const key = Symbol("load");
-  clearTimeout(hideTimer);
-  pending.set(key, 0);
-  render();
-  const report: ProgressReporter = percentage => {
-    if (!pending.has(key) || !Number.isFinite(percentage)) return;
-    pending.set(key, Math.max(0, Math.min(100, percentage)));
-    render();
+export function beginDisplayWork() {
+  const id = ++nextId;
+  send({ id, type: "begin" });
+  return {
+    report(percentage: number): void {
+      send({ id, type: "progress", percentage });
+    },
+    finish(this: void): void {
+      send({ id, type: "finish" });
+    },
   };
-  try {
-    return await work(report);
-  } finally {
-    pending.delete(key);
-    render();
-    if (pending.size === 0) hideTimer = setTimeout(() => loadingStore.setState({ visible: false }), 100);
-  }
 }

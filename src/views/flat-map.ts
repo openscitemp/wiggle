@@ -11,13 +11,14 @@ import WebGLTileLayer from "ol/layer/WebGLTile.js";
 import { get as getProjection, getPointResolution, transform, transformExtent } from "ol/proj.js";
 import { register as registerProjection } from "ol/proj/proj4.js";
 import DataTileSource from "ol/source/DataTile.js";
+import TileState from "ol/TileState.js";
 import VectorSource from "ol/source/Vector.js";
 import { Circle as CircleStyle, Fill, Stroke, Style } from "ol/style.js";
 import TileGrid from "ol/tilegrid/TileGrid.js";
+import { getUid } from "ol/util.js";
 import proj4 from "proj4";
 import { ViewportRequests } from "../common/viewport-requests.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
-import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
@@ -69,10 +70,18 @@ interface VectorParticle {
   longitude: number;
 }
 
+class DetailTileSource extends DataTileSource {
+  invalidate(): void {
+    this.setKey(String(this.getRevision() + 1));
+  }
+}
+
 export class FlatMapView {
   private active = false;
+  private loading = false;
   private readonly annotations: VectorSource;
   private readonly detail: WebGLTileLayer;
+  private readonly detailSource: DetailTileSource;
   private extent: Extent = WORLD;
   private fitResolution = Number.POSITIVE_INFINITY;
   private readonly fields = new Map<string, FieldLayer>();
@@ -98,6 +107,7 @@ export class FlatMapView {
     private readonly reportError: (error: unknown) => void,
     private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
+    private readonly displayLoading: (loading: boolean) => void = () => undefined,
   ) {
     const { width, height } = terrain.info;
     const overview = new DataTileSource({
@@ -118,7 +128,7 @@ export class FlatMapView {
       tileSize: TILE_SIZE,
       resolutions: Array.from({ length: 19 }, (_, zoom) => 180 / (TILE_SIZE * 2 ** zoom)),
     });
-    const detailSource = new DataTileSource({
+    const detailSource = this.detailSource = new DetailTileSource({
       projection: GEOGRAPHIC,
       tileSize: TILE_SIZE,
       tileGrid,
@@ -130,11 +140,16 @@ export class FlatMapView {
         const [west, south, east, north] = tileGrid.getTileCoordExtent([zoom, x, y]) as Bounds;
         const step = tileGrid.getResolution(zoom);
         if (step === undefined) throw new Error("The terrain tile zoom is unsupported.");
-        const frame = await sampleBounds(terrain, [west - step, south - step, east + step, north + step],
-          TILE_SIZE + 2, TILE_SIZE + 2, false, AbortSignal.any([options.signal, this.requests.detailSignal]));
+        // A tile can stay visible after a zoom. Its disposal signal owns the read.
+        const frame = await terrain.sampleGrid({
+          bounds: [west - step, south - step, east + step, north + step],
+          width: TILE_SIZE + 2, height: TILE_SIZE + 2, edges: false,
+        }, options.signal);
         return frame.values;
       },
     });
+    // An exhausted read leaves the overview visible rather than a perpetually incomplete tile.
+    detailSource.on("tileloaderror", ({ tile }) => tile.setState(TileState.EMPTY));
     this.detail = new WebGLTileLayer({
       source: detailSource,
       visible: false,
@@ -198,6 +213,16 @@ export class FlatMapView {
         && Math.abs(longitude) <= 180 && Math.abs(latitude) <= 90) select({ longitude, latitude });
     });
     const layerContainer = this.map.getViewport()?.querySelector<HTMLElement>(".ol-layers");
+    this.map.on("postrender", event => {
+      if (!event.frameState) return;
+      const { layerStatesArray, wantedTiles } = event.frameState;
+      this.setLoading(layerStatesArray.some(({ layer }) => {
+        if (!(layer instanceof WebGLTileLayer)) return false;
+        const source = layer.getRenderSource();
+        if (!source || layer.getRenderer()?.renderComplete !== false) return false;
+        return Object.hasOwn(wantedTiles, getUid(source));
+      }));
+    });
     this.map.on("postrender", event => {
       if (!event.frameState || !layerContainer) return;
       layerContainer.style.clipPath = this.projection === EQUAL_EARTH
@@ -380,7 +405,7 @@ export class FlatMapView {
 
   sourcesChanged(): void {
     this.requests.moving();
-    this.detail.getSource()?.clear();
+    this.detailSource.invalidate();
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
     this.detailLimit(false, 0);
@@ -389,8 +414,15 @@ export class FlatMapView {
 
   setActive(active: boolean): void {
     this.active = active;
+    if (active) this.displayLoading(this.loading);
     if (active) this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
     else this.requests.moving();
+  }
+
+  private setLoading(loading: boolean): void {
+    if (this.loading === loading) return;
+    this.loading = loading;
+    if (this.active) this.displayLoading(loading);
   }
 
   draw(waterLevel: number | undefined, selection: GeoPoint): void {

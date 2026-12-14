@@ -1,9 +1,7 @@
 import type * as Cesium from "cesium";
 import { ViewportRequests } from "../common/viewport-requests.ts";
-import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
-import { sampleBounds } from "../data/queries.ts";
+import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
-import type { LoadTracker } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 
@@ -43,6 +41,7 @@ interface CityMarker {
 
 export class GlobeView {
   private active = false;
+  private loading = true;
   private disposed = false;
   private readonly events = new AbortController();
   private focusRequest?: AbortController;
@@ -62,6 +61,7 @@ export class GlobeView {
   private ramps?: { monochrome: HTMLCanvasElement; water: HTMLCanvasElement };
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
+  private tileReads?: AbortController;
   private transect?: Cesium.Polyline;
   private tilingScheme?: Cesium.GeographicTilingScheme;
   private waterLevel?: number;
@@ -73,11 +73,11 @@ export class GlobeView {
     private readonly terrain: TerrainModel,
     private readonly landmarks: GeoPoint[],
     private readonly select: (point: GeoPoint) => void,
-    private readonly track: LoadTracker,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
     private readonly reportError: (error: unknown) => void,
     private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
+    private readonly displayLoading: (loading: boolean) => void = () => undefined,
   ) {
     this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
@@ -100,8 +100,9 @@ export class GlobeView {
     this.waterLevel = waterLevel;
     this.selection = selection;
     if (!this.widget || !this.cesium || !this.sea || !this.transect) {
-      this.ready ??= this.track(() => this.start()).catch((error: unknown) => {
+      this.ready ??= this.start().catch((error: unknown) => {
         if (this.disposed) return;
+        this.setLoading(false);
         this.reportError(error);
       });
       return;
@@ -192,6 +193,7 @@ export class GlobeView {
     this.active = active;
     if (this.widget) this.widget.useDefaultRenderLoop = active;
     if (active) {
+      this.displayLoading(this.loading);
       this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
       if (this.pendingFocus) void this.focus(this.center).catch(this.reportError);
     } else {
@@ -200,10 +202,17 @@ export class GlobeView {
     }
   }
 
+  private setLoading(loading: boolean): void {
+    if (this.loading === loading) return;
+    this.loading = loading;
+    if (this.active) this.displayLoading(loading);
+  }
+
   dispose(): void {
     this.disposed = true;
     this.focusRequest?.abort();
     this.requests.moving();
+    this.tileReads?.abort();
     this.events.abort();
     for (const id of this.fields.keys()) this.removeFieldArtifacts(id);
     this.fields.clear();
@@ -397,6 +406,7 @@ export class GlobeView {
       scene.requestRender();
     }, { signal: this.events.signal });
     scene.postRender.addEventListener(() => this.placeMarker());
+    globe.tileLoadProgressEvent.addEventListener((remaining: number) => this.setLoading(remaining > 0));
     camera.moveStart.addEventListener(() => {
       this.requests.moving();
       this.viewportChanged(true);
@@ -411,6 +421,7 @@ export class GlobeView {
     if (this.disposed) return;
     await this.focus(this.center);
     if (this.disposed || !this.active) return;
+    this.setLoading(!globe.tilesLoaded);
     this.draw(this.waterLevel, this.selection);
     for (const layer of this.fields.values()) this.setField(layer);
     this.viewportChanged(false);
@@ -420,26 +431,21 @@ export class GlobeView {
     if (!this.cesium) throw new Error("Cesium is not initialized.");
     const bounds = [rectangle.west, rectangle.south, rectangle.east, rectangle.north]
       .map(this.cesium.Math.toDegrees) as Bounds;
-    try {
-      return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true, signal)).values;
-    } catch (error) {
-      if (!signal.aborted) throw error;
-      const longitudes = axis(bounds[0], bounds[2], TILE_SIZE, true);
-      return Float32Array.from(axis(bounds[3], bounds[1], TILE_SIZE, true).flatMap(latitude =>
-        longitudes.map(longitude => this.terrain.elevationAt(longitude, latitude))));
-    }
+    return (await this.terrain.sampleGrid({ bounds, width: TILE_SIZE, height: TILE_SIZE, edges: true }, signal)).values;
   }
 
   private createTerrainProvider(): Cesium.CustomHeightmapTerrainProvider {
     if (!this.cesium || !this.tilingScheme) throw new Error("Cesium is not initialized.");
     const tilingScheme = this.tilingScheme;
+    this.tileReads?.abort();
+    const { signal } = this.tileReads = new AbortController();
     return new this.cesium.CustomHeightmapTerrainProvider({
       tilingScheme,
       width: TILE_SIZE,
       height: TILE_SIZE,
       callback: (x, y, level) => this.loadTile(
         tilingScheme.tileXYToRectangle(x, y, level),
-        this.requests.detailSignal,
+        signal,
       ),
     });
   }

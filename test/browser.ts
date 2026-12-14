@@ -9,7 +9,7 @@ import { chromium, type Page } from "playwright";
 import { atmosphereOceanFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
 import reference from "./snow17-reference.json" with { type: "json" };
-import type { WorkerOperations, WorkerResponse } from "../src/data/worker-protocol.ts";
+import type { WorkerOperations, WorkerRequest, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
@@ -55,6 +55,7 @@ const mime: Record<string, string> = {
 };
 let documentRequests = 0;
 const missingMetadata = Promise.withResolvers<void>();
+const visibleFieldChunks = Promise.withResolvers<void>();
 const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
 if (!Number.isFinite(benchmarkDurationMs) || benchmarkDurationMs < 1_000) throw new Error("Invalid browser benchmark duration.");
 
@@ -92,6 +93,7 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
   }
   if (pathname.startsWith("/wiggle/test.zarr/")) {
     const body = zarrObjects.get(pathname.slice("/wiggle/test.zarr/".length));
+    if (body && /\/\d+\.\d/u.test(pathname)) await visibleFieldChunks.promise;
     if (!body) response.writeHead(404).end();
     else response.writeHead(200, { "content-length": body.length, "content-type": "application/octet-stream" }).end(body);
     return;
@@ -190,6 +192,31 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
   ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
   : undefined);
 const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
+await page.addInitScript(() => {
+  const post = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")?.value as typeof Worker.prototype.postMessage;
+  let hold = false;
+  let tile: { worker: Worker; id: number } | undefined;
+  window.addEventListener("test-hold-detail", () => { hold = true; });
+  Worker.prototype.postMessage = function (this: Worker, request: WorkerRequest, transfer?: Transferable[] | StructuredSerializeOptions): void {
+    if (request.operation === "cancel" && this === tile?.worker && request.id === tile.id) {
+      document.documentElement.dataset.testDetail = "cancelled";
+    }
+    if (hold && request.operation === "sampleGrid" && request.arguments[0].width === 130) {
+      hold = false;
+      tile = { worker: this, id: request.id };
+      document.documentElement.dataset.testDetail = "waiting";
+      const receive = ({ data }: MessageEvent<WorkerResponse>): void => {
+        if (data.id !== request.id || "progress" in data) return;
+        document.documentElement.dataset.testDetail = data.ok ? "loaded" : "failed";
+        this.removeEventListener("message", receive);
+      };
+      this.addEventListener("message", receive);
+      window.addEventListener("test-release-detail", () => { Reflect.apply(post, this, [request, transfer]); }, { once: true });
+      return;
+    }
+    Reflect.apply(post, this, [request, transfer]);
+  };
+});
 const errors: string[] = [];
 let expectedOfflineFailure = false;
 page.on("pageerror", error => errors.push(error.message));
@@ -203,9 +230,6 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => document.querySelector("#status-bar")?.hasAttribute("data-loading") === true
-    && (document.querySelector<HTMLProgressElement>("#loading-progress")?.value ?? 0) > 0
-    && /^Loading data · \d+%$/u.test(document.querySelector("#loading-percent")?.textContent ?? ""));
   await page.waitForFunction(() => document.querySelector<HTMLProgressElement>("#loading-progress")?.hidden === true
     && document.querySelector("#loading-percent")?.textContent === "Ready");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
@@ -242,13 +266,27 @@ try {
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   const loading = page.getByRole("progressbar", { name: "Loading data" });
   await loading.waitFor({ state: "hidden" });
-  const zoomLoading = page.waitForFunction(() => document.querySelector("#status-bar")?.hasAttribute("data-loading") === true
-    && /^Loading data · \d+%$/u.test(document.querySelector("#loading-percent")?.textContent ?? ""), undefined, { timeout: 5_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-detail")));
+  const testDetail = page.locator("html");
+  for (let step = 0; step < 15 && await testDetail.getAttribute("data-test-detail") === null; step++) {
+    await zoomIn.click();
+    await settled(page);
+  }
+  await loading.waitFor({ state: "visible" });
+  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
+  await zoomIn.click();
+  await settled(page);
+  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
+  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
+  await loading.waitFor({ state: "hidden" });
+  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
+  await page.evaluate(() => window.dispatchEvent(new Event("test-release-detail")));
+  await page.locator('html[data-test-detail="loaded"]').waitFor();
+  await loading.waitFor({ state: "hidden" });
   for (let index = 0; index < 30; index++) {
     await zoomIn.click();
     await settled(page);
   }
-  await zoomLoading;
   const detailLimit = page.locator("#detail-limit");
   await detailLimit.waitFor({ state: "visible" });
   assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
@@ -336,7 +374,12 @@ try {
   await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();
   assert.equal(await page.locator("#error").isHidden(), true);
   await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
+  await loading.waitFor({ state: "visible" });
+  assert.equal(await page.locator("#loading-percent").innerText(), "Loading data…");
+  assert.equal(await page.locator("#loading-progress").getAttribute("value"), null);
+  visibleFieldChunks.resolve();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
+  await loading.waitFor({ state: "hidden" });
   assert.equal(await page.locator("#field-source").getAttribute("href"),
     `http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   assert.equal(await page.locator("#field-vector").isHidden(), true);
@@ -421,6 +464,7 @@ try {
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
 } finally {
+  visibleFieldChunks.resolve();
   await browser.close();
   await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));
 }

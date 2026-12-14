@@ -1,6 +1,6 @@
 import type { GridInfo } from "../domain/geo.ts";
 import type {
-  ElevationFrame, ElevationQuery, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
+  ElevationFrame, ElevationGridQuery, ElevationQuery, SourceMetadata, SourceState, TerrainMatch, TerrainMatchRequest,
 } from "./protocols.ts";
 import type {
   FieldBatch, FieldError, FieldReadRequest, FieldSource, OpenFieldResult, FieldProbe, FieldProbeRequest,
@@ -28,6 +28,7 @@ export interface WorkerOperations {
   readField: { arguments: [fieldId: number, request: FieldReadRequest]; result: FieldBatch };
   resetScenario: { arguments: [scenarioId: number]; result: void };
   sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
+  sampleGrid: { arguments: [query: ElevationGridQuery]; result: ElevationFrame };
   setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
   sourceStates: { arguments: []; result: SourceState[] };
 }
@@ -37,6 +38,7 @@ export type WorkerRequest = {
     arguments: WorkerOperations[Operation]["arguments"];
     id: number;
     operation: Operation;
+    reportProgress?: boolean;
   }
 }[keyof WorkerOperations] | { id: number; operation: "cancel" };
 

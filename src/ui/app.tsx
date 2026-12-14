@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { useStore } from "zustand";
 import { clearCachesAndReload, registerCacheWorker } from "./cache-control.ts";
 import { ScientificLayers } from "./field-controls.tsx";
-import { duringLoad } from "./loading.ts";
 import { changeView, connectHistory, createUiStore, toggleWidget, type UiStore } from "./state.ts";
 import { activeWaterLevel, landmarks, widgetAvailable, widgetNames, type WidgetName } from "./ui-url.ts";
 import { createTerrainController, type TerrainController } from "./terrain-controller.ts";
@@ -119,7 +118,7 @@ function SourceControls({ data, controller }: { data: TerrainData; controller: T
     return () => timers?.forEach(timer => clearTimeout(timer));
   }, [sources.data, controller]);
   const toggle = useMutation({
-    mutationFn: ({ index, enabled }: { index: number; enabled: boolean }) => duringLoad(() => data.toggleSource(index, enabled)),
+    mutationFn: ({ index, enabled }: { index: number; enabled: boolean }) => data.toggleSource(index, enabled),
     onMutate: () => queryClient.cancelQueries({ queryKey: sourceStatesKey }),
     onSuccess: states => { queryClient.setQueryData(sourceStatesKey, states); controller.sourcesChanged(); },
     onSettled: () => queryClient.invalidateQueries({ queryKey: sourceStatesKey }),
@@ -255,7 +254,7 @@ function TerrainApp({ data }: { data: TerrainData }) {
     <div id="section-panel" className="section-panel" hidden={state.view !== "section"}>
       <canvas ref={profile} id="profile" tabIndex={0} aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect." />
     </div>
-    <StatusBar />
+    <StatusBar unavailable={error !== undefined} />
     <p id="detail-limit" className="detail-limit" role="status" aria-live="polite" hidden={!limit?.reached}>Maximum detail reached · {resolutionText(limit?.resolution ?? 0)}</p>
     <div id="error" className="view-error" hidden={!error}>
       {error && <Alert severity="error" action={state.view === "section" ? <Button onClick={() => controller.sourcesChanged()}>Retry</Button> : undefined}>
@@ -285,7 +284,7 @@ function Bootstrap() {
     return () => { active = false; };
   }, [attempt]);
   if (data) return <TerrainApp data={data} />;
-  return <main id="stage" className="stage" aria-label="Earth visualization"><StatusBar />
+  return <main id="stage" className="stage" aria-label="Earth visualization"><StatusBar starting unavailable={error !== undefined} />
     <div id="error" className="view-error" hidden={!error}>
       {error && <Alert severity="error" action={<Button onClick={() => { setError(undefined); setAttempt(attempt + 1); }}>Retry</Button>}>
         Wiggle could not open the Earth view. {error}

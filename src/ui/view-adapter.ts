@@ -4,7 +4,7 @@ import type { GeoPoint } from "../domain/geo.ts";
 import { CrossSectionView } from "../views/cross-section.ts";
 import { FlatMapView } from "../views/flat-map.ts";
 import { GlobeView } from "../views/globe.ts";
-import { duringLoad } from "./loading.ts";
+import { beginDisplayWork } from "./loading.ts";
 import { activeWaterLevel, landmarks, type UiState } from "./ui-url.ts";
 
 export interface ViewSurfaces {
@@ -24,14 +24,24 @@ export interface ViewCallbacks {
 
 export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
   { select, detailLimit, reportError, refreshSources, viewportChanged }: ViewCallbacks) {
+  let latest: { state: UiState; elevation: number } | undefined;
+  let displayWork: ReturnType<typeof beginDisplayWork> | undefined;
+  const finishDrawing = (): void => {
+    displayWork?.finish();
+    displayWork = undefined;
+  };
+  const displayLoading = (view: UiState["view"], loading: boolean): void => {
+    if (view !== latest?.state.view) return;
+    if (loading) displayWork ??= beginDisplayWork();
+    else finishDrawing();
+  };
   const flat = new FlatMapView(surfaces.flat, terrain, landmarks, select,
     (reached, resolution) => detailLimit("flat", reached, resolution), error => reportError("flat", error), refreshSources,
-    moving => viewportChanged("flat", moving));
-  const globe = new GlobeView(surfaces.globe.surface, surfaces.globe.marker, terrain, landmarks, select, duringLoad,
+    moving => viewportChanged("flat", moving), loading => displayLoading("flat", loading));
+  const globe = new GlobeView(surfaces.globe.surface, surfaces.globe.marker, terrain, landmarks, select,
     (reached, resolution) => detailLimit("globe", reached, resolution), error => reportError("globe", error), refreshSources,
-    moving => viewportChanged("globe", moving));
+    moving => viewportChanged("globe", moving), loading => displayLoading("globe", loading));
   const section = new CrossSectionView(surfaces.section, select);
-  let latest: { state: UiState; elevation: number } | undefined;
   let frame = 0;
   const draw = (): void => {
     frame = 0;
@@ -58,12 +68,14 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
       return view === "section" ? undefined : ({ flat, globe })[view].viewport();
     },
     update(state: UiState, elevation: number): void {
-      if (state.view !== latest?.state.view) {
+      const previous = latest?.state;
+      latest = { state, elevation };
+      if (state.view !== previous?.view) {
+        finishDrawing();
         flat.setActive(state.view === "flat");
         globe.setActive(state.view === "globe");
       }
-      if (state.projection !== (latest?.state.projection ?? "equirectangular")) flat.setProjection(state.projection);
-      latest = { state, elevation };
+      if (state.projection !== (previous?.projection ?? "equirectangular")) flat.setProjection(state.projection);
       redraw();
     },
     setSamples(longitudes: Float64Array, heights: Float32Array): void {
@@ -95,6 +107,8 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
     dispose(): void {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      finishDrawing();
+      latest = undefined;
       flat.dispose();
       globe.dispose();
       section.dispose();
