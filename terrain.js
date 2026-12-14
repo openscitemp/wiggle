@@ -42,7 +42,9 @@ export class Terrain extends TerrainGrid {
       heights = Float32Array.from({ length: width * height }, (_, i) => view.getInt16(2 * i, true));
     }
     super(info, heights);
-    this.overview = { name: info.name, citationUrl: info.citationUrl, arcSeconds: 360 * 3600 / width };
+    this.overview = {
+      name: info.name, citationUrl: info.citationUrl, surface: info.variant, arcSeconds: 360 * 3600 / width,
+    };
     const legacy = info.sourceUrl ? [{ ...this.overview, url: info.sourceUrl, arcSeconds: 60, bounds: WORLD }] : [];
     this.mosaic = new ElevationSources(info.sources ?? legacy, baseUrl, track);
     this.sources = [this.overview, ...this.mosaic.sources];

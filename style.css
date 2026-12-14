@@ -202,7 +202,6 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .widget h2 { font-size: 0.92rem; font-weight: 650; }
 .widget #projection, .widget .zoom-controls { margin-top: 13px; }
 .widget #projection { width: 100%; }
-#source { margin: 11px 0 0; padding-inline-start: 18px; }
 
 @media (max-width: 640px), (pointer: coarse) {
   .widget-dock {
@@ -297,3 +296,6 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .readings div:last-child { border-bottom: 0; }
 .readings dt { color: var(--muted); }
 .readings dd { font-weight: 550; }
+.source-reading { text-align: end; }
+#sample-surface { display: block; font-weight: 400; }
+#sample-notice { margin-top: 10px; }

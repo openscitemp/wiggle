@@ -8,7 +8,7 @@
   <title>Wiggle · Earth relief</title>
   <link rel="stylesheet" href="./vendor/openlayers.css">
   <link rel="stylesheet" href="./vendor/cesium/Widgets/widgets.css">
-  <link rel="stylesheet" href="./style.css?v=9">
+  <link rel="stylesheet" href="./style.css?v=10">
 </head>
 <body>
   <main id="stage" class="stage" aria-label="Earth visualization">
@@ -38,7 +38,6 @@
       <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
       <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
       <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
-      <label><input type="checkbox" aria-controls="sources-widget"> Terrain sources</label>
     </div>
 
     <aside id="terrain-widgets" class="widget-dock" aria-label="Terrain widgets" tabindex="0" hidden>
@@ -78,7 +77,10 @@
               </div>
               <div>
                 <dt>Source</dt>
-                <dd id="sample-source">—</dd>
+                <dd class="source-reading">
+                  <a id="sample-source">—</a>
+                  <span id="sample-surface" class="subtle" hidden></span>
+                </dd>
               </div>
               <div>
                 <dt>Water coverage</dt>
@@ -86,6 +88,7 @@
               </div>
             </dl>
             <p class="subtle" id="sample-clearance"></p>
+            <p class="subtle" id="sample-notice" hidden></p>
           </section>
 
           <section id="projection-widget" class="widget" aria-labelledby="projection-title" hidden>
@@ -105,15 +108,10 @@
               <button type="button" id="reset-view" aria-label="Fit map to view">Fit</button>
             </div>
           </section>
-
-          <section id="sources-widget" class="widget" aria-labelledby="sources-title" hidden>
-            <h2 id="sources-title">Terrain sources</h2>
-            <ul id="source" class="subtle"></ul>
-          </section>
         </div>
       </div>
     </aside>
   </main>
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>

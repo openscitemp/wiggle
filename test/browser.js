@@ -177,18 +177,19 @@ try {
   const dock = page.locator("#terrain-widgets");
   assert.equal(await dock.isVisible(), false);
   const widgetIds = () => dock.locator(".widget:not([hidden])").evaluateAll(panels => panels.map(panel => panel.id));
-  await enableWidgets(page, ["Inspect a location", "Water level", "Terrain sources"]);
-  assert.deepEqual(await widgetIds(), ["inspect-widget", "water-widget", "sources-widget"]);
+  await enableWidgets(page, ["Inspect a location", "Water level"]);
+  assert.deepEqual(await widgetIds(), ["inspect-widget", "water-widget"]);
   const menu = await openWidgetMenu(page);
+  assert.equal(await menu.getByRole("checkbox", { name: "Terrain sources" }).count(), 0);
   const inspectToggle = menu.getByRole("checkbox", { name: "Inspect a location" });
   await inspectToggle.uncheck();
-  assert.deepEqual(await widgetIds(), ["water-widget", "sources-widget"]);
+  assert.deepEqual(await widgetIds(), ["water-widget"]);
   await inspectToggle.check();
   await menu.getByRole("checkbox", { name: "Map projection" }).check();
   await menu.getByRole("checkbox", { name: "Map navigation" }).check();
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
-  const enabledOrder = ["water-widget", "sources-widget", "inspect-widget", "projection-widget", "navigation-widget"];
+  const enabledOrder = ["water-widget", "inspect-widget", "projection-widget", "navigation-widget"];
   assert.deepEqual(await widgetIds(), enabledOrder);
   assert.equal(await dock.evaluate(element => getComputedStyle(element).backgroundColor), "rgba(0, 0, 0, 0)");
   const location = page.getByLabel("Location", { exact: true });
@@ -333,7 +334,7 @@ try {
   assert.notEqual(await inspectAtProbe(), fitted);
   await mapControl("Fit map to view");
   assert.equal(await inspectAtProbe(), fitted);
-  await enableWidgets(touch, ["Water level", "Inspect a location", "Map projection", "Terrain sources"]);
+  await enableWidgets(touch, ["Water level", "Inspect a location", "Map projection"]);
   const fontSizes = await touch.locator("#water-number, #place, #projection").evaluateAll(
     (fields) => fields.map((field) => Number.parseFloat(getComputedStyle(field).fontSize)),
   );
@@ -368,9 +369,9 @@ try {
     const drawer = document.querySelector("#terrain-widgets");
     return Math.abs(drawer.scrollTop - drawer.querySelector(".drawer-spacer").offsetHeight) <= 1;
   });
-  assert.ok(await touch.locator("#sources-widget").evaluate(widget => widget.getBoundingClientRect().bottom > innerHeight));
+  assert.ok(await touch.locator("#projection-widget").evaluate(widget => widget.getBoundingClientRect().bottom > innerHeight));
   await swipeDrawer(520, 180);
-  await touch.waitForFunction(() => document.querySelector("#sources-widget").getBoundingClientRect().bottom <= innerHeight);
+  await touch.waitForFunction(() => document.querySelector("#projection-widget").getBoundingClientRect().bottom <= innerHeight);
   await collapseDrawer();
   await touch.setViewportSize({ width: 820, height: 1000 });
   assert.equal((await touch.locator("#terrain-widgets").boundingBox()).width, 820, "tablets use the drawer layout");
@@ -385,8 +386,8 @@ try {
     if (moved) replacement = fixture({ longitude: -35, eastWestRadius: 20, northSouthRadius: 5 });
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#loading").hidden);
-    await enableWidgets(page, [...mapWidgets, "Terrain sources"]);
-    assert.equal(await page.locator("#source").innerText(), "Test terrain");
+    await enableWidgets(page, mapWidgets);
+    assert.equal(await page.locator("#sample-source").innerText(), "Test terrain");
     for (const mode of modes) {
       await chooseView(page, mode);
       for (const [label, dry] of [["Western Atlantic basin", !moved], ["Mid-Atlantic Ridge", moved]]) {
@@ -442,9 +443,10 @@ try {
       body: file.subarray(start, end + 1),
     });
   });
+  const citationUrl = "https://example.org/terrain-citation";
   replacement = { data: baseline.data, info: { ...baseline.info, sources: [{
-    name: "Test GeoTIFF", citationUrl: manifest.citationUrl, url: sourceUrl,
-    bounds, arcSeconds: 60,
+    name: "Test GeoTIFF", citationUrl, url: sourceUrl, bounds, arcSeconds: 60,
+    surface: "Coastal ground and seabed", notice: "Test terrain attribution",
   }] } };
   await page.reload();
   await page.locator("#loading").waitFor({ state: "hidden" });
@@ -458,6 +460,10 @@ try {
     await location.selectOption({ label: "Carolina shelf" });
     await page.waitForFunction(() => document.querySelector("#sample-height").textContent === "+200 m");
     assert.match(await page.locator("#sample-grid").textContent(), /1′/);
+    const citation = page.getByRole("link", { name: "Test GeoTIFF" });
+    assert.equal(await citation.getAttribute("href"), citationUrl);
+    assert.equal(await page.locator("#sample-surface").innerText(), "Coastal ground and seabed");
+    assert.equal(await page.locator("#sample-notice").innerText(), "Test terrain attribution");
     for (const level of [150, 300]) {
       await number.fill(String(level));
       await number.press("Tab");
@@ -474,6 +480,11 @@ try {
   }
   assert.ok(ranges > 0, "the source uses HTTP range reads");
   await chooseView(page, "Flat map");
+  await location.selectOption({ label: "Western Atlantic basin" });
+  const overviewCitation = page.getByRole("link", { name: "Test overview" });
+  assert.equal(await overviewCitation.getAttribute("href"), manifest.citationUrl);
+  assert.equal(await page.locator("#sample-surface").innerText(), manifest.variant);
+  assert.equal(await page.locator("#sample-notice").isVisible(), false);
   await page.getByLabel("Flat map projection").selectOption("equal-earth");
   await page.getByRole("button", { name: "Zoom in", exact: true }).evaluate(button => {
     for (let i = 0; i < 14; i++) button.click();

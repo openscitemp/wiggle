@@ -2,7 +2,7 @@ import { FlatView } from "./flat-view.js?v=7";
 import { GlobeView } from "./globe-view.js?v=7";
 import { SectionView } from "./section-view.js?v=7";
 import { ATLANTIC } from "./terrain-grid.js?v=7";
-import { loadTerrain } from "./terrain-client.js?v=7";
+import { loadTerrain } from "./terrain-client.js?v=10";
 import { mountWidgetDock } from "./widget-dock.js?v=9";
 
 const byId = (id) => document.getElementById(id);
@@ -39,6 +39,9 @@ function start(terrain) {
   const place = byId("place");
   const stage = byId("stage");
   const inspector = byId("inspect-widget");
+  const sourceLink = byId("sample-source");
+  const surface = byId("sample-surface");
+  const notice = byId("sample-notice");
   const updateWidgets = mountWidgetDock(byId("widget-menu"), byId("terrain-widgets"), redraw);
   const tabs = Array.from(document.querySelectorAll("[data-view]"));
   for (const input of [number, range]) {
@@ -79,7 +82,13 @@ function start(terrain) {
     byId("coordinates").textContent = `${coordinate(latitude, "S", "N")}, ${coordinate(longitude, "W", "E")}`;
     byId("sample-grid").textContent = `Elevation (${resolution})`;
     byId("sample-height").textContent = `${signedMeters.format(value)} m`;
-    byId("sample-source").textContent = source.name;
+    sourceLink.textContent = source.name;
+    if (source.citationUrl) sourceLink.href = source.citationUrl;
+    else sourceLink.removeAttribute("href");
+    surface.textContent = source.surface ?? "";
+    surface.hidden = !source.surface;
+    notice.textContent = source.notice ?? "";
+    notice.hidden = !source.notice;
     byId("sample-status").textContent = clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline";
     byId("sample-clearance").textContent = clearance === 0
       ? "At the water level"
@@ -158,16 +167,6 @@ function start(terrain) {
     maps.globe.focus(point);
   });
 
-  const attribution = new Map(terrain.sources.map(source => [source.name, source]));
-  for (const { name, citationUrl, notice } of attribution.values()) {
-    const item = document.createElement("li");
-    const link = document.createElement("a");
-    link.textContent = name;
-    link.href = citationUrl;
-    item.append(link);
-    if (notice) item.append(` · ${notice}`);
-    byId("source").append(item);
-  }
   byId("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);

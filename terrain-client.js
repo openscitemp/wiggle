@@ -2,7 +2,7 @@ import { duringLoad } from "./loading.js";
 import { TerrainGrid } from "./terrain-grid.js?v=7";
 
 export async function loadTerrain(url) {
-  const worker = new Worker(new URL("./terrain-worker.js?v=7", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./terrain-worker.js?v=10", import.meta.url), { type: "module" });
   const pending = new Map();
   let nextId = 0;
   let failure;

@@ -1,4 +1,4 @@
-import { Terrain } from "./terrain.js?v=7";
+import { Terrain } from "./terrain.js?v=10";
 
 let terrain;
 const pending = new Map();
