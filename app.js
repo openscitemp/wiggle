@@ -3,6 +3,7 @@ import { GlobeView } from "./globe-view.js?v=7";
 import { SectionView } from "./section-view.js?v=7";
 import { ATLANTIC } from "./terrain-grid.js?v=7";
 import { loadTerrain } from "./terrain-client.js?v=7";
+import { mountWidgetDock } from "./widget-dock.js?v=8";
 
 const byId = (id) => document.getElementById(id);
 const terrainSource = new URL("./terrain/etopo-2022.json?v=7", import.meta.url);
@@ -37,7 +38,8 @@ function start(terrain) {
   const range = byId("water-range");
   const place = byId("place");
   const stage = byId("stage");
-  const tools = byId("terrain-tools");
+  const inspector = byId("inspect-widget");
+  const updateWidgets = mountWidgetDock(byId("widget-menu"), byId("terrain-widgets"), redraw);
   const tabs = Array.from(document.querySelectorAll("[data-view]"));
   for (const input of [number, range]) {
     input.min = terrain.minWaterLevel;
@@ -54,7 +56,7 @@ function start(terrain) {
   }
 
   function measure() {
-    if (terrain.sources.length > 1 && (mode === "section" || tools.matches(":popover-open"))
+    if (terrain.sources.length > 1 && (mode === "section" || !inspector.hidden)
       && inspected?.point !== selection) {
       const sample = inspected = { point: selection };
       const { longitude, latitude } = selection;
@@ -124,10 +126,8 @@ function start(terrain) {
     byId("flat-map").hidden = next !== "flat";
     byId("map-panel").hidden = next !== "globe";
     byId("section-panel").hidden = !isSection;
-    byId("zoom-controls").hidden = isSection;
-    byId("projection-control").hidden = next !== "flat";
     for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.view === next));
-    redraw();
+    updateWidgets(next);
   }
 
   function setWaterLevel(next, updateNumber = true) {
@@ -138,7 +138,6 @@ function start(terrain) {
   }
 
   for (const tab of tabs) tab.addEventListener("click", () => changeView(tab.dataset.view));
-  tools.addEventListener("toggle", redraw);
   byId("projection").addEventListener("change", (event) => maps.flat.setProjection(event.target.value));
   byId("zoom-in").addEventListener("click", () => maps[mode]?.zoom(1.35));
   byId("zoom-out").addEventListener("click", () => maps[mode]?.zoom(1 / 1.35));
@@ -169,7 +168,6 @@ function start(terrain) {
     if (notice) item.append(` · ${notice}`);
     byId("source").append(item);
   }
-  byId("controls").disabled = false;
   byId("tools-toggle").disabled = false;
   for (const tab of tabs) tab.disabled = false;
   changeView(mode);

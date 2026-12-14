@@ -1,6 +1,6 @@
 # Wiggle
 
-Explore present-day land and seafloor relief in a full-window viewer. Open **Tools** to adjust the water level, change the flat projection, or inspect a location. OpenLayers provides equirectangular and Equal Earth maps, CesiumJS presents the same terrain on a spherical globe, and Chart.js draws the Atlantic transect along 35° N. The progress bar appears during startup and while the views load terrain.
+Explore present-day land and seafloor relief in a full-window viewer. Switch widgets on or off in **Tools**. They stack on the right in the order you enable them. On phones, swipe up from the first widget or tap the drawer handle to see the full stack. OpenLayers provides equirectangular and Equal Earth maps, CesiumJS presents the same terrain on a spherical globe, and Chart.js draws the Atlantic transect along 35° N. The progress bar appears during startup and while the views load terrain.
 
 ## Run and verify
 

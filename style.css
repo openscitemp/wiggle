@@ -35,7 +35,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .toolbar {
   position: absolute;
   inset: var(--edge) var(--edge) auto;
-  z-index: 1;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: start;
@@ -106,7 +106,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 #loading {
   position: absolute;
   inset: 0 0 auto;
-  z-index: 2;
+  z-index: 4;
   width: 100%;
   height: 5px;
   accent-color: var(--accent);
@@ -155,12 +155,12 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 #reset-view { font-size: 0.8rem; }
 
-.terrain-tools {
+.widget-menu {
   position: fixed;
   inset: var(--tools-top) var(--edge) auto auto;
   margin: 0;
-  padding: 8px;
-  width: min(304px, calc(100% - var(--edge) * 2));
+  padding: 6px;
+  width: min(220px, calc(100% - var(--edge) * 2));
   max-height: calc(100dvh - var(--tools-top) - var(--edge));
   overflow: auto;
   overscroll-behavior: contain;
@@ -171,9 +171,84 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   box-shadow: 0 8px 26px #0007;
 }
 
-.terrain-tools fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 8px; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 17px; }
-.panel h2 { font-size: 0.92rem; font-weight: 650; }
+.widget-menu label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 0.87rem;
+}
+.widget-menu label:hover { background: #253744; }
+.widget-menu label:has(:disabled) { color: var(--muted); cursor: default; }
+.widget-menu input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+.widget-dock {
+  position: absolute;
+  inset: var(--tools-top) var(--edge) auto auto;
+  z-index: 2;
+  width: min(310px, calc(100% - var(--edge) * 2));
+  max-height: calc(100% - var(--tools-top) - var(--edge));
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.widget-dock:focus-visible { outline-offset: -2px; }
+.drawer-spacer, .drawer-handle { display: none; }
+.widget-stack { display: grid; gap: 8px; }
+.widget { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 17px; }
+.widget h2 { font-size: 0.92rem; font-weight: 650; }
+.widget #projection, .widget .zoom-controls { margin-top: 13px; }
+.widget #projection { width: 100%; }
+#source { margin: 11px 0 0; padding-inline-start: 18px; }
+
+@media (max-width: 640px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse) {
+  .widget-dock {
+    inset: var(--tools-top) 0 0;
+    width: auto;
+    max-height: none;
+    padding: 0;
+    pointer-events: none;
+    scroll-snap-type: y proximity;
+    scrollbar-width: none;
+  }
+  .drawer-spacer {
+    display: block;
+    height: calc(100% - 74px);
+    scroll-snap-align: start;
+  }
+  .widget-sheet {
+    min-height: 100%;
+    padding: 0 var(--edge) max(var(--edge), env(safe-area-inset-bottom));
+    pointer-events: auto;
+    scroll-snap-align: start;
+  }
+  .drawer-handle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 28px;
+    margin-inline: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .drawer-handle::before {
+    content: "";
+    width: 38px;
+    height: 5px;
+    border: 1px solid #d9e3e4;
+    border-radius: 5px;
+    background: var(--muted);
+    box-shadow: 0 1px 5px #000a;
+  }
+}
+
 .level-row { display: flex; margin: 12px 0 5px; }
 .level-input {
   display: flex;
@@ -222,6 +297,3 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .readings div:last-child { border-bottom: 0; }
 .readings dt { color: var(--muted); }
 .readings dd { font-weight: 550; }
-
-#terrain-sources { padding: 8px 5px 2px; }
-#terrain-sources summary { cursor: pointer; }

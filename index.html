@@ -8,7 +8,7 @@
   <title>Wiggle · Earth relief</title>
   <link rel="stylesheet" href="./vendor/openlayers.css">
   <link rel="stylesheet" href="./vendor/cesium/Widgets/widgets.css">
-  <link rel="stylesheet" href="./style.css?v=6">
+  <link rel="stylesheet" href="./style.css?v=8">
 </head>
 <body>
   <main id="stage" class="stage" aria-label="Earth visualization">
@@ -30,70 +30,90 @@
         <button type="button" data-view="globe" aria-pressed="false" disabled>Globe</button>
         <button type="button" data-view="section" aria-pressed="false" disabled>Cross-section</button>
       </nav>
-      <button id="tools-toggle" type="button" popovertarget="terrain-tools" disabled>Tools</button>
+      <button id="tools-toggle" type="button" popovertarget="widget-menu" disabled>Tools</button>
     </header>
 
-    <aside id="terrain-tools" class="terrain-tools" popover aria-label="Terrain tools">
-      <fieldset id="controls" disabled>
-        <label id="projection-control">
-          <span class="sr-only">Flat map projection</span>
-          <select id="projection">
-            <option value="equirectangular">Equirectangular</option>
-            <option value="equal-earth">Equal Earth</option>
-          </select>
-        </label>
-        <div id="zoom-controls" class="zoom-controls" aria-label="Map navigation">
-          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-          <button type="button" id="reset-view" aria-label="Fit map to view">Fit</button>
-        </div>
-        <section class="panel water-panel" aria-labelledby="water-title">
-          <h2 id="water-title">Water level</h2>
-          <div class="level-row">
-            <label class="level-input">
-              <span class="sr-only">Water level in metres</span>
-              <input id="water-number" type="number" inputmode="numeric" step="1" value="0" aria-describedby="water-datum">
-              <span aria-hidden="true">m</span>
-            </label>
-          </div>
-          <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
-          <label for="water-range" class="sr-only">Raise or lower water level</label>
-          <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
-        </section>
+    <div id="widget-menu" class="widget-menu" popover role="group" aria-label="Choose terrain widgets">
+      <label><input type="checkbox" aria-controls="water-widget"> Water level</label>
+      <label><input type="checkbox" aria-controls="inspect-widget"> Inspect a location</label>
+      <label><input type="checkbox" aria-controls="projection-widget" data-views="flat"> Map projection</label>
+      <label><input type="checkbox" aria-controls="navigation-widget" data-views="flat globe"> Map navigation</label>
+      <label><input type="checkbox" aria-controls="sources-widget"> Terrain sources</label>
+    </div>
 
-        <section class="panel inspect-panel" aria-labelledby="inspect-title">
-          <h2 id="inspect-title">Inspect a location</h2>
-          <label for="place" class="sr-only">Location</label>
-          <select id="place">
-            <option value="">Selected point</option>
-          </select>
-          <dl class="readings">
-            <div>
-              <dt>Coordinates</dt>
-              <dd id="coordinates">—</dd>
+    <aside id="terrain-widgets" class="widget-dock" aria-label="Terrain widgets" tabindex="0" hidden>
+      <div class="drawer-spacer" aria-hidden="true"></div>
+      <div class="widget-sheet">
+        <button type="button" class="drawer-handle" aria-controls="widget-stack"
+          aria-expanded="false" aria-label="Expand widgets"></button>
+        <div id="widget-stack" class="widget-stack">
+          <section id="water-widget" class="widget" aria-labelledby="water-title" hidden>
+            <h2 id="water-title">Water level</h2>
+            <div class="level-row">
+              <label class="level-input">
+                <span class="sr-only">Water level in metres</span>
+                <input id="water-number" type="number" inputmode="numeric" step="1" value="0" aria-describedby="water-datum">
+                <span aria-hidden="true">m</span>
+              </label>
             </div>
-            <div>
-              <dt id="sample-grid">Terrain elevation</dt>
-              <dd id="sample-height">—</dd>
+            <p id="water-datum" class="subtle">Relative to the EGM2008 geoid</p>
+            <label for="water-range" class="sr-only">Raise or lower water level</label>
+            <input id="water-range" type="range" step="1" value="0" aria-describedby="water-datum">
+          </section>
+
+          <section id="inspect-widget" class="widget inspect-panel" aria-labelledby="inspect-title" hidden>
+            <h2 id="inspect-title">Inspect a location</h2>
+            <label for="place" class="sr-only">Location</label>
+            <select id="place">
+              <option value="">Selected point</option>
+            </select>
+            <dl class="readings">
+              <div>
+                <dt>Coordinates</dt>
+                <dd id="coordinates">—</dd>
+              </div>
+              <div>
+                <dt id="sample-grid">Terrain elevation</dt>
+                <dd id="sample-height">—</dd>
+              </div>
+              <div>
+                <dt>Source</dt>
+                <dd id="sample-source">—</dd>
+              </div>
+              <div>
+                <dt>Water coverage</dt>
+                <dd id="sample-status">—</dd>
+              </div>
+            </dl>
+            <p class="subtle" id="sample-clearance"></p>
+          </section>
+
+          <section id="projection-widget" class="widget" aria-labelledby="projection-title" hidden>
+            <h2 id="projection-title">Map projection</h2>
+            <label for="projection" class="sr-only">Flat map projection</label>
+            <select id="projection">
+              <option value="equirectangular">Equirectangular</option>
+              <option value="equal-earth">Equal Earth</option>
+            </select>
+          </section>
+
+          <section id="navigation-widget" class="widget" aria-labelledby="navigation-title" hidden>
+            <h2 id="navigation-title">Map navigation</h2>
+            <div class="zoom-controls">
+              <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+              <button type="button" id="reset-view" aria-label="Fit map to view">Fit</button>
             </div>
-            <div>
-              <dt>Source</dt>
-              <dd id="sample-source">—</dd>
-            </div>
-            <div>
-              <dt>Water coverage</dt>
-              <dd id="sample-status">—</dd>
-            </div>
-          </dl>
-          <p class="subtle" id="sample-clearance"></p>
-        </section>
-      </fieldset>
-      <details class="subtle" id="terrain-sources">
-        <summary>Terrain sources</summary>
-        <ul id="source"></ul>
-      </details>
+          </section>
+
+          <section id="sources-widget" class="widget" aria-labelledby="sources-title" hidden>
+            <h2 id="sources-title">Terrain sources</h2>
+            <ul id="source" class="subtle"></ul>
+          </section>
+        </div>
+      </div>
     </aside>
   </main>
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>

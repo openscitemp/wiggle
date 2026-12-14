@@ -12,6 +12,7 @@ const overview = { ...manifest, overviewUrl: undefined, sourceUrl: undefined, fi
 const publishedUrl = process.env.WIGGLE_URL;
 const screenshots = process.env.WIGGLE_SCREENSHOTS;
 const modes = ["Flat map", "Globe", "Cross-section"];
+const mapWidgets = ["Water level", "Inspect a location", "Map projection", "Map navigation"];
 const mime = {
   ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
   ".wasm": "application/wasm",
@@ -52,10 +53,18 @@ async function chooseView(page, mode) {
   assert.equal(await button.getAttribute("aria-pressed"), "true");
 }
 
-async function openTools(page) {
-  const tools = page.locator("#terrain-tools");
-  if (!await tools.isVisible()) await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await tools.waitFor();
+async function openWidgetMenu(page) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const menu = page.locator("#widget-menu");
+  await menu.waitFor();
+  return menu;
+}
+
+async function enableWidgets(page, names) {
+  const menu = await openWidgetMenu(page);
+  for (const name of names) await menu.getByRole("checkbox", { name, exact: true }).check();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
 }
 
 async function verifySample(page, { elevation, coverage, level, coordinates }) {
@@ -98,7 +107,7 @@ async function markerPixel(page, section = false) {
   }, surface);
   const image = await page.locator(surface).screenshot({
     scale: "css",
-    style: "#globe-marker, .flat-annotations, .toolbar, #terrain-tools, .map-info, #zoom-controls { visibility: hidden !important; }",
+    style: "#globe-marker, .flat-annotations, .toolbar, #terrain-widgets { visibility: hidden !important; }",
   });
   return page.evaluate(async ({ png, x, y }) => {
     const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
@@ -165,18 +174,32 @@ try {
   await page.waitForFunction(() => document.querySelector("#loading").hidden);
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1360, height: 920 });
   assert.ok(await page.evaluate(() => document.elementFromPoint(1170, 380).closest("#flat-map")));
-  await openTools(page);
+  const dock = page.locator("#terrain-widgets");
+  assert.equal(await dock.isVisible(), false);
+  const widgetIds = () => dock.locator(".widget:not([hidden])").evaluateAll(panels => panels.map(panel => panel.id));
+  await enableWidgets(page, ["Inspect a location", "Water level", "Terrain sources"]);
+  assert.deepEqual(await widgetIds(), ["inspect-widget", "water-widget", "sources-widget"]);
+  const menu = await openWidgetMenu(page);
+  const inspectToggle = menu.getByRole("checkbox", { name: "Inspect a location" });
+  await inspectToggle.uncheck();
+  assert.deepEqual(await widgetIds(), ["water-widget", "sources-widget"]);
+  await inspectToggle.check();
+  await menu.getByRole("checkbox", { name: "Map projection" }).check();
+  await menu.getByRole("checkbox", { name: "Map navigation" }).check();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  const enabledOrder = ["water-widget", "sources-widget", "inspect-widget", "projection-widget", "navigation-widget"];
+  assert.deepEqual(await widgetIds(), enabledOrder);
+  assert.equal(await dock.evaluate(element => getComputedStyle(element).backgroundColor), "rgba(0, 0, 0, 0)");
   const location = page.getByLabel("Location", { exact: true });
   const number = page.getByLabel("Water level in metres");
 
   for (const waterLevel of [300, -350]) {
-    await openTools(page);
     await number.fill(String(waterLevel));
     await number.press("Tab");
     const submerged = waterLevel > 0;
     for (const mode of ["Flat map", "Cross-section", "Globe", "Cross-section"]) {
       await chooseView(page, mode);
-      await openTools(page);
       await location.selectOption({ label: "Carolina shelf" });
       await settled(page);
       await verifySample(page, {
@@ -208,7 +231,7 @@ try {
   console.log("Two water levels agree in all three views at two Atlantic locations.");
 
   await chooseView(page, "Flat map");
-  await openTools(page);
+  assert.deepEqual(await widgetIds(), enabledOrder);
   await page.getByLabel("Flat map projection").selectOption("equal-earth");
   await location.selectOption({ label: "Carolina shelf" });
   await settled(page);
@@ -218,33 +241,36 @@ try {
   const [red, , blue] = await markerPixel(page);
   assert.ok(red > blue, "Equal Earth renders the same exposed location");
   if (screenshots) await page.screenshot({ path: `${screenshots}/equal-earth.png` });
-  await page.keyboard.press("Escape");
 
-  await page.setViewportSize({ width: 680, height: 850 });
+  await page.setViewportSize({ width: 680, height: 440 });
   const toolbar = await page.locator("#tools-toggle").boundingBox();
   const views = await page.getByRole("navigation", { name: "Terrain view" }).boundingBox();
   assert.ok(views.x + views.width <= toolbar.x, "tools and view switcher share one overlay row");
+  const sidebar = await dock.boundingBox();
+  assert.ok(sidebar.x >= 340 && sidebar.y > toolbar.y && sidebar.y + sidebar.height < 440);
+  await page.mouse.move(sidebar.x + 40, sidebar.y + 50);
+  await page.mouse.wheel(0, 250);
+  await page.waitForFunction(() => document.querySelector("#terrain-widgets").scrollTop > 0);
+  assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 680, height: 440 });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await chooseView(page, "Globe");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.deepEqual(await page.locator("#map-panel").boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
-  await openTools(page);
-  const panel = await page.locator("#terrain-tools").boundingBox();
-  assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= 390 && panel.y + panel.height <= 844);
-  await page.keyboard.press("Escape");
-  await page.locator("#terrain-tools").waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#projection-widget").isVisible(), false);
   await chooseView(page, "Cross-section");
+  assert.equal(await page.locator("#navigation-widget").isVisible(), false);
   assert.deepEqual(await page.locator("#profile").boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
   assert.equal(await page.locator("footer").count(), 0);
   if (screenshots) await page.screenshot({ path: `${screenshots}/mobile-section.png`, fullPage: true });
-  console.log("The map fills the desktop and mobile viewports, and the tools open and dismiss over it.");
+  console.log("Widgets retain activation order, scroll in a transparent sidebar, and leave the map full size.");
 
   const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await touch.context().route("**/terrain/etopo-2022.json*", (route) => route.fulfill({ json: baseline.info }));
   await touch.context().route("**/terrain/test-overview.i16", (route) => route.fulfill({ body: baseline.data }));
   await touch.goto(url);
   await touch.locator("#loading").waitFor({ state: "hidden" });
+  await enableWidgets(touch, ["Map navigation"]);
   const input = await touch.context().newCDPSession(touch);
   const gesture = (type, radius) => input.send("Input.dispatchTouchEvent", {
     type,
@@ -266,10 +292,14 @@ try {
     await settled(touch);
     return touch.locator("#coordinates").textContent();
   }
+  async function collapseDrawer() {
+    await touch.getByRole("button", { name: "Collapse widgets" }).tap();
+    await touch.waitForFunction(() => document.querySelector("#terrain-widgets").scrollTop === 0);
+  }
   async function mapControl(name) {
-    await openTools(touch);
+    await touch.getByRole("button", { name: "Expand widgets" }).tap();
     await touch.getByRole("button", { name, exact: true }).tap();
-    await touch.keyboard.press("Escape");
+    await collapseDrawer();
     await settled(touch);
   }
   const fitted = await inspectAtProbe();
@@ -303,7 +333,7 @@ try {
   assert.notEqual(await inspectAtProbe(), fitted);
   await mapControl("Fit map to view");
   assert.equal(await inspectAtProbe(), fitted);
-  await openTools(touch);
+  await enableWidgets(touch, ["Water level", "Inspect a location", "Map projection", "Terrain sources"]);
   const fontSizes = await touch.locator("#water-number, #place, #projection").evaluateAll(
     (fields) => fields.map((field) => Number.parseFloat(getComputedStyle(field).fontSize)),
   );
@@ -312,8 +342,38 @@ try {
   const mobileViews = await touch.getByRole("navigation", { name: "Terrain view" }).boundingBox();
   const mobileTools = await touch.locator("#tools-toggle").boundingBox();
   assert.ok(mobileViews.x + mobileViews.width <= mobileTools.x, "the view controls fit on narrow phones");
+  const mobileDock = await touch.locator("#terrain-widgets").boundingBox();
+  assert.equal(mobileDock.width, 320);
+  assert.equal(mobileDock.y + mobileDock.height, 640);
+  const firstWidget = await touch.locator("#navigation-widget").boundingBox();
+  const secondWidget = await touch.locator("#water-widget").boundingBox();
+  assert.ok(firstWidget.y > 570 && firstWidget.y < 640 && secondWidget.y > 640, "only the first widget peeks into view");
+  assert.ok(await touch.evaluate(() => document.elementFromPoint(160, 350).closest("#flat-map")));
+
+  async function swipeDrawer(start, end) {
+    await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 75, y: start }] });
+    for (let i = 1; i <= 12; i++) {
+      await input.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x: 75, y: Math.round(start + (end - start) * i / 12) }],
+      });
+      await settled(touch);
+    }
+    await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipeDrawer(618, 115);
+  await touch.waitForFunction(() => document.querySelector("#terrain-widgets").scrollTop > 450);
+  await collapseDrawer();
+  await touch.getByRole("button", { name: "Expand widgets" }).tap();
+  await touch.waitForFunction(() => {
+    const drawer = document.querySelector("#terrain-widgets");
+    return Math.abs(drawer.scrollTop - drawer.querySelector(".drawer-spacer").offsetHeight) <= 1;
+  });
+  assert.ok(await touch.locator("#sources-widget").evaluate(widget => widget.getBoundingClientRect().bottom > innerHeight));
+  await swipeDrawer(520, 180);
+  await touch.waitForFunction(() => document.querySelector("#sources-widget").getBoundingClientRect().bottom <= innerHeight);
+  await collapseDrawer();
   await touch.close();
-  console.log("OpenLayers and Cesium handle pinch zoom, and the browser can exit page magnification.");
+  console.log("The mobile drawer peeks, swipes and collapses, while both maps retain pinch zoom and page zoom recovery.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
   replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });
@@ -322,10 +382,10 @@ try {
     if (moved) replacement = fixture({ longitude: -35, eastWestRadius: 20, northSouthRadius: 5 });
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#loading").hidden);
+    await enableWidgets(page, [...mapWidgets, "Terrain sources"]);
     assert.equal(await page.locator("#source").innerText(), "Test terrain");
     for (const mode of modes) {
       await chooseView(page, mode);
-      await openTools(page);
       for (const [label, dry] of [["Western Atlantic basin", !moved], ["Mid-Atlantic Ridge", moved]]) {
         await location.selectOption({ label });
         await settled(page);
@@ -339,11 +399,9 @@ try {
       const { width, height } = await profile.boundingBox();
       await profile.click({ position: { x: 0.75 * width, y: height / 2 } });
       await settled(page);
-      await openTools(page);
       assert.equal(await page.locator("#sample-status").innerText(), "Exposed");
 
       await chooseView(page, "Globe");
-      await openTools(page);
       await location.selectOption({ label: "Western Atlantic basin" });
       await page.getByRole("button", { name: "Zoom in", exact: true }).evaluate(button => {
         for (let i = 0; i < 36; i++) button.click();
@@ -388,13 +446,12 @@ try {
   await page.reload();
   await page.locator("#loading").waitFor({ state: "hidden" });
   assert.equal(ranges, 0, "overview startup stays independent of native terrain requests");
-  await openTools(page);
+  await enableWidgets(page, mapWidgets);
   await location.selectOption({ label: "Carolina shelf" });
   await page.getByRole("progressbar").waitFor();
   uncork.resolve();
   for (const mode of ["Flat map", "Cross-section", "Globe"]) {
     await chooseView(page, mode);
-    await openTools(page);
     await location.selectOption({ label: "Carolina shelf" });
     await page.waitForFunction(() => document.querySelector("#sample-height").textContent === "+200 m");
     assert.match(await page.locator("#sample-grid").textContent(), /1′/);
@@ -414,7 +471,6 @@ try {
   }
   assert.ok(ranges > 0, "the source uses HTTP range reads");
   await chooseView(page, "Flat map");
-  await openTools(page);
   await page.getByLabel("Flat map projection").selectOption("equal-earth");
   await page.getByRole("button", { name: "Zoom in", exact: true }).evaluate(button => {
     for (let i = 0; i < 14; i++) button.click();
