@@ -1,5 +1,6 @@
 import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient, type GeoTIFFImage } from "geotiff";
 import { bilinear, intersectsBounds, type Bounds } from "../domain/geo.ts";
+import { detachFetcher, type Fetcher } from "../common/fetch.ts";
 import type {
   DataAdapterDefinition, ElevationSampler, GeoTiffAdapterDefinition, GridExpectation, RasterAdapter, RasterAsset,
 } from "./protocols.ts";
@@ -7,8 +8,6 @@ import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
 import { optionalBoolean } from "../common/validation.ts";
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
-
-type Fetcher = typeof fetch;
 
 class AdapterResponse extends BaseResponse {
   constructor(private readonly response: Response) {
@@ -33,7 +32,7 @@ class AdapterClient extends BaseClient {
 
   constructor(url: string, fetcher: Fetcher) {
     super(url);
-    this.fetcher = (input, init) => fetcher(input, init);
+    this.fetcher = detachFetcher(fetcher);
   }
 
   async request(options: RequestInit = {}): Promise<BaseResponse> {

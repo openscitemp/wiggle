@@ -4,14 +4,13 @@ import type {
 } from "./protocols.ts";
 import type { Bounds } from "../domain/geo.ts";
 import { createDriverFactory, type DriverProvider } from "../common/drivers.ts";
+import { detachFetcher, type Fetcher } from "../common/fetch.ts";
 import { orderedBounds, positiveInteger, record, text } from "../common/validation.ts";
 
 interface TileAddress {
   bounds: Bounds;
   tile: string;
 }
-
-type Fetcher = typeof fetch;
 
 function tileLatitude(definition: DataSourceDefinition): "north" | "south" | undefined {
   const value = definition.tileLatitude;
@@ -139,7 +138,7 @@ class S3SourceClient implements RasterSourceClient {
     baseUrl: URL,
     fetcher: Fetcher,
   ) {
-    this.fetcher = (input, init) => fetcher(input, init);
+    this.fetcher = detachFetcher(fetcher);
     this.endpoint = new URL(definition.endpoint, baseUrl);
     if (!this.endpoint.pathname.endsWith("/")) this.endpoint.pathname += "/";
   }
@@ -187,7 +186,7 @@ class StacSourceClient implements RasterSourceClient {
     baseUrl: URL,
     fetcher: Fetcher,
   ) {
-    this.fetcher = (input, init) => fetcher(input, init);
+    this.fetcher = detachFetcher(fetcher);
     this.endpoint = new URL(definition.endpoint, baseUrl);
     if (!this.endpoint.pathname.endsWith("/")) this.endpoint.pathname += "/";
     if (definition.assetBaseUrl) {
