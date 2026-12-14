@@ -85,6 +85,34 @@ modules:
     migration_strategy: wrap
     notes: "Preserve typed request IDs and transferables while adding narrow field lifecycle and bulk render operations; do not expose decoder objects to the page."
 
+  - name: scientific-field-contracts
+    kind: dto
+    source_loc: "src/fields/protocols.ts:1"
+    used_by_units: [terrain-explorer-page, terrain-worker-api]
+    fields:
+      - { name: FieldAxis, type: "FieldAxis" }
+      - { name: FieldMetadata, type: "FieldMetadata" }
+      - { name: FieldReadRequest, type: "FieldReadRequest" }
+      - { name: FieldBatch, type: "FieldBatch" }
+      - { name: FieldLayer, type: "FieldLayer" }
+      - { name: FieldLayerStyle, type: "FieldLayerStyle" }
+      - { name: ScientificFieldService, type: "ScientificFieldService" }
+    god_class: false
+    split_candidate: false
+    migration_strategy: copy
+    notes: "Worker datasets own source/axis/read semantics; page controllers and all renderers consume only normalized metadata, layer IDs/styles, and transferable batch unions."
+
+  - name: viewport-request-lifecycle
+    kind: utility
+    source_loc: "src/common/viewport-requests.ts:1"
+    used_by_units: [terrain-explorer-page]
+    fields:
+      - { name: ViewportRequests, type: "ViewportRequests" }
+    god_class: false
+    split_candidate: false
+    migration_strategy: copy
+    notes: "One per-view owner cancels stale detail/constraint work during movement and delays only the replacement constraint query until the viewport settles."
+
   - name: cache-version
     kind: config
     source_loc: "src/common/version.ts:1"

@@ -13,7 +13,7 @@ contracts:
       auth: "none"
     target_contract:
       method: "GET ./ -> Wiggle application shell"
-      notes: "Keep relative GitHub Pages deployment, no authentication, and existing terrain controls; add only field/time/level/layer controls needed by the accepted slices."
+      notes: "Keep relative GitHub Pages deployment, no authentication, and existing terrain controls; add only generic field/time/level/visibility/layer controls needed by the accepted slices, with Loading data as the shared progress accessible name."
     semantic_divergence: []
 
   - name: "Terrain worker bootstrap"
@@ -71,6 +71,9 @@ contracts:
         Open a local File or public URL byte source up to the accepted limit; return validated field metadata;
         bulk-read a scalar tile, contour/feature batch, point batch, or NetCDF section for selected time and
         vertical coordinates; transfer owned buffers and preserve typed validation/decode/metadata/cancellation failures.
+        Time is represented by authoritative FieldAxis metadata and request indices with bounded adjacent-slice
+        interpolation/prefetch; this contract does not discover archives or add historical datasets. Page renderers
+        wrap results in generic layer IDs and optional presentation style rather than product-specific DTOs.
         Generic vector requests remain in the wire type but return typed unsupported until the separate
         Fieldglass sprint supplies authoritative component frame and joint vector warp. Zarr section requests
         likewise return typed unsupported until axis-only coordinate decode is released. Decoders and views never call each other.

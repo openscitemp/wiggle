@@ -21,7 +21,7 @@
       <canvas id="profile" tabindex="0" aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect."></canvas>
     </div>
     <div id="loading" class="loading-indicator">
-      <progress id="loading-progress" aria-label="Loading terrain" max="100" value="0"></progress>
+      <progress id="loading-progress" aria-label="Loading data" max="100" value="0"></progress>
       <output id="loading-percent" for="loading-progress">0%</output>
     </div>
     <p id="detail-limit" class="detail-limit" role="status" aria-live="polite" hidden>Maximum detail reached</p>
@@ -91,6 +91,10 @@
                 <dt>Water coverage</dt>
                 <dd id="sample-status">—</dd>
               </div>
+              <div id="field-reading-row" hidden>
+                <dt id="field-reading-name">Layer value</dt>
+                <dd id="field-reading">—</dd>
+              </div>
             </dl>
             <p class="subtle" id="sample-clearance"></p>
             <p class="subtle" id="sample-notice" hidden></p>
@@ -130,10 +134,12 @@
               <select id="field-variable" hidden></select>
               <label for="field-vector">Display</label>
               <select id="field-vector" hidden></select>
+              <label><input id="field-visible" type="checkbox" checked> Visible</label>
               <label><input id="field-contours" type="checkbox" disabled> Contours</label>
               <label><input id="field-animate" type="checkbox"> Animate time</label>
             </div>
             <div id="field-axes" class="field-axes"></div>
+            <p id="field-provenance" class="subtle" hidden>Source: <a id="field-source"></a></p>
             <p id="field-status" class="subtle" role="status">No scientific layer open.</p>
           </section>
         </div>

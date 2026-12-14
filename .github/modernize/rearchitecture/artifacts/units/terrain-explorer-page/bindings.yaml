@@ -2,34 +2,46 @@ unit: terrain-explorer-page
 bindings:
   - type: route-declaration
     name: "Vite page module entry"
-    source_loc: "index.html:119"
+    source_loc: "index.html:149"
     target: "src/main.ts"
     must_appear_in_target: true
     notes: "Keep the static relative-base application entry."
   - type: listener
     name: "Terrain view tabs"
-    source_loc: "src/main.ts:182"
+    source_loc: "src/main.ts:238"
     target: "changeView"
     must_appear_in_target: true
     notes: "Preserve data-view and aria-pressed behavior while adding only accepted field controls."
   - type: listener
     name: "Water controls"
-    source_loc: "src/main.ts:191"
+    source_loc: "src/main.ts:247"
     target: "setWaterLevel"
     must_appear_in_target: true
     notes: "Range and number inputs remain synchronized, rounded, and clamped."
   - type: listener
     name: "Source controls"
-    source_loc: "src/main.ts:74"
+    source_loc: "src/main.ts:96"
     target: "TerrainModel source state"
     must_appear_in_target: true
     notes: "Source enable/failure/retry status remains available for terrain."
   - type: listener
     name: "Stage resize"
-    source_loc: "src/main.ts:205"
+    source_loc: "src/main.ts:261"
     target: "redraw"
     must_appear_in_target: true
     notes: "Renderer surfaces continue to follow responsive layout."
+  - type: listener
+    name: "Generic scientific layer controls"
+    source_loc: "src/ui/scientific-layer.ts:36"
+    target: "ScientificFieldService open/read/close and FieldLayer add/update/remove"
+    must_appear_in_target: true
+    notes: "File/URL, variable, non-spatial axes including time, contours, visibility, and animation remain source-independent; no product-specific control path."
+  - type: listener
+    name: "Viewport movement lifecycle"
+    source_loc: "src/views/flat-map.ts:170"
+    target: "ViewportRequests movement cancellation and settled constraint match"
+    must_appear_in_target: true
+    notes: "Flat and globe movement abort obsolete detail/constraint work and debounce only the replacement constraint query."
 runtime_config:
   - key: "terrain manifest URL"
     source_loc: "src/main.ts:15"
@@ -44,8 +56,14 @@ runtime_config:
     must_appear_in_target: true
     notes: "Required by copied Cesium workers and assets under relative hosting."
   - key: "default view and water"
-    source_loc: "src/main.ts:53"
+    source_loc: "src/main.ts:60"
     source: code
     default_value: "flat, 0 metres"
     must_appear_in_target: true
     notes: "Existing defaults remain unchanged."
+  - key: "viewport settle delay"
+    source_loc: "src/common/viewport-requests.ts:6"
+    source: code
+    default_value: "150 milliseconds"
+    must_appear_in_target: true
+    notes: "Applies to constraint matching only; render and input feedback remain immediate."

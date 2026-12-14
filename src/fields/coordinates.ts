@@ -1,4 +1,4 @@
-import type { FieldTopology, VectorTile } from "./protocols.ts";
+import type { FieldTopology, ScalarTile, VectorTile } from "./protocols.ts";
 
 export function regularCell(topology: Extract<FieldTopology, { kind: "regular" }>, x: number, y: number): [number, number] {
   const [x0, y0, dx, dy] = topology.affine;
@@ -53,6 +53,17 @@ export function vectorAt(tile: VectorTile, longitude: number, latitude: number):
   const index = row * tile.width + column;
   if (tile.mask[index] !== 1) return undefined;
   return [tile.east[index] ?? 0, tile.north[index] ?? 0];
+}
+
+export function scalarAt(tile: ScalarTile, longitude: number, latitude: number): number | undefined {
+  if (tile.topology.kind !== "regular") return undefined;
+  const [x, y] = regularCell(tile.topology, longitude, latitude);
+  if (x < 0 || y < 0 || x > tile.width - 1 || y > tile.height - 1) return undefined;
+  const column = Math.min(tile.width - 1, Math.max(0, Math.round(x)));
+  const row = Math.min(tile.height - 1, Math.max(0, Math.round(y)));
+  const index = row * tile.width + column;
+  const value = tile.values[index];
+  return tile.mask[index] === 1 && value !== undefined && Number.isFinite(value) ? value : undefined;
 }
 
 export function advectVector(

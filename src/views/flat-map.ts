@@ -1,5 +1,5 @@
 import Feature from "ol/Feature.js";
-import Map from "ol/Map.js";
+import OlMap from "ol/Map.js";
 import View from "ol/View.js";
 import type { Extent } from "ol/extent.js";
 import type { ExpressionValue } from "ol/expr/expression.js";
@@ -15,11 +15,12 @@ import VectorSource from "ol/source/Vector.js";
 import { Circle as CircleStyle, Fill, Stroke, Style } from "ol/style.js";
 import TileGrid from "ol/tilegrid/TileGrid.js";
 import proj4 from "proj4";
+import { ViewportRequests } from "../common/viewport-requests.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldBatch } from "../fields/protocols.ts";
+import type { FieldLayer } from "../fields/protocols.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
 const EQUAL_EARTH = "EPSG:8857";
@@ -59,22 +60,28 @@ function coordinates(point: GeoPoint): [number, number] {
   return [point.longitude, point.latitude];
 }
 
+interface VectorParticle {
+  latitude: number;
+  longitude: number;
+}
+
 export class FlatMapView {
   private readonly annotations: VectorSource;
   private readonly detail: WebGLTileLayer;
   private extent: Extent = WORLD;
   private fitResolution = Number.POSITIVE_INFINITY;
-  private fieldBatch?: FieldBatch;
-  private readonly fieldFeatures = new VectorSource({ wrapX: false });
-  private fieldRaster?: WebGLTileLayer;
-  private readonly map: Map;
-  private matchRequest?: AbortController;
+  private readonly fields = new Map<string, FieldLayer>();
+  private readonly fieldFeatures = new Map<string, VectorLayer<VectorSource>>();
+  private readonly fieldRasters = new Map<string, WebGLTileLayer>();
+  private readonly map: OlMap;
   private maximumZoom = 17;
   private projection = GEOGRAPHIC;
+  private readonly requests = new ViewportRequests();
   private readonly relief: WebGLTileLayer;
   private readonly selection: Feature<Point>;
   private readonly vectorCanvas: HTMLCanvasElement;
   private vectorFrame = 0;
+  private readonly vectorParticles = new Map<string, VectorParticle[]>();
   private waterLevel = 0;
 
   constructor(
@@ -116,7 +123,7 @@ export class FlatMapView {
         const step = tileGrid.getResolution(zoom);
         if (step === undefined) throw new Error("The terrain tile zoom is unsupported.");
         const frame = await sampleBounds(terrain, [west - step, south - step, east + step, north + step],
-          TILE_SIZE + 2, TILE_SIZE + 2, false, options.signal);
+          TILE_SIZE + 2, TILE_SIZE + 2, false, AbortSignal.any([options.signal, this.requests.detailSignal]));
         return frame.values;
       },
     });
@@ -142,20 +149,13 @@ export class FlatMapView {
       stroke: new Stroke({ color: "#ffefac", width: 2 }),
     }) }));
     this.annotations = new VectorSource({ features: [transect, ...cities, this.selection], wrapX: false });
-    this.map = new Map({
+    this.map = new OlMap({
       target,
       controls: [],
       layers: [
         this.relief,
         this.detail,
         new VectorLayer({ source: this.annotations, style: cityStyle, className: "ol-layer flat-annotations" }),
-        new VectorLayer({
-          source: this.fieldFeatures,
-          style: new Style({
-            image: new CircleStyle({ radius: 2, fill: new Fill({ color: "#ffe680aa" }) }),
-            stroke: new Stroke({ color: "#ffe680", width: 1.2 }),
-          }),
-        }),
       ],
     });
     this.vectorCanvas = document.createElement("canvas");
@@ -167,6 +167,7 @@ export class FlatMapView {
       const resolution = this.map.getView().getResolution();
       if (resolution !== undefined && resolution >= this.fitResolution) this.reset();
     });
+    this.map.on("movestart", () => this.requests.moving());
     this.map.on("moveend", () => {
       const view = this.map.getView();
       const resolution = view.getResolution();
@@ -174,7 +175,7 @@ export class FlatMapView {
       if (resolution === undefined || center === undefined) return;
       const metres = getPointResolution(view.getProjection(), resolution, center, "m");
       this.detail.setVisible(terrain.sources.length > 1 && metres / METERS_PER_DEGREE < 1 / 30);
-      void this.constrainZoom();
+      this.requests.settled(() => void this.constrainZoom());
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -197,8 +198,13 @@ export class FlatMapView {
     const next = views[name];
     if (!next) throw new Error(`Unknown map projection: ${name}`);
     const [projection, extent] = next;
-    this.matchRequest?.abort();
+    this.requests.moving();
     for (const feature of this.annotations.getFeatures()) feature.getGeometry()?.transform(this.projection, projection);
+    for (const layer of this.fieldFeatures.values()) {
+      for (const feature of layer.getSource()?.getFeatures() ?? []) {
+        feature.getGeometry()?.transform(this.projection, projection);
+      }
+    }
     this.projection = projection;
     this.extent = extent;
     this.maximumZoom = 17;
@@ -218,70 +224,100 @@ export class FlatMapView {
       constrainOnlyCenter: true,
     }));
     this.reset();
-    if (this.fieldBatch) this.setField(this.fieldBatch);
   }
 
-  setField(batch: FieldBatch | undefined): void {
-    const previous = this.fieldBatch;
-    const continuingVector = batch?.kind === "vector" && previous?.kind === "vector" && this.vectorFrame !== 0;
-    const continuingScalar = batch?.kind === "scalar" && previous?.kind === "scalar" && this.fieldRaster !== undefined
-      && batch.width === previous.width && batch.height === previous.height
-      && batch.bounds.every((coordinate, index) => coordinate === previous.bounds[index]);
-    this.fieldBatch = batch;
-    if (continuingVector) return;
-    if (continuingScalar) {
-      const span = batch.max - batch.min || 1;
-      this.fieldRaster?.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5,
-        fieldMax: batch.max });
-      this.fieldRaster?.getSource()?.clear();
-      this.map.render();
-      return;
+  setField(layer: FieldLayer): void {
+    const previous = this.fields.get(layer.id);
+    const batch = layer.batch;
+    const priorBatch = previous?.batch;
+    const raster = this.fieldRasters.get(layer.id);
+    const continuingScalar = batch?.kind === "scalar" && priorBatch?.kind === "scalar" && raster !== undefined
+      && batch.width === priorBatch.width && batch.height === priorBatch.height
+      && batch.bounds.every((coordinate, index) => coordinate === priorBatch.bounds[index]);
+    if (!batch) {
+      this.fields.delete(layer.id);
+      this.removeFieldArtifacts(layer.id);
+    } else {
+      this.fields.set(layer.id, layer);
+      if (continuingScalar) {
+        const span = batch.max - batch.min || 1;
+        raster.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max });
+        raster.getSource()?.clear();
+      } else {
+        this.removeFieldArtifacts(layer.id);
+        this.addFieldArtifacts(layer);
+      }
     }
-    this.fieldFeatures.clear();
-    if (this.fieldRaster) {
-      this.map.removeLayer(this.fieldRaster);
-      this.fieldRaster = undefined;
-    }
-    cancelAnimationFrame(this.vectorFrame);
-    this.vectorFrame = 0;
-    this.vectorCanvas.getContext("2d")?.clearRect(0, 0, this.vectorCanvas.width, this.vectorCanvas.height);
+    if (batch?.kind === "vector" || priorBatch?.kind === "vector") this.animateVectors();
+    this.map.render();
+  }
+
+  private addFieldArtifacts(layer: FieldLayer): void {
+    const batch = layer.batch;
     if (!batch) return;
+    const colors = layer.style?.colors ?? ["#281b8f", "#1fd2a4", "#ffe76a"];
     if (batch.kind === "scalar") {
       const source = new DataTileSource({
         projection: GEOGRAPHIC,
         tileSize: [batch.width, batch.height],
         bandCount: 1,
-        interpolate: true,
+        interpolate: layer.style?.interpolation !== "nearest",
         wrapX: false,
         tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
           tileSize: [batch.width, batch.height] }),
-        loader: () => this.fieldBatch?.kind === "scalar" ? this.fieldBatch.values : batch.values,
+        loader: () => {
+          const current = this.fields.get(layer.id)?.batch;
+          return current?.kind === "scalar" ? current.values : batch.values;
+        },
       });
       const span = batch.max - batch.min || 1;
-      this.fieldRaster = new WebGLTileLayer({
-        opacity: 0.72,
+      const raster = new WebGLTileLayer({
+        opacity: layer.style?.opacity ?? 0.72,
         source,
         style: { variables: { fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max },
-          color: ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], "#281b8f",
-            ["var", "fieldMid"], "#1fd2a4", ["var", "fieldMax"], "#ffe76a"] },
+          color: ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], colors[0],
+            ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]] },
       });
-      this.map.addLayer(this.fieldRaster);
-    } else if (batch.kind === "lines") {
+      this.fieldRasters.set(layer.id, raster);
+      this.map.addLayer(raster);
+      return;
+    }
+    if (batch.kind === "vector" || batch.kind === "section") return;
+    const source = new VectorSource({ wrapX: false });
+    const featureLayer = new VectorLayer({
+      source,
+      style: new Style({
+        image: new CircleStyle({ radius: 2, fill: new Fill({ color: colors[2] }) }),
+        stroke: new Stroke({ color: colors[2], width: 1.2 }),
+      }),
+    });
+    if (batch.kind === "lines") {
       for (let index = 0; index + 3 < batch.positions.length; index += 4) {
-        this.fieldFeatures.addFeature(new Feature(new LineString([
+        source.addFeature(new Feature(new LineString([
           transform([batch.positions[index], batch.positions[index + 1]], GEOGRAPHIC, this.projection),
           transform([batch.positions[index + 2], batch.positions[index + 3]], GEOGRAPHIC, this.projection),
         ])));
       }
-    } else if (batch.kind === "points") {
+    } else {
       const stride = Math.max(1, Math.ceil(batch.positions.length / 3 / 100_000));
       for (let index = 0; index + 2 < batch.positions.length; index += 3 * stride) {
-        this.fieldFeatures.addFeature(new Feature(new Point(transform(
+        source.addFeature(new Feature(new Point(transform(
           [batch.positions[index], batch.positions[index + 1]], GEOGRAPHIC, this.projection,
         ))));
       }
-    } else if (batch.kind === "vector") this.animateVectors();
-    this.map.render();
+    }
+    this.fieldFeatures.set(layer.id, featureLayer);
+    this.map.addLayer(featureLayer);
+  }
+
+  private removeFieldArtifacts(id: string): void {
+    const raster = this.fieldRasters.get(id);
+    if (raster) this.map.removeLayer(raster);
+    this.fieldRasters.delete(id);
+    const features = this.fieldFeatures.get(id);
+    if (features) this.map.removeLayer(features);
+    this.fieldFeatures.delete(id);
+    this.vectorParticles.delete(id);
   }
 
   reset(): void {
@@ -312,11 +348,12 @@ export class FlatMapView {
   }
 
   sourcesChanged(): void {
+    this.requests.moving();
     this.detail.getSource()?.clear();
     this.maximumZoom = 17;
     this.map.getView().setMaxZoom(this.maximumZoom);
     this.detailLimit(false, 0);
-    void this.constrainZoom();
+    this.requests.settled(() => void this.constrainZoom());
   }
 
   draw(waterLevel: number, selection: GeoPoint): void {
@@ -343,11 +380,10 @@ export class FlatMapView {
       Math.min(180, geographic[2] ?? 180),
       Math.min(90, geographic[3] ?? 90),
     ];
-    this.matchRequest?.abort();
-    const request = this.matchRequest = new AbortController();
+    const request = this.requests.begin();
     try {
       const match = await this.terrain.match({ bounds, spacingArcSeconds: 0 }, request.signal);
-      if (!match || request !== this.matchRequest) {
+      if (!match || !this.requests.isCurrent(request)) {
         this.detailLimit(false, 0);
         return;
       }
@@ -370,18 +406,24 @@ export class FlatMapView {
   }
 
   private animateVectors(): void {
-    const initial = this.fieldBatch;
-    if (initial?.kind !== "vector") return;
-    const particles = Array.from({ length: 900 }, () => ({
-      longitude: initial.bounds[0] + Math.random() * (initial.bounds[2] - initial.bounds[0]),
-      latitude: initial.bounds[1] + Math.random() * (initial.bounds[3] - initial.bounds[1]),
-    }));
+    cancelAnimationFrame(this.vectorFrame);
+    this.vectorFrame = 0;
+    for (const [id, layer] of this.fields) {
+      const batch = layer.batch;
+      if (batch?.kind !== "vector") continue;
+      this.vectorParticles.set(id, Array.from({ length: 900 }, () => ({
+        longitude: batch.bounds[0] + Math.random() * (batch.bounds[2] - batch.bounds[0]),
+        latitude: batch.bounds[1] + Math.random() * (batch.bounds[3] - batch.bounds[1]),
+      })));
+    }
     const canvas = this.vectorCanvas;
     const context = canvas.getContext("2d");
     if (!context) return;
+    if (this.vectorParticles.size === 0) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
     const frame = (): void => {
-      const tile = this.fieldBatch;
-      if (tile?.kind !== "vector") return;
       const ratio = devicePixelRatio;
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
@@ -391,35 +433,40 @@ export class FlatMapView {
       }
       context.fillStyle = "#10182018";
       context.fillRect(0, 0, width, height);
-      context.strokeStyle = "#fff1a8b8";
       context.lineWidth = ratio;
-      context.beginPath();
-      for (const particle of particles) {
-        const vector = vectorAt(tile, particle.longitude, particle.latitude);
-        if (!vector) {
-          particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
-          particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
-          continue;
+      for (const [id, particles] of this.vectorParticles) {
+        const layer = this.fields.get(id);
+        const tile = layer?.batch;
+        if (tile?.kind !== "vector") continue;
+        context.strokeStyle = layer?.style?.colors?.[2] ?? "#fff1a8b8";
+        context.beginPath();
+        for (const particle of particles) {
+          const vector = vectorAt(tile, particle.longitude, particle.latitude);
+          if (!vector) {
+            particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
+            particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
+            continue;
+          }
+          const before = this.map.getPixelFromCoordinate(transform(
+            [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
+          ));
+          const next = advectVector(tile, particle.longitude, particle.latitude, 1_800);
+          if (!next) continue;
+          [particle.longitude, particle.latitude] = next;
+          if (particle.longitude < tile.bounds[0] || particle.longitude > tile.bounds[2]
+            || particle.latitude < tile.bounds[1] || particle.latitude > tile.bounds[3]) {
+            particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
+            particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
+            continue;
+          }
+          const after = this.map.getPixelFromCoordinate(transform(
+            [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
+          ));
+          context.moveTo(before[0] * ratio, before[1] * ratio);
+          context.lineTo(after[0] * ratio, after[1] * ratio);
         }
-        const before = this.map.getPixelFromCoordinate(transform(
-          [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
-        ));
-        const next = advectVector(tile, particle.longitude, particle.latitude, 1_800);
-        if (!next) continue;
-        [particle.longitude, particle.latitude] = next;
-        if (particle.longitude < tile.bounds[0] || particle.longitude > tile.bounds[2]
-          || particle.latitude < tile.bounds[1] || particle.latitude > tile.bounds[3]) {
-          particle.longitude = tile.bounds[0] + Math.random() * (tile.bounds[2] - tile.bounds[0]);
-          particle.latitude = tile.bounds[1] + Math.random() * (tile.bounds[3] - tile.bounds[1]);
-          continue;
-        }
-        const after = this.map.getPixelFromCoordinate(transform(
-          [particle.longitude, particle.latitude], GEOGRAPHIC, this.projection,
-        ));
-        context.moveTo(before[0] * ratio, before[1] * ratio);
-        context.lineTo(after[0] * ratio, after[1] * ratio);
+        context.stroke();
       }
-      context.stroke();
       this.vectorFrame = requestAnimationFrame(frame);
     };
     frame();

@@ -4,14 +4,14 @@ units:
     trigger_detail: "Static project-page entry at ./"
     source_anchors:
       - path: index.html
-        line: 119
+        line: 149
       - path: src/main.ts
-        line: 214
+        line: 270
     exported_signature: []
     dynamic_entrypoints:
       - target: "FlatMapView, GlobeView, CrossSectionView"
         mechanism: convention
-        source_loc: "src/main.ts:69"
+        source_loc: "src/main.ts:82"
     depends_on:
       - unit: terrain-worker-api
         via: "TerrainModel load, match, sample, cancellation, and source controls"
@@ -24,18 +24,25 @@ units:
         used_fields: [ElevationFrame, ElevationQuery, SourceMetadata, TerrainModel]
       - module: worker-wire-contract
         used_fields: [TerrainBootstrap, WorkerOperations, WorkerResponse]
+      - module: scientific-field-contracts
+        used_fields: [FieldAxis, FieldMetadata, FieldBatch, FieldLayer, FieldLayerStyle, ScientificFieldService]
+      - module: viewport-request-lifecycle
+        used_fields: [ViewportRequests]
       - module: cache-version
         used_fields: [CACHE_VERSION]
 
   - name: terrain-worker-api
     trigger: api
-    trigger_detail: "Dedicated Worker operations: load, match, sample, source state, cancel"
+    trigger_detail: "Dedicated Worker operations: terrain load/match/sample/source state plus field open/read/close and cancel"
     source_anchors:
       - path: src/data/worker.ts
-        line: 10
+        line: 13
     exported_signature:
+      - method: "Promise<ConnectedData> connectData(URL manifestUrl, LoadTracker track)"
+        source_loc: "src/data/worker-client.ts:58"
+        stability: must_preserve
       - method: "Promise<TerrainModel> connectTerrain(URL manifestUrl, LoadTracker track)"
-        source_loc: "src/data/worker-client.ts:47"
+        source_loc: "src/data/worker-client.ts:131"
         stability: may_change
       - method: "Promise<ElevationFrame> TerrainModel.sample(ElevationQuery query, AbortSignal signal?)"
         source_loc: "src/data/protocols.ts:139"
@@ -55,6 +62,8 @@ units:
         used_fields: [createRasterAdapter, RasterAdapterFactory]
       - module: worker-wire-contract
         used_fields: [TerrainBootstrap, WorkerOperations, WorkerRequest, WorkerResponse]
+      - module: scientific-field-contracts
+        used_fields: [FieldAxis, FieldMetadata, FieldReadRequest, FieldBatch, ScientificFieldService]
 
   - name: offline-fetch-handler
     trigger: handler

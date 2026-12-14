@@ -1,5 +1,5 @@
 import type {
-  FieldBatch, FieldMetadata, FieldReadRequest, OpenFieldResult, ScientificFieldService,
+  FieldLayer, FieldReadRequest, OpenFieldResult, ScientificFieldService,
 } from "../fields/protocols.ts";
 import { ATLANTIC } from "../domain/geo.ts";
 import type { ViewName } from "./widgets.ts";
@@ -19,17 +19,21 @@ export class ScientificLayerController {
   private readonly file = required<HTMLInputElement>("field-file");
   private readonly load = required<HTMLButtonElement>("field-load");
   private readonly status = required<HTMLElement>("field-status");
+  private readonly provenance = required<HTMLElement>("field-provenance");
+  private readonly source = required<HTMLAnchorElement>("field-source");
   private readonly url = required<HTMLInputElement>("field-url");
   private readonly variable = required<HTMLSelectElement>("field-variable");
   private readonly vector = required<HTMLSelectElement>("field-vector");
   private readonly axes = required<HTMLElement>("field-axes");
   private readonly animate = required<HTMLInputElement>("field-animate");
   private readonly contours = required<HTMLInputElement>("field-contours");
+  private readonly visible = required<HTMLInputElement>("field-visible");
 
   constructor(
     private readonly service: ScientificFieldService,
     private readonly view: () => ViewName,
-    private readonly render: (batch: FieldBatch | undefined, metadata?: FieldMetadata) => void,
+    private readonly render: (layer: FieldLayer) => void,
+    private readonly layerId = "interactive-field",
   ) {
     this.load.addEventListener("click", () => void this.open());
     this.variable.addEventListener("change", () => {
@@ -39,11 +43,22 @@ export class ScientificLayerController {
     this.vector.addEventListener("change", () => void this.refresh());
     this.contours.addEventListener("change", () => void this.refresh());
     this.animate.addEventListener("change", () => this.updateAnimation());
+    this.visible.addEventListener("change", () => {
+      if (this.visible.checked) void this.refresh();
+      else {
+        this.abort?.abort();
+        this.render({ id: this.layerId });
+      }
+    });
   }
 
   async refresh(): Promise<void> {
     const opened = this.field;
     if (!opened) return;
+    if (!this.visible.checked) {
+      this.render({ id: this.layerId });
+      return;
+    }
     this.abort?.abort();
     const abort = this.abort = new AbortController();
     const indices = Object.fromEntries(Array.from(this.axes.querySelectorAll<HTMLInputElement>("input[type=range]"))
@@ -76,10 +91,11 @@ export class ScientificLayerController {
     try {
       const batch = await this.service.read(opened.fieldId, request, abort.signal);
       if (abort !== this.abort) return;
-      this.render(batch, opened.metadata);
+      this.render({ batch, id: this.layerId, metadata: opened.metadata });
       this.status.textContent = `${opened.metadata.name} · ${batch.kind}`;
     } catch (error) {
       if (abort.signal.aborted) return;
+      this.render({ id: this.layerId });
       this.status.textContent = error instanceof Error ? error.message : String(error);
     }
   }
@@ -87,6 +103,7 @@ export class ScientificLayerController {
   private async open(): Promise<void> {
     this.load.disabled = true;
     this.abort?.abort();
+    this.render({ id: this.layerId });
     try {
       const selected = this.file.files?.[0];
       if (!selected && this.url.value.trim() === "") throw new Error("Choose a file or enter a data URL.");
@@ -97,6 +114,13 @@ export class ScientificLayerController {
       if (this.field) await this.service.close(this.field.fieldId);
       this.status.textContent = "Opening field…";
       this.field = await this.service.open(source);
+      this.visible.checked = true;
+      const provenance = this.field.metadata.provenance[0];
+      this.source.textContent = provenance?.label ?? this.field.metadata.name;
+      const sourceUrl = provenance?.url ?? (source.kind === "url" ? source.url : undefined);
+      if (sourceUrl) this.source.href = sourceUrl;
+      else this.source.removeAttribute("href");
+      this.provenance.hidden = false;
       this.mountVariables();
       this.mountAxes();
       this.updateAnimation();

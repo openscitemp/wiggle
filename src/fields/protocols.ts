@@ -45,6 +45,12 @@ export interface FieldMetadata {
   variables: readonly FieldVariable[];
 }
 
+export interface FieldLayerStyle {
+  colors?: readonly [minimum: string, middle: string, maximum: string];
+  interpolation?: "linear" | "nearest";
+  opacity?: number;
+}
+
 export interface CoordinateMapper {
   readonly bounds: Bounds;
   readonly topology: FieldTopology;
@@ -133,6 +139,13 @@ export interface SectionBatch {
 }
 
 export type FieldBatch = LineBatch | PointBatch | ScalarTile | SectionBatch | VectorTile;
+
+export interface FieldLayer {
+  batch?: FieldBatch;
+  id: string;
+  metadata?: FieldMetadata;
+  style?: FieldLayerStyle;
+}
 
 export interface FieldDataset {
   readonly metadata: FieldMetadata;

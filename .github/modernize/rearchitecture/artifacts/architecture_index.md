@@ -53,7 +53,7 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
   - `shared_modules.yaml`: `used_by_units` includes `terrain-explorer-page`
   - `cross_unit_state.yaml`: writer or reader is `terrain-explorer-page`
   - `seams.yaml`: page shell, terrain compatibility, storage, and renderer payload cuts
-- Completion evidence: existing browser interactions and accessible names remain; scalar, feature/contour, point, time, and vertical selections use shared overlay calls on flat map, globe, and section; dormant vector render contracts remain source-independent under the documented deferral; stale requests cancel; released buffers are not reused; no source-format branch appears in a view.
+- Completion evidence: existing browser interactions and accessible names remain; layer IDs permit independent add/update/remove across flat map, globe, and section; scalar inspection, visibility, palette/opacity, feature/contour, point, time, and vertical selections use shared overlay calls; dormant vector render contracts remain source-independent under the documented deferral; moving views cancel stale detail/constraint work and settle one replacement query; released buffers are not reused; no source, provider, snow/ice, or file-format branch appears in a view; no historical dataset is introduced.
 
 ### Unit: terrain-worker-api
 
@@ -66,7 +66,7 @@ No `data-model.md` exists because Wiggle has no database, ORM, or persistent app
   - `shared_modules.yaml`: `used_by_units` includes `terrain-worker-api`
   - `cross_unit_state.yaml`: none currently
   - `seams.yaml`: every declared scientific foundation seam and the inferred renderer payload seam
-- Completion evidence: architecture tests show every production decoder and view reaches the shared dataset/render-batch contracts, while both terrain and overlay GeoTIFF paths reach the shared coordinate mapper and bulk sampler; the regular affine path bypasses curvilinear/spatial indexes; scalar coordinate fixtures pass; vector-format fixtures remain explicitly deferred; memory is byte-bounded to the required time-slice policy; input/error/cancel/release tests pass; no scientific bytes persist.
+- Completion evidence: architecture tests show every production decoder and view reaches the shared dataset/render-batch/layer contracts, while both terrain and overlay GeoTIFF paths reach the shared coordinate mapper and bulk sampler; time is represented only as a field axis and read selection, with two brackets plus one prefetch; the regular affine path bypasses curvilinear/spatial indexes; scalar coordinate fixtures pass; vector-format fixtures remain explicitly deferred; input/error/cancel/release tests pass; no historical catalogue is added and no scientific bytes persist.
 
 ### Unit: offline-fetch-handler
 

@@ -186,10 +186,10 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  const loading = page.getByRole("progressbar", { name: "Loading terrain" });
+  await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
-  await loading.waitFor({ state: "hidden" });
-  assert.equal(await page.locator("#loading-percent").innerText(), "100%");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#loading")?.hidden === true
+    && document.querySelector("#loading-percent")?.textContent === "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
@@ -235,6 +235,12 @@ try {
   assert.equal(await page.locator('label[for="field-vector"]').isHidden(), true);
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  await page.locator("#field-reading-row").waitFor({ state: "visible" });
+  assert.match(await page.locator("#field-reading").innerText(), /K$/u);
+  await page.getByLabel("Visible", { exact: true }).uncheck();
+  await page.locator("#field-reading-row").waitFor({ state: "hidden" });
+  await page.getByLabel("Visible", { exact: true }).check();
+  await page.locator("#field-status").getByText(/scalar/u).waitFor();
   const timeControl = page.locator("#field-axes input[name=time]");
   const firstTime = await timeControl.inputValue();
   await page.getByLabel("Animate time", { exact: true }).check();
@@ -274,6 +280,8 @@ try {
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
+  assert.equal(await page.locator("#field-source").getAttribute("href"),
+    `http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   assert.equal(await page.locator("#field-vector").isHidden(), true);
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   assert.equal(await page.locator('#field-axes input[name="pressure"]').count(), 1);
@@ -306,7 +314,7 @@ try {
   await chooseView(page, "Globe");
   await page.locator("#globe-surface canvas").first().waitFor();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   await chooseView(page, "Flat map");
   await chooseView(page, "Globe");
 
@@ -320,23 +328,23 @@ try {
 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
   expectedOfflineFailure = true;
   await page.context().setOffline(true);
   await page.reload();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   await page.locator("#error").waitFor({ state: "visible" });
   await page.context().setOffline(false);
   expectedOfflineFailure = false;
   await page.reload();
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
 
   const navigation = page.waitForEvent("framenavigated");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("button", { name: "Clear app cache" }).click();
   await navigation;
-  await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

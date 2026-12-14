@@ -15,6 +15,9 @@ side_effects:
   - source_loc: "src/data/terrain-dataset.ts:178"
     effect: "Discovers source assets, reads intersecting raster windows, composes provenance, and updates per-source backoff state."
     must_preserve: true
+  - source_loc: "src/fields/open.ts:125"
+    effect: "Owns up to three transient open field datasets and a byte-bounded cache shared by all layer types without persistent browser storage."
+    must_preserve: true
 branches:
   - source_loc: "src/data/worker.ts:12"
     condition: "Operation is cancel."
@@ -35,6 +38,10 @@ branches:
   - source_loc: "src/data/terrain-dataset.ts:228"
     condition: "Cells remain missing after usable detail sources."
     behavior: "Fill them from the in-memory overview."
+    must_preserve: true
+  - source_loc: "src/fields/open.ts:144"
+    condition: "A read selects an integer or fractional coordinate on a declared time axis."
+    behavior: "Read one slice or interpolate two brackets, cancel the prior prefetch, and retain at most one next-slice prefetch; time is not inferred from filenames or archive history."
     must_preserve: true
 error_paths:
   - source_loc: "src/data/worker-client.ts:57"

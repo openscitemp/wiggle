@@ -8,6 +8,8 @@ For Zarr, `coordinateChunks()` exposes which axis objects to fetch, but the only
 
 Generic `VectorTile` contracts and source-independent flat-map/globe renderers remain as dormant foundation. They do not claim production support.
 
+Generic `FieldLayer` IDs/styles now let any scalar, contour, point, section, or future vector layer use the same render lifecycle. Time remains an authoritative `FieldAxis` with indexed/fractional reads and bounded adjacent-slice caching. This architectural support does not add historical data, provider archive discovery, or product-specific temporal services.
+
 Deferred to the Fieldglass sprint:
 
 - authoritative CF component-frame metadata and pair validation;

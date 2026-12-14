@@ -1,10 +1,11 @@
 import type * as Cesium from "cesium";
-import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
+import { ViewportRequests } from "../common/viewport-requests.ts";
+import { axis, ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import { sampleBounds } from "../data/queries.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { LoadTracker } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldBatch } from "../fields/protocols.ts";
+import type { FieldLayer } from "../fields/protocols.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -34,15 +35,15 @@ export class GlobeView {
   private cities: CityMarker[] = [];
   private ellipsoid?: Cesium.Ellipsoid;
   private readonly error: HTMLElement;
-  private fieldBatch?: FieldBatch;
-  private fieldLayers?: Cesium.PrimitiveCollection;
-  private fieldScalar?: Cesium.EllipsoidSurfaceAppearance;
-  private fieldVectorFrame = 0;
+  private readonly fields = new Map<string, FieldLayer>();
+  private readonly fieldLayers = new Map<string, Cesium.PrimitiveCollection>();
+  private readonly fieldScalars = new Map<string, Cesium.EllipsoidSurfaceAppearance>();
+  private readonly fieldVectorFrames = new Map<string, number>();
   private readonly marker: HTMLElement;
-  private matchRequest?: AbortController;
   private minimumZoomDistance = MIN_ZOOM_DISTANCE;
   private minimumZoomResolution: number;
   private ready?: Promise<void>;
+  private readonly requests = new ViewportRequests();
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
   private transect?: Cesium.Polyline;
@@ -135,41 +136,41 @@ export class GlobeView {
 
   sourcesChanged(): void {
     if (!this.widget || !this.cesium || !this.tilingScheme) return;
+    this.requests.moving();
     this.widget.scene.globe.terrainProvider = this.createTerrainProvider();
     this.detailLimit(false, 0);
-    void this.constrainZoom();
+    this.requests.settled(() => void this.constrainZoom());
   }
 
-  setField(batch: FieldBatch | undefined): void {
-    const previous = this.fieldBatch;
-    const scalarAppearance = this.fieldScalar;
+  setField(layer: FieldLayer): void {
+    const previous = this.fields.get(layer.id)?.batch;
+    const batch = layer.batch;
+    const scalarAppearance = this.fieldScalars.get(layer.id);
     const continuingVector = batch?.kind === "vector" && previous?.kind === "vector"
-      && this.fieldVectorFrame !== 0 && this.fieldLayers !== undefined;
+      && this.fieldVectorFrames.has(layer.id) && this.fieldLayers.has(layer.id);
     const continuingScalar = batch?.kind === "scalar" && previous?.kind === "scalar" && scalarAppearance !== undefined
       && batch.width === previous.width && batch.height === previous.height
       && batch.bounds.every((coordinate, index) => coordinate === previous.bounds[index]);
-    this.fieldBatch = batch;
+    if (!batch) this.fields.delete(layer.id);
+    else this.fields.set(layer.id, layer);
     if (continuingVector) return;
     if (continuingScalar && this.widget) {
       const uniforms = scalarAppearance.material.uniforms as { image: HTMLCanvasElement };
-      uniforms.image = this.scalarImage(batch);
+      uniforms.image = this.scalarImage(layer);
       this.widget.scene.requestRender();
       return;
     }
-    cancelAnimationFrame(this.fieldVectorFrame);
-    this.fieldVectorFrame = 0;
-    if (!this.widget || !this.cesium) return;
-    if (this.fieldLayers) this.widget.scene.primitives.remove(this.fieldLayers);
-    this.fieldLayers = undefined;
-    this.fieldScalar = undefined;
-    if (!batch || batch.kind === "section") return;
+    this.removeFieldArtifacts(layer.id);
+    if (!this.widget || !this.cesium || !batch || batch.kind === "section") return;
     const C = this.cesium;
-    const layers = this.fieldLayers = this.widget.scene.primitives.add(new C.PrimitiveCollection());
+    const layers = this.widget.scene.primitives.add(new C.PrimitiveCollection());
+    this.fieldLayers.set(layer.id, layers);
+    const color = layer.style?.colors?.[2] ?? "#ffe680";
     if (batch.kind === "lines") {
       const lines = layers.add(new C.PolylineCollection());
       for (let index = 0; index + 3 < batch.positions.length; index += 4) {
         lines.add({
-          material: C.Material.fromType("Color", { color: C.Color.fromCssColorString("#ffe680") }),
+          material: C.Material.fromType("Color", { color: C.Color.fromCssColorString(color) }),
           positions: [this.overlayPoint(batch.positions[index], batch.positions[index + 1]),
             this.overlayPoint(batch.positions[index + 2], batch.positions[index + 3])],
           width: 1.2,
@@ -180,7 +181,7 @@ export class GlobeView {
       const stride = Math.max(1, Math.ceil(batch.positions.length / 3 / 100_000));
       for (let index = 0; index + 2 < batch.positions.length; index += 3 * stride) {
         points.add({
-          color: C.Color.fromCssColorString("#ffe680"), pixelSize: 2,
+          color: C.Color.fromCssColorString(color), pixelSize: 2,
           position: C.Cartesian3.fromDegrees(batch.positions[index], batch.positions[index + 1],
             batch.positions[index + 2] * HEIGHT_SCALE, this.ellipsoid),
         });
@@ -188,7 +189,7 @@ export class GlobeView {
     } else if (batch.kind === "scalar") {
       const appearance = new C.EllipsoidSurfaceAppearance({
         aboveGround: true, flat: true, translucent: true,
-        material: C.Material.fromType("Image", { image: this.scalarImage(batch) }),
+        material: C.Material.fromType("Image", { image: this.scalarImage(layer) }),
       });
       layers.add(new C.Primitive({
         asynchronous: false,
@@ -200,12 +201,24 @@ export class GlobeView {
           vertexFormat: C.EllipsoidSurfaceAppearance.VERTEX_FORMAT,
         }) }),
       }));
-      this.fieldScalar = appearance;
-    } else this.animateFieldVectors(layers);
+      this.fieldScalars.set(layer.id, appearance);
+    } else this.animateFieldVectors(layer.id, layers);
     this.widget.scene.requestRender();
   }
 
-  private scalarImage(batch: Extract<FieldBatch, { kind: "scalar" }>): HTMLCanvasElement {
+  private removeFieldArtifacts(id: string): void {
+    const frame = this.fieldVectorFrames.get(id);
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    this.fieldVectorFrames.delete(id);
+    this.fieldScalars.delete(id);
+    const layers = this.fieldLayers.get(id);
+    if (layers && this.widget) this.widget.scene.primitives.remove(layers);
+    this.fieldLayers.delete(id);
+  }
+
+  private scalarImage(layer: FieldLayer): HTMLCanvasElement {
+    const batch = layer.batch;
+    if (batch?.kind !== "scalar") throw new Error("A scalar image requires a scalar field batch.");
     const canvas = document.createElement("canvas");
     canvas.width = batch.width;
     canvas.height = batch.height;
@@ -213,17 +226,31 @@ export class GlobeView {
     if (!context) throw new Error("Canvas rendering is unavailable.");
     const image = new ImageData(batch.width, batch.height);
     const span = batch.max - batch.min || 1;
+    const colors = (layer.style?.colors ?? ["#261bcc", "#1fd2a4", "#ffe76a"])
+      .map(color => this.cssColor(color));
+    const opacity = Math.max(0, Math.min(1, layer.style?.opacity ?? 0.72));
     for (let index = 0; index < batch.values.length; index++) {
       if (batch.mask[index] !== 1) continue;
       const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? batch.min) - batch.min) / span));
+      const segment = fraction < 0.5 ? fraction * 2 : (fraction - 0.5) * 2;
+      const first = fraction < 0.5 ? colors[0] : colors[1];
+      const second = fraction < 0.5 ? colors[1] : colors[2];
       const offset = index * 4;
-      image.data[offset] = Math.round(38 + 217 * fraction);
-      image.data[offset + 1] = Math.round(64 + 166 * (1 - Math.abs(fraction - 0.5) * 2));
-      image.data[offset + 2] = Math.round(204 - 166 * fraction);
-      image.data[offset + 3] = 184;
+      for (let channel = 0; channel < 3; channel++) {
+        image.data[offset + channel] = Math.round((first?.[channel] ?? 0) * (1 - segment) + (second?.[channel] ?? 0) * segment);
+      }
+      image.data[offset + 3] = Math.round(255 * opacity);
     }
     context.putImageData(image, 0, 0);
     return canvas;
+  }
+
+  private cssColor(value: string): Uint8ClampedArray {
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("Canvas rendering is unavailable.");
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data;
   }
 
   private async start(): Promise<void> {
@@ -306,18 +333,26 @@ export class GlobeView {
       scene.requestRender();
     });
     scene.postRender.addEventListener(() => this.placeMarker());
-    camera.moveEnd.addEventListener(() => void this.constrainZoom());
+    camera.moveStart.addEventListener(() => this.requests.moving());
+    camera.moveEnd.addEventListener(() => this.requests.settled(() => void this.constrainZoom()));
     await this.constrainZoom();
     await this.focus(this.center);
     this.draw(this.waterLevel, this.selection);
-    this.setField(this.fieldBatch);
+    for (const layer of this.fields.values()) this.setField(layer);
   }
 
-  private async loadTile(rectangle: Cesium.Rectangle): Promise<Float32Array> {
+  private async loadTile(rectangle: Cesium.Rectangle, signal: AbortSignal): Promise<Float32Array> {
     if (!this.cesium) throw new Error("Cesium is not initialized.");
     const bounds = [rectangle.west, rectangle.south, rectangle.east, rectangle.north]
       .map(this.cesium.Math.toDegrees) as Bounds;
-    return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true)).values;
+    try {
+      return (await sampleBounds(this.terrain, bounds, TILE_SIZE, TILE_SIZE, true, signal)).values;
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      const longitudes = axis(bounds[0], bounds[2], TILE_SIZE, true);
+      return Float32Array.from(axis(bounds[3], bounds[1], TILE_SIZE, true).flatMap(latitude =>
+        longitudes.map(longitude => this.terrain.elevationAt(longitude, latitude))));
+    }
   }
 
   private createTerrainProvider(): Cesium.CustomHeightmapTerrainProvider {
@@ -327,7 +362,10 @@ export class GlobeView {
       tilingScheme,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      callback: (x, y, level) => this.loadTile(tilingScheme.tileXYToRectangle(x, y, level)),
+      callback: (x, y, level) => this.loadTile(
+        tilingScheme.tileXYToRectangle(x, y, level),
+        this.requests.detailSignal,
+      ),
     });
   }
 
@@ -343,18 +381,19 @@ export class GlobeView {
     return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
   }
 
-  private animateFieldVectors(layers: Cesium.PrimitiveCollection): void {
+  private animateFieldVectors(id: string, layers: Cesium.PrimitiveCollection): void {
     if (!this.cesium || !this.widget) return;
-    const initial = this.fieldBatch;
+    const initial = this.fields.get(id)?.batch;
     if (initial?.kind !== "vector") return;
     const points = layers.add(new this.cesium.PointPrimitiveCollection());
+    const color = this.fields.get(id)?.style?.colors?.[2] ?? "#fff1a8";
     const particles = Array.from({ length: 900 }, () => ({
       longitude: initial.bounds[0] + Math.random() * (initial.bounds[2] - initial.bounds[0]),
       latitude: initial.bounds[1] + Math.random() * (initial.bounds[3] - initial.bounds[1]),
-      point: points.add({ color: this.cesium!.Color.fromCssColorString("#fff1a8"), pixelSize: 2 }),
+      point: points.add({ color: this.cesium!.Color.fromCssColorString(color), pixelSize: 2 }),
     }));
     const frame = (): void => {
-      const tile = this.fieldBatch;
+      const tile = this.fields.get(id)?.batch;
       if (tile?.kind !== "vector") return;
       for (const particle of particles) {
         const vector = vectorAt(tile, particle.longitude, particle.latitude);
@@ -370,7 +409,7 @@ export class GlobeView {
         particle.point.position = this.overlayPoint(particle.longitude, particle.latitude);
       }
       this.widget?.scene.requestRender();
-      this.fieldVectorFrame = requestAnimationFrame(frame);
+      this.fieldVectorFrames.set(id, requestAnimationFrame(frame));
     };
     frame();
   }
@@ -399,14 +438,13 @@ export class GlobeView {
       east,
       this.cesium.Math.toDegrees(rectangle.north),
     );
-    this.matchRequest?.abort();
-    const request = this.matchRequest = new AbortController();
+    const request = this.requests.begin();
     try {
       const matches = await Promise.all(bounds.map(viewport =>
         this.terrain.match({ bounds: viewport, spacingArcSeconds: 0 }, request.signal)));
       const match = matches.filter(value => value !== null)
         .toSorted((first, second) => first.resolutionArcSeconds - second.resolutionArcSeconds)[0];
-      if (!match || request !== this.matchRequest) {
+      if (!match || !this.requests.isCurrent(request)) {
         this.detailLimit(false, 0);
         return;
       }

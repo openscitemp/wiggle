@@ -4,6 +4,9 @@ user_intent:
     contours, point clouds, and time/vertical scalar visualization without offline preprocessing or
     persistent browser storage. Keep generic vector contracts, but defer Fieldglass vector use and
     dependent atmospheric/ocean-current particles to a separate sprint with no shoehorn fallback.
+    Reconcile later main-checkout behavior as generic support for any layer, without copying its
+    snow-specific architecture or implementation. Time is a field-system dimension, but this scope
+    adds no historical catalogue or dataset.
   inferred_acceptance:
     - "Source decoding, coordinate mapping, field sampling, and rendering are separate contracts."
     - "Scalar/vector fields, masks, provenance, time and vertical axes, and regular, affine, curvilinear, staggered, mesh, and point topologies are representable."
@@ -11,6 +14,10 @@ user_intent:
     - "NetCDF/CF is the first multidimensional proof because the supplied browser dataset library is dominated by NetCDF assets within the 100 MB product limit."
     - "GeoTIFF/COG terrain and overlays, raster and file contours, LAS/LAZ/COPC points, and NetCDF/Zarr animated fields share contracts rather than view-specific source branches."
     - "NetCDF time and pressure/altitude/depth sections plus NetCDF/Zarr scalar overlays, indexed animation, interpolation, flat-map, and globe behavior cover the non-vector earth.nullschool baseline."
+    - "Every renderer accepts layer-identified, source-independent batches and optional presentation style; no snow, ice, provider, or file-format branch appears in a view."
+    - "Scalar layer inspection, visibility, attribution metadata, and temporal/vertical selection are generic layer behaviors rather than a separate coverage service."
+    - "Time remains an explicit axis with indexed/fractional selection, adjacent-slice interpolation, animation, cancellation, and bounded prefetch; no historical data or archive discovery is added."
+    - "Viewport movement cancels stale detail and constraint work; constraint matching resumes once movement settles."
     - "Production vector decode/rotation and ITCZ/GOC/Gulf Stream particles are deferred until a released Fieldglass API exposes authoritative component frame and joint vector warp."
     - "Zarr physical time/vertical labels and sections are deferred until a released Fieldglass API exposes axis-only coordinate decode; dimension-name inference and host-side attribute parsing are prohibited."
     - "No scientific bytes are persisted in IndexedDB, Cache Storage, OPFS, or localStorage."
@@ -56,6 +63,7 @@ must_rewrite:
   - { path: src/views/cross-section.ts, reason: "Sections must select physical vertical coordinates and fields rather than only a fixed terrain transect." }
   - { path: src/service-worker.ts, reason: "The current generic cross-origin CacheStorage path persists scientific ranges and violates the explicit no-persistence contract." }
   - { path: src/main.ts, reason: "Minimal composition changes are required to connect generic field capabilities and field/time/level selection to the existing views; the unrelated shell remains frozen." }
+  - { path: src/common/viewport-requests.ts, reason: "Shared viewport request ownership must cancel moving-view detail work and debounce settled constraint matching without importing main-checkout code." }
   - { path: index.html, reason: "Only the minimal accessible field, time, level, animation, and layer controls required by the accepted vertical slices may be added." }
   - { path: package.json, reason: "Add benchmark commands and only decoder dependencies proven necessary for the required direct-browser formats." }
   - { path: test/terrain.test.ts, reason: "Preserve terrain behavior while adding contract, validation, cancellation, coordinate, cache-budget, and architecture assertions." }
@@ -82,6 +90,7 @@ defer_cleanup:
   - "Native volumetric rendering, offline converters, and unrelated application-shell modernization remain outside this goal."
   - "Implement production vector decode/rotation and atmospheric/ocean particles in the separate Fieldglass sprint; do not add a host parser, override, independently warped pair, or source-specific view branch."
   - "Implement Zarr physical time/vertical labels and sections in the Fieldglass sprint after axis-only coordinate decode is released; do not prefetch variable lines or infer dimension semantics."
+  - "Add historical catalogues, provider archive discovery, daily-availability products, or bundled observation data only under a separately authorized data-source goal."
 full_rewrite_reason: null
 implementation_rule: >
   Implement only must_rewrite plus new field-foundation and bounded fixture modules required by those rows.

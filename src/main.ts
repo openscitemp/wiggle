@@ -3,7 +3,8 @@ import "cesium/Build/Cesium/Widgets/widgets.css";
 import { CACHE_VERSION } from "./common/version.ts";
 import { connectData } from "./data/worker-client.ts";
 import type { SourceMetadata, TerrainModel } from "./data/protocols.ts";
-import type { ScientificFieldService } from "./fields/protocols.ts";
+import { scalarAt } from "./fields/coordinates.ts";
+import type { FieldLayer, ScientificFieldService } from "./fields/protocols.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "./domain/geo.ts";
 import { mountCacheReset, registerCacheWorker } from "./ui/cache-control.ts";
 import { duringLoad } from "./ui/loading.ts";
@@ -61,6 +62,7 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   let selection = landmarks[0];
   let inspection: { point: GeoPoint; reading?: Reading } | undefined;
   let profileRequest: Promise<void> | undefined;
+  let fieldLayer: FieldLayer | undefined;
   let frame = 0;
 
   const number = required<HTMLInputElement>("water-number");
@@ -82,10 +84,12 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
   const globe = new GlobeView(required("map-panel"), terrain, landmarks, select, duringLoad,
     (reached, resolutionArcSeconds) => setDetailLimit("globe", reached, resolutionArcSeconds));
   const section = new CrossSectionView(required<HTMLCanvasElement>("profile"), select);
-  const scientific = new ScientificLayerController(fields, () => mode, batch => {
-    flat.setField(mode === "flat" && batch?.kind !== "section" ? batch : undefined);
-    globe.setField(mode === "globe" && batch?.kind !== "section" ? batch : undefined);
-    section.setField(mode === "section" && batch?.kind === "section" ? batch : undefined);
+  const scientific = new ScientificLayerController(fields, () => mode, layer => {
+    fieldLayer = layer.batch ? layer : undefined;
+    flat.setField(mode === "flat" && layer.batch?.kind !== "section" ? layer : { id: layer.id });
+    globe.setField(mode === "globe" && layer.batch?.kind !== "section" ? layer : { id: layer.id });
+    section.setField(mode === "section" && layer.batch?.kind === "section" ? layer : { id: layer.id });
+    renderFieldReading();
   });
   const maps = { flat, globe };
   const updateWidgets = mountWidgetDock(required("widget-menu"), required("terrain-widgets"), redraw);
@@ -162,8 +166,21 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
     required("sample-clearance").textContent = clearance === 0
       ? "At the water level"
       : `${distance < 1 ? "<1" : distanceMetres.format(distance)} m ${clearance < 0 ? "below" : "above"} water`;
+    renderFieldReading();
     if (mode === "section") section.draw(waterLevel, longitude, elevation);
     else maps[mode].draw(waterLevel, selection);
+  }
+
+  function renderFieldReading(): void {
+    const fieldReading = required<HTMLElement>("field-reading-row");
+    const fieldBatch = fieldLayer?.batch;
+    fieldReading.hidden = fieldBatch?.kind !== "scalar";
+    if (fieldBatch?.kind === "scalar") {
+      const value = scalarAt(fieldBatch, selection.longitude, selection.latitude);
+      required("field-reading-name").textContent = fieldLayer?.metadata?.name ?? "Layer value";
+      required("field-reading").textContent = value === undefined ? "No data at this location"
+        : `${value.toLocaleString("en", { maximumFractionDigits: 3 })}${fieldBatch.units ? ` ${fieldBatch.units}` : ""}`;
+    }
   }
 
   function redraw(): void {
@@ -179,10 +196,13 @@ function start(terrain: TerrainModel, fields: ScientificFieldService): void {
 
   function changeView(next: ViewName): void {
     mode = next;
+    fieldLayer = undefined;
+    renderFieldReading();
     renderDetailLimit();
-    flat.setField(undefined);
-    globe.setField(undefined);
-    section.setField(undefined);
+    const cleared = { id: "interactive-field" };
+    flat.setField(cleared);
+    globe.setField(cleared);
+    section.setField(cleared);
     if (next === "section" && (selection.latitude !== ATLANTIC.latitude
       || selection.longitude < ATLANTIC.west || selection.longitude > ATLANTIC.east)) select(landmarks[0]);
     if (next === "section") {

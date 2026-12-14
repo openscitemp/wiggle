@@ -12,6 +12,12 @@ bindings:
     target: "load, match, sample, source-state, and cancel dispatcher"
     must_appear_in_target: true
     notes: "The target extends this dispatcher with field open/read/release operations and transferable output."
+  - type: convention
+    name: "Field time-axis selection"
+    source_loc: "src/fields/open.ts:144"
+    target: "FieldAxis role=time plus FieldReadRequest.indices"
+    must_appear_in_target: true
+    notes: "Time coordinates come only from authoritative dataset metadata; no archive/date catalogue is implied."
 runtime_config:
   - key: "maximum elevation-query cells"
     source_loc: "src/data/terrain-dataset.ts:40"
@@ -25,6 +31,12 @@ runtime_config:
     default_value: "32"
     must_appear_in_target: false
     notes: "Replace with one measured byte-bounded policy shared by decoders."
+  - key: "field render cache"
+    source_loc: "src/fields/open.ts:126"
+    source: code
+    default_value: "192 MiB and at most three batches"
+    must_appear_in_target: true
+    notes: "Covers two interpolation brackets plus one prefetch; close clears the cache and aborts outstanding prefetch."
   - key: "open GeoTIFF image cache"
     source_loc: "src/data/geotiff-adapter.ts:82"
     source: code

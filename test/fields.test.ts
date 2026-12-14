@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import initFieldglass from "@fieldglass/wasm/full";
 import { writeArrayBuffer } from "geotiff";
 import { beforeAll, test } from "vitest";
-import { advectVector, collocateStaggered, rotateGridVectors } from "../src/fields/coordinates.ts";
+import { advectVector, collocateStaggered, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
@@ -228,6 +228,18 @@ void test("GeoJSON and GeoTIFF use the shared dataset contract", async () => {
   await manager.close(opened.fieldId);
 });
 
+void test("generic scalar layers can be inspected without source-specific branches", () => {
+  const tile: ScalarTile = {
+    bounds: [-10, -5, 10, 5], generation: 1, height: 2, kind: "scalar", mask: Uint8Array.of(1, 0, 1, 1),
+    max: 4, min: 1, topology: { affine: [-10, 5, 20, -10], crs: "EPSG:4326", height: 2, kind: "regular", width: 2 },
+    values: Float32Array.of(1, 2, 3, 4), width: 2,
+  };
+  assert.equal(scalarAt(tile, -10, 5), 1);
+  assert.equal(scalarAt(tile, 10, 5), undefined);
+  assert.equal(scalarAt(tile, 10, -5), 4);
+  assert.equal(scalarAt(tile, 11, 0), undefined);
+});
+
 void test("projected and rotated GeoTIFFs use explicit coordinate mappers", async () => {
   const projected = writeArrayBuffer(Float32Array.from({ length: 9 }, (_, index) => index), {
     width: 3, height: 3, GTRasterTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857,
@@ -446,6 +458,8 @@ void test("scientific views depend on shared batches, not format decoders, and d
     const source = await readFile(new URL(`../src/views/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /fieldglass|shpjs|\bcopc\b|from "geotiff"/u);
     assert.doesNotMatch(source, /\.nc\b|\.zarr\b|\.tiff?\b|\.la[sz]\b|\.shp\b/u);
+    assert.doesNotMatch(source, /setSnow|SnowDataset|CoverageFrame/u);
+    assert.match(source, /FieldLayer/u);
   }
   const controller = await readFile(new URL("../src/ui/scientific-layer.ts", import.meta.url), "utf8");
   assert.doesNotMatch(controller, /metadata\.format|geojson|shapefile|\bcopc\b|\blas\b|\blaz\b|netcdf|zarr|geotiff/u);

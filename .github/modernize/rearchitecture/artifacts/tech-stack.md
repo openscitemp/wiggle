@@ -4,7 +4,7 @@
 
 - TypeScript 6.0.3 with strict checking, native ES modules, DOM/WebWorker libraries, and an ES2024 language library.
 - Vite emits browser code targeting ES2022 with a relative `./` base.
-- Browser platform APIs include Dedicated Worker, Service Worker, CacheStorage, Fetch, AbortSignal, transferable ArrayBuffers, ResizeObserver, requestAnimationFrame, and WebGL through visualization libraries.
+- Browser platform APIs include Dedicated Worker, Service Worker, CacheStorage, Fetch, AbortSignal/AbortSignal.any, transferable ArrayBuffers, ResizeObserver, requestAnimationFrame, and WebGL through visualization libraries.
 - `package.json` does not declare a Node engine. Build/test scripts require a Node runtime capable of the installed Vite 8, TypeScript 6, Vitest 5, Playwright 1.66, and `import.meta.dirname` usage.
 
 ## Runtime and build dependencies
@@ -48,4 +48,6 @@
 - OpenLayers, Cesium, and Chart.js are separate renderer lifecycles owned by imperative TypeScript classes.
 - The service worker persists application assets only; scientific GET/range responses bypass application CacheStorage.
 - The worker protocol carries terrain and scientific lifecycle operations, transferable typed arrays, cancellation, and typed scientific failures.
+- Field layers are application-owned DTOs over existing renderers; layer IDs, palette/opacity/interpolation style, visibility, inspection, and temporal axes require no new runtime dependency.
+- Temporal support is metadata/read/cache architecture only; no historical catalogue, observation archive, or added scientific asset ships in this scope.
 - No persistent database library, state framework, UI framework, WebGPU runtime, cross-origin-isolation configuration, or SharedArrayBuffer path exists.
