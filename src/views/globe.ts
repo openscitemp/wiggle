@@ -17,6 +17,24 @@ const HOME: GeoPoint = { longitude: -32, latitude: 19 };
 const HOME_HEIGHT = 2.7 * EARTH_RADIUS_M;
 const MIN_ZOOM_DISTANCE = 350;
 const METRES_PER_ARC_SECOND = 2 * Math.PI * EARTH_RADIUS_M / (360 * 3_600);
+const monochromeRamp = [[0, "#1a222b"], [0.5, "#778189"], [1, "#f1f3f4"]] as const;
+const waterRamp = [
+  [0, "#142947"], [0.38, "#216079"], [0.499, "#54bcba"],
+  [0.501, "#9cab7d"], [0.67, "#a37850"], [1, "#f0eadd"],
+] as const;
+
+function colorRamp(stops: readonly (readonly [number, string])[]): HTMLCanvasElement {
+  const ramp = document.createElement("canvas");
+  ramp.width = 2_048;
+  ramp.height = 1;
+  const context = ramp.getContext("2d");
+  if (!context) throw new Error("Canvas rendering is unavailable.");
+  const colors = context.createLinearGradient(0, 0, ramp.width, 0);
+  for (const [position, color] of stops) colors.addColorStop(position, color);
+  context.fillStyle = colors;
+  context.fillRect(0, 0, ramp.width, 1);
+  return ramp;
+}
 
 interface CityMarker {
   location: GeoPoint;
@@ -41,11 +59,12 @@ export class GlobeView {
   private minimumZoomResolution: number;
   private ready?: Promise<void>;
   private readonly requests = new ViewportRequests();
+  private ramps?: { monochrome: HTMLCanvasElement; water: HTMLCanvasElement };
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
   private transect?: Cesium.Polyline;
   private tilingScheme?: Cesium.GeographicTilingScheme;
-  private waterLevel = 0;
+  private waterLevel?: number;
   private widget?: Cesium.CesiumWidget;
 
   constructor(
@@ -62,7 +81,7 @@ export class GlobeView {
     this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
 
-  draw(waterLevel: number, selection: GeoPoint): void {
+  draw(waterLevel: number | undefined, selection: GeoPoint): void {
     this.waterLevel = waterLevel;
     this.selection = selection;
     if (!this.widget || !this.cesium || !this.sea || !this.transect) {
@@ -72,12 +91,15 @@ export class GlobeView {
       });
       return;
     }
-    this.sea.modelMatrix = this.cesium.Matrix4.fromUniformScale(EARTH_RADIUS_M + waterLevel * HEIGHT_SCALE);
+    const level = waterLevel ?? 0;
+    this.sea.show = waterLevel !== undefined;
+    this.sea.modelMatrix = this.cesium.Matrix4.fromUniformScale(EARTH_RADIUS_M + level * HEIGHT_SCALE);
     const palette = this.widget.scene.globe.material as unknown as {
-      uniforms: { maximumHeight: number; minimumHeight: number };
+      uniforms: { image: HTMLCanvasElement; maximumHeight: number; minimumHeight: number };
     };
-    palette.uniforms.minimumHeight = (waterLevel - 7_500) * HEIGHT_SCALE;
-    palette.uniforms.maximumHeight = (waterLevel + 7_500) * HEIGHT_SCALE;
+    if (this.ramps) palette.uniforms.image = waterLevel === undefined ? this.ramps.monochrome : this.ramps.water;
+    palette.uniforms.minimumHeight = (level - 7_500) * HEIGHT_SCALE;
+    palette.uniforms.maximumHeight = (level + 7_500) * HEIGHT_SCALE;
     for (const { location, marker } of this.cities) marker.position = this.surfacePoint(location);
     this.transect.positions = Array.from({ length: 101 }, (_, index) => this.surfacePoint({
       longitude: ATLANTIC.west + (ATLANTIC.east - ATLANTIC.west) * index / 100,
@@ -104,7 +126,7 @@ export class GlobeView {
           spacingArcSeconds: 0,
         }, request.signal);
         if (request.signal.aborted) return;
-        minimum += Math.max(frame.values[0] ?? 0, this.waterLevel, 0) * HEIGHT_SCALE;
+        minimum += Math.max(frame.values[0] ?? 0, this.waterLevel ?? 0, 0) * HEIGHT_SCALE;
       } catch (error) {
         if (request.signal.aborted) return;
         throw error;
@@ -136,7 +158,7 @@ export class GlobeView {
     if (!this.widget) return;
     const { camera, scene } = this.widget;
     const position = camera.positionCartographic;
-    const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
+    const ground = Math.max(0, (this.waterLevel ?? 0) * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
     const distance = Math.max(this.minimumZoomDistance, (position.height - ground) / factor);
     camera.zoomIn(position.height - Math.min(HOME_HEIGHT, ground + distance));
     this.detailLimit(distance <= this.minimumZoomDistance * 1.01, this.minimumZoomResolution);
@@ -310,23 +332,13 @@ export class GlobeView {
     globe.depthTestAgainstTerrain = true;
     globe.showGroundAtmosphere = false;
     scene.verticalExaggeration = HEIGHT_SCALE;
-    const ramp = document.createElement("canvas");
-    ramp.width = 2_048;
-    ramp.height = 1;
-    const context = ramp.getContext("2d");
-    if (!context) throw new Error("Canvas rendering is unavailable.");
-    const colors = context.createLinearGradient(0, 0, ramp.width, 0);
-    for (const [position, color] of [
-      [0, "#142947"], [0.38, "#216079"], [0.499, "#54bcba"],
-      [0.501, "#9cab7d"], [0.67, "#a37850"], [1, "#f0eadd"],
-    ] as const) colors.addColorStop(position, color);
-    context.fillStyle = colors;
-    context.fillRect(0, 0, ramp.width, 1);
-    globe.material = C.Material.fromType("ElevationRamp", { image: ramp });
+    this.ramps = { monochrome: colorRamp(monochromeRamp), water: colorRamp(waterRamp) };
+    globe.material = C.Material.fromType("ElevationRamp", { image: this.ramps.monochrome });
     scene.screenSpaceCameraController.minimumZoomDistance = MIN_ZOOM_DISTANCE;
     scene.screenSpaceCameraController.maximumZoomDistance = HOME_HEIGHT;
     this.sea = scene.primitives.add(new C.Primitive({
       asynchronous: false,
+      show: false,
       geometryInstances: new C.GeometryInstance({
         geometry: new C.EllipsoidGeometry({
           radii: new C.Cartesian3(1, 1, 1),
@@ -412,7 +424,8 @@ export class GlobeView {
 
   private surfacePoint({ longitude, latitude }: GeoPoint): Cesium.Cartesian3 {
     if (!this.cesium || !this.ellipsoid) throw new Error("Cesium is not initialized.");
-    const height = Math.max(this.waterLevel, this.terrain.elevationAt(longitude, latitude)) * HEIGHT_SCALE + 150;
+    const height = Math.max(this.waterLevel ?? Number.NEGATIVE_INFINITY,
+      this.terrain.elevationAt(longitude, latitude)) * HEIGHT_SCALE + 150;
     return this.cesium.Cartesian3.fromDegrees(longitude, latitude, height, this.ellipsoid);
   }
 
@@ -498,7 +511,7 @@ export class GlobeView {
       this.minimumZoomResolution = match.resolutionArcSeconds;
       scene.screenSpaceCameraController.minimumZoomDistance = this.minimumZoomDistance;
       const position = camera.positionCartographic;
-      const ground = Math.max(0, this.waterLevel * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
+      const ground = Math.max(0, (this.waterLevel ?? 0) * HEIGHT_SCALE, scene.globe.getHeight(position) ?? 0);
       let distance = position.height - ground;
       if (distance < this.minimumZoomDistance) {
         camera.zoomOut(this.minimumZoomDistance - distance);

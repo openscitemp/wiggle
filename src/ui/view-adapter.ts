@@ -5,7 +5,7 @@ import { CrossSectionView } from "../views/cross-section.ts";
 import { FlatMapView } from "../views/flat-map.ts";
 import { GlobeView } from "../views/globe.ts";
 import { duringLoad } from "./loading.ts";
-import { landmarks, type UiState } from "./ui-url.ts";
+import { activeWaterLevel, landmarks, type UiState } from "./ui-url.ts";
 
 export interface ViewSurfaces {
   flat: HTMLElement;
@@ -34,9 +34,10 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
     frame = 0;
     if (!latest) return;
     const { state, elevation } = latest;
+    const waterLevel = activeWaterLevel(state);
     try {
-      if (state.view === "section") section.draw(state.water, state.point.longitude, elevation);
-      else ({ flat, globe })[state.view].draw(state.water, state.point);
+      if (state.view === "section") section.draw(waterLevel, state.point.longitude, elevation);
+      else ({ flat, globe })[state.view].draw(waterLevel, state.point);
     } catch (error) {
       reportError(state.view, error);
     }

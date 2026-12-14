@@ -7,11 +7,10 @@ import { mountViews, type ViewCallbacks, type ViewSurfaces } from "./view-adapte
 export const sourceStatesKey = ["terrain-source-states"] as const;
 
 async function connectTerrainData() {
-  let bootstrapping = true;
   const { terrain, fields } = await connectData(
     new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI),
-    work => bootstrapping ? duringLoad(work) : work(() => undefined),
-  ).finally(() => { bootstrapping = false; });
+    duringLoad,
+  );
 
   function overviewReading(point: GeoPoint) {
     return { elevation: terrain.elevationAt(point.longitude, point.latitude), source: terrain.overview };

@@ -192,10 +192,11 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => Number.parseInt(document.querySelector("#loading-percent")?.textContent ?? "", 10) > 0);
-  assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
-  await page.waitForFunction(() => document.querySelector<HTMLElement>("#loading")?.hidden === true
-    && document.querySelector("#loading-percent")?.textContent === "100%");
+  await page.waitForFunction(() => document.querySelector("#status-bar")?.hasAttribute("data-loading") === true
+    && (document.querySelector<HTMLProgressElement>("#loading-progress")?.value ?? 0) > 0
+    && /^Loading data · \d+%$/u.test(document.querySelector("#loading-percent")?.textContent ?? ""));
+  await page.waitForFunction(() => document.querySelector<HTMLProgressElement>("#loading-progress")?.hidden === true
+    && document.querySelector("#loading-percent")?.textContent === "Ready");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
@@ -205,6 +206,7 @@ try {
   const inspect = menu.getByRole("checkbox", { name: "Inspect a location", exact: true });
   await inspect.press("Space");
   assert.equal(await inspect.isChecked(), true);
+  assert.equal(await page.locator("#water-coverage-row").count(), 0);
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
   await page.keyboard.press("Escape");
@@ -226,10 +228,15 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("water"), "9000");
 
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  const loading = page.getByRole("progressbar", { name: "Loading data" });
+  await loading.waitFor({ state: "hidden" });
+  const zoomLoading = page.waitForFunction(() => document.querySelector("#status-bar")?.hasAttribute("data-loading") === true
+    && /^Loading data · \d+%$/u.test(document.querySelector("#loading-percent")?.textContent ?? ""), undefined, { timeout: 5_000 });
   for (let index = 0; index < 30; index++) {
     await zoomIn.click();
     await settled(page);
   }
+  await zoomLoading;
   const detailLimit = page.locator("#detail-limit");
   await detailLimit.waitFor({ state: "visible" });
   assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
@@ -362,8 +369,9 @@ try {
   assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
   await page.keyboard.press("Escape");
   const dock = await page.locator("#terrain-widgets").boundingBox();
+  const statusBar = await page.locator("#status-bar").boundingBox();
   assert.equal(dock?.width, 390);
-  assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
+  assert.equal(dock === null ? 0 : dock.y + dock.height, statusBar?.y);
 
   const drawer = page.getByRole("button", { name: "Expand widgets" });
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);

@@ -41,6 +41,10 @@ export function widgetAvailable(widget: WidgetName, view: ViewName): boolean {
   return widget === "projection" ? view === "flat" : widget !== "navigation" || view !== "section";
 }
 
+export function activeWaterLevel(state: Pick<UiState, "water" | "widgets">): number | undefined {
+  return state.widgets.includes("water") ? state.water : undefined;
+}
+
 function finiteParam(params: URLSearchParams, key: string, fallback: number): number {
   const value = params.get(key);
   return value !== null && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : fallback;

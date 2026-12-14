@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { initialPoint, readUiState, uiUrl } from "../src/ui/ui-url.ts";
+import { activeWaterLevel, initialPoint, readUiState, uiUrl } from "../src/ui/ui-url.ts";
 
 void test("URL state validates coordinates, view, finite numbers and widget names", () => {
   const invalid = readUiState("?view=unknown&water=Infinity&lat=100&lon=20&projection=oops&widgets=field,unknown,field");
@@ -18,6 +18,11 @@ void test("catalog bounds apply to direct links", () => {
   const bounds = { minWaterLevel: -4000, maxWaterLevel: 4000 };
   const state = readUiState("?water=9000", bounds);
   assert.equal(state.water, 4000);
+});
+
+void test("sea level is inactive until the water tool is enabled", () => {
+  assert.equal(activeWaterLevel(readUiState("?water=25")), undefined);
+  assert.equal(activeWaterLevel(readUiState("?water=25&widgets=water")), 25);
 });
 
 void test("share links round-trip settings and widget order while preserving unrelated URL data", () => {

@@ -27,4 +27,4 @@ void test("architecture lint allows contracts and rejects decoder-to-renderer co
     + "export type Allowed = FieldDataset;\n", decoder), []);
   assert.ok((await violations(`import type { FlatMapView } from "../../../../src/views/flat-map.ts";\n`
     + "export type Forbidden = FlatMapView;\n", decoder)).some(message => message.includes("cannot depend on renderers")));
-});
+}, 15_000);

@@ -50,7 +50,7 @@ export class CrossSectionView {
     this.drawFields();
   }
 
-  draw(waterLevel: number, longitude: number, elevation: number): void {
+  draw(waterLevel: number | undefined, longitude: number, elevation: number): void {
     this.longitude = longitude;
     if (this.fields.size > 0) {
       this.drawFields();
@@ -61,7 +61,7 @@ export class CrossSectionView {
       data: {
         datasets: [
           { data: [], fill: "start", order: 2, backgroundColor: "#22617b", borderColor: "#87dae8", borderDash: [5, 5] },
-          { data: [], fill: "start", order: 1, backgroundColor: "#48443a", borderColor: "#c8bd8b" },
+          { data: [], fill: "start", order: 1, backgroundColor: "#4f5961", borderColor: "#d5dadd" },
           { data: [], pointRadius: 4, backgroundColor: "#ffefac", pointBorderWidth: 0 },
         ],
       },
@@ -96,7 +96,7 @@ export class CrossSectionView {
     });
     const [water, rock, chosen] = this.chart.data.datasets;
     if (!water || !rock || !chosen) throw new Error("The cross-section datasets are incomplete.");
-    water.data = [{ x: 0, y: waterLevel }, { x: SECTION_KM, y: waterLevel }];
+    water.data = waterLevel === undefined ? [] : [{ x: 0, y: waterLevel }, { x: SECTION_KM, y: waterLevel }];
     rock.data = this.rock;
     chosen.data = [{ x: distance(longitude), y: elevation }];
     this.chart.update("none");

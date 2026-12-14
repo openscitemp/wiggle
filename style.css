@@ -9,6 +9,7 @@
   --muted: #a5b5be;
   --accent: #a9e1cf;
   --edge: clamp(10px, 2vw, 22px);
+  --status-height: 26px;
   --tools-top: calc(var(--edge) + 50px);
 }
 
@@ -102,35 +103,34 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 #profile { cursor: crosshair; }
 
-.loading-indicator {
+.status-bar {
   position: absolute;
-  inset: 0 0 auto;
+  inset: auto 0 0;
   z-index: 4;
-  height: 34px;
+  display: flex;
+  align-items: center;
+  height: var(--status-height);
+  padding-inline: 10px;
+  color: #d8e0e3;
+  background: #162532;
+  border-top: 1px solid #405462;
+  box-shadow: 0 -2px 8px #0005;
   pointer-events: none;
 }
-#loading-progress {
-  height: 5px;
+.status-bar[data-loading] {
+  color: #fff;
+  background: linear-gradient(90deg,
+    #39776e 0 var(--loading-progress),
+    #162532 var(--loading-progress) 100%);
 }
-.loading-indicator output {
-  position: absolute;
-  top: var(--tools-top);
-  left: 50%;
-  min-width: 4.2ch;
-  padding: 3px 7px;
-  translate: -50% 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: #e7eeeb;
-  background: #101a23e8;
+.status-bar output {
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 
 .detail-limit {
   position: absolute;
-  inset: auto auto var(--edge) 50%;
+  inset: auto auto calc(var(--status-height) + var(--edge)) 50%;
   z-index: 2;
   translate: -50% 0;
   padding: 6px 10px;
@@ -232,7 +232,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   inset: var(--tools-top) var(--edge) auto auto;
   z-index: 2;
   width: min(310px, calc(100% - var(--edge) * 2));
-  max-height: calc(100% - var(--tools-top) - var(--edge));
+  max-height: calc(100% - var(--tools-top) - var(--edge) - var(--status-height));
   padding: 4px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -257,9 +257,9 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .field-axes output { grid-column: 2; color: var(--muted); font-size: 0.7rem; }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .detail-limit { bottom: 86px; }
+  .detail-limit { bottom: calc(86px + var(--status-height)); }
   .widget-dock {
-    inset: var(--tools-top) 0 0;
+    inset: var(--tools-top) 0 var(--status-height);
     width: auto;
     max-height: none;
     padding: 0;

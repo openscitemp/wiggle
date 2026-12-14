@@ -47,10 +47,14 @@ const worldOutline = new Polygon([[
 ]]).transform(GEOGRAPHIC, EQUAL_EARTH);
 
 const relative: ExpressionValue = ["-", ["band", 1], ["var", "water"]];
-const terrainColor: ExpressionValue = ["case", ["<", relative, 0],
+const waterColor: ExpressionValue = ["case", ["<", relative, 0],
   ["interpolate", ["linear"], relative, -7500, "#142947", -1800, "#216079", 0, "#54bcba"],
   ["interpolate", ["linear"], relative, 0, "#9cab7d", 2400, "#a37850", 6500, "#f0eadd"],
 ];
+const monochromeColor: ExpressionValue = ["interpolate", ["linear"], ["band", 1],
+  -7_500, "#1a222b", 0, "#778189", 6_500, "#f1f3f4",
+];
+const terrainColor: ExpressionValue = ["case", ["==", ["var", "waterEnabled"], 1], waterColor, monochromeColor];
 const sampleSpan: ExpressionValue = ["clamp", ["*", 2 * Math.SQRT2, ["resolution"], ["var", "metersPerUnit"]], 1, 1e8];
 const northwestSlope: ExpressionValue = ["/", ["-", ["band", 1, -1, -1], ["band", 1, 1, 1]], sampleSpan];
 const light: ExpressionValue = ["clamp", ["+", 235, ["*", 150, northwestSlope]], 150, 255];
@@ -83,7 +87,7 @@ export class FlatMapView {
   private readonly vectorCanvas: HTMLCanvasElement;
   private vectorFrame = 0;
   private readonly vectorParticles = new Map<string, VectorParticle[]>();
-  private waterLevel = 0;
+  private waterLevel?: number;
 
   constructor(
     target: HTMLElement,
@@ -106,7 +110,7 @@ export class FlatMapView {
     });
     this.relief = new WebGLTileLayer({
       source: overview,
-      style: { variables: { water: 0 }, color: terrainColor },
+      style: { variables: { water: 0, waterEnabled: 0 }, color: terrainColor },
     });
     const tileGrid = new TileGrid({
       extent: WORLD,
@@ -133,7 +137,7 @@ export class FlatMapView {
     this.detail = new WebGLTileLayer({
       source: detailSource,
       visible: false,
-      style: { variables: { water: 0, metersPerUnit: METERS_PER_DEGREE }, color: shadedTerrain },
+      style: { variables: { water: 0, waterEnabled: 0, metersPerUnit: METERS_PER_DEGREE }, color: shadedTerrain },
     });
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
@@ -372,12 +376,13 @@ export class FlatMapView {
     else this.requests.moving();
   }
 
-  draw(waterLevel: number, selection: GeoPoint): void {
+  draw(waterLevel: number | undefined, selection: GeoPoint): void {
     if (!Number.isFinite(this.fitResolution)) this.reset();
     if (this.waterLevel !== waterLevel) {
       this.waterLevel = waterLevel;
-      this.relief.updateStyleVariables({ water: waterLevel });
-      this.detail.updateStyleVariables({ water: waterLevel });
+      const variables = { water: waterLevel ?? 0, waterEnabled: waterLevel === undefined ? 0 : 1 };
+      this.relief.updateStyleVariables(variables);
+      this.detail.updateStyleVariables(variables);
     }
     this.selection.getGeometry()?.setCoordinates(transform(coordinates(selection), GEOGRAPHIC, this.projection));
   }

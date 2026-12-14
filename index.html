@@ -10,7 +10,12 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <footer id="status-bar" class="status-bar" data-loading style="--loading-progress: 0%">
+      <progress id="loading-progress" class="sr-only" aria-label="Loading data" max="100" value="0"></progress>
+      <output id="loading-percent" for="loading-progress" aria-hidden="true">Loading data · 0%</output>
+    </footer>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

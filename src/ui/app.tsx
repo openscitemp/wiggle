@@ -1,14 +1,15 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, FormControlLabel, LinearProgress, Paper, StyledEngineProvider, ThemeProvider, createTheme, useMediaQuery } from "@mui/material";
+import { Alert, Button, Checkbox, FormControlLabel, Paper, StyledEngineProvider, ThemeProvider, createTheme, useMediaQuery } from "@mui/material";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { clearCachesAndReload, registerCacheWorker } from "./cache-control.ts";
 import { ScientificLayers } from "./field-controls.tsx";
-import { duringLoad, loadingStore } from "./loading.ts";
+import { duringLoad } from "./loading.ts";
 import { changeView, connectHistory, createUiStore, toggleWidget, type UiStore } from "./state.ts";
-import { landmarks, widgetAvailable, widgetNames, type WidgetName } from "./ui-url.ts";
+import { activeWaterLevel, landmarks, widgetAvailable, widgetNames, type WidgetName } from "./ui-url.ts";
 import { createTerrainController, type TerrainController } from "./terrain-controller.ts";
 import { loadTerrainData, sourceStatesKey, type TerrainData, type TerrainSourceState } from "./terrain-data.ts";
+import { StatusBar } from "./status-bar.tsx";
 
 const theme = createTheme({
   palette: { mode: "dark", primary: { main: "#a9e1cf" }, background: { default: "#101820", paper: "#17222b" } },
@@ -26,14 +27,6 @@ const signedMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0, sig
 const distanceMetres = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 const resolutionText = (seconds: number): string => seconds < 60 ? `${seconds}″` : `${seconds / 60}′`;
 const coordinate = (value: number, negative: string, positive: string): string => `${Math.abs(value).toFixed(2)}° ${value < 0 ? negative : positive}`;
-
-function Loading() {
-  const { visible, percentage } = useStore(loadingStore);
-  return <div id="loading" className="loading-indicator" hidden={!visible}>
-    <LinearProgress id="loading-progress" aria-label="Loading data" variant="determinate" value={percentage} />
-    <output id="loading-percent" aria-hidden="true">{percentage}%</output>
-  </div>;
-}
 
 function CacheReset() {
   const reset = useMutation({ mutationFn: clearCachesAndReload });
@@ -152,8 +145,8 @@ function Inspector({ data, store, controller }: { data: TerrainData; store: UiSt
   const status = useStore(controller.status);
   const { elevation, source } = status.reading;
   const landmark = landmarks.indexOf(state.point);
-  const clearance = elevation - state.water;
-  const distance = Math.abs(clearance);
+  const waterLevel = activeWaterLevel(state);
+  const clearance = waterLevel === undefined ? undefined : elevation - waterLevel;
   return <>
     <label htmlFor="place" className="sr-only">Location</label>
     <select id="place" value={landmark < 0 ? "" : String(landmark)}
@@ -166,13 +159,15 @@ function Inspector({ data, store, controller }: { data: TerrainData; store: UiSt
       <div><dt id="sample-grid">Elevation ({resolutionText(source.arcSeconds)})</dt><dd id="sample-height">{signedMetres.format(elevation)} m</dd></div>
       <div><dt>Source</dt><dd className="source-reading"><a id="sample-source" href={source.citationUrl}>{source.name}</a>
         <span id="sample-surface" className="subtle" hidden={source.surface === undefined}>{source.surface}</span></dd></div>
-      <div><dt>Water coverage</dt><dd id="sample-status">{clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline"}</dd></div>
+      {clearance !== undefined && <div id="water-coverage-row"><dt>Water coverage</dt><dd id="sample-status">
+        {clearance < 0 ? "Submerged" : clearance > 0 ? "Exposed" : "Waterline"}
+      </dd></div>}
       {Object.entries(status.fieldReadings).map(([id, sample]) => <div key={id} id={`${id}-reading-row`}>
         <dt id={`${id}-reading-name`}>{sample.name}</dt><dd id={`${id}-reading`}>{sample.value}</dd>
       </div>)}
     </dl>
-    <p className="subtle" id="sample-clearance">{clearance === 0 ? "At the water level"
-      : `${distance < 1 ? "<1" : distanceMetres.format(distance)} m ${clearance < 0 ? "below" : "above"} water`}</p>
+    {clearance !== undefined && <p className="subtle" id="sample-clearance">{clearance === 0 ? "At the water level"
+      : `${Math.abs(clearance) < 1 ? "<1" : distanceMetres.format(Math.abs(clearance))} m ${clearance < 0 ? "below" : "above"} water`}</p>}
     <p className="subtle" id="sample-notice" hidden={source.notice === undefined}>{source.notice}</p>
     {status.readingError && <Alert severity="warning" action={<Button onClick={() => controller.sourcesChanged()}>Retry</Button>}>
       Detailed elevation unavailable. {status.readingError}
@@ -260,7 +255,7 @@ function TerrainApp({ data }: { data: TerrainData }) {
     <div id="section-panel" className="section-panel" hidden={state.view !== "section"}>
       <canvas ref={profile} id="profile" tabIndex={0} aria-label="Atlantic terrain profile along 35 degrees north. Click or use arrow keys to inspect the transect." />
     </div>
-    <Loading />
+    <StatusBar />
     <p id="detail-limit" className="detail-limit" role="status" aria-live="polite" hidden={!limit?.reached}>Maximum detail reached · {resolutionText(limit?.resolution ?? 0)}</p>
     <div id="error" className="view-error" hidden={!error}>
       {error && <Alert severity="error" action={state.view === "section" ? <Button onClick={() => controller.sourcesChanged()}>Retry</Button> : undefined}>
@@ -290,7 +285,7 @@ function Bootstrap() {
     return () => { active = false; };
   }, [attempt]);
   if (data) return <TerrainApp data={data} />;
-  return <main id="stage" className="stage" aria-label="Earth visualization"><Loading />
+  return <main id="stage" className="stage" aria-label="Earth visualization"><StatusBar />
     <div id="error" className="view-error" hidden={!error}>
       {error && <Alert severity="error" action={<Button onClick={() => { setError(undefined); setAttempt(attempt + 1); }}>Retry</Button>}>
         Wiggle could not open the Earth view. {error}
