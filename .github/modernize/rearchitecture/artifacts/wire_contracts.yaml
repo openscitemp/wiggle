@@ -1,4 +1,21 @@
 contracts:
+  - name: "Generic worker scenarios"
+    unit: terrain-worker-api
+    type: sdk
+    stability: may_change
+    source_loc: "src/scenarios/protocols.ts:1"
+    contract:
+      method: "openScenario/advanceScenario/resetScenario/closeScenario/cancel"
+      path: "DedicatedWorker postMessage"
+      request: "ScenarioDefinition with grid, model, numeric parameters and open-field forcing bindings; ScenarioStep with exact UTC hour, duration and selections"
+      response: "OpenScenarioResult or ScenarioResult with current date and transferable FieldBatch outputs"
+      error: "Typed field errors; aborted and reset generations cannot publish success"
+      auth: "existing page-to-worker capability"
+    target_contract:
+      method: "ScenarioService.open/advance/reset/close"
+      notes: "User-approved stateful simulation boundary. FieldDataset reads remain owned by ScientificFieldService; no model-specific renderer or scientific persistence. A checked candidate model is not evidence of a complete global forcing/model product."
+    semantic_divergence: []
+
   - name: "Static application page"
     unit: terrain-explorer-page
     type: file

@@ -43,7 +43,9 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
   readonly bounds: Bounds;
   readonly topology: FieldTopology;
   readonly axisAlignedGeographic: boolean;
+  readonly periodicColumns: number;
   private readonly determinant: number;
+  private readonly longitudeCenter: number;
 
   constructor(
     image: GeoTIFFImage,
@@ -51,6 +53,7 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     readonly crs: string,
     private readonly fromGeographic: Project,
     private readonly toGeographic: Project,
+    area = image.pixelIsArea(),
   ) {
     const [x0, xx, xy, y0, yx, yy] = matrix;
     this.determinant = xx * yy - xy * yx;
@@ -59,10 +62,13 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     }
     const width = image.getWidth();
     const height = image.getHeight();
+    this.longitudeCenter = this.sourceAt((width - (area ? 0 : 1)) / 2, (height - (area ? 0 : 1)) / 2)[0];
     this.topology = xy === 0 && yx === 0
       ? { affine: [x0, y0, xx, yy], crs, height, kind: "regular", width }
       : { crs, height, kind: "affine", transform: matrix, width };
     this.axisAlignedGeographic = crs === "EPSG:4326" && xy === 0 && yx === 0;
+    this.periodicColumns = this.axisAlignedGeographic && Math.abs(Math.abs(xx * width) - 360) < 1e-7 ? width
+      : this.axisAlignedGeographic && !area && Math.abs(Math.abs(xx * (width - 1)) - 360) < 1e-7 ? width - 1 : 0;
     const edges: [number, number][] = [];
     for (let step = 0; step <= 16; step++) {
       const fraction = step / 16;
@@ -86,15 +92,19 @@ export class GeoTiffCoordinateMapper implements CoordinateMapper {
     matrix[2] *= sy;
     matrix[5] *= sy;
     return new GeoTiffCoordinateMapper(image, matrix, projected.crs,
-      projected.fromGeographic, projected.toGeographic);
+      projected.fromGeographic, projected.toGeographic, reference.pixelIsArea());
   }
 
   pixelAt(longitude: number, latitude: number): [number, number] {
-    const [x, y] = this.fromGeographic([longitude, latitude]);
+    const [nativeX, y] = this.fromGeographic([longitude, latitude]);
+    const x = this.crs === "EPSG:4326"
+      ? this.longitudeCenter + ((nativeX - this.longitudeCenter + 180) % 360 + 360) % 360 - 180 : nativeX;
     const [x0, xx, xy, y0, yx, yy] = this.matrix;
     const dx = x - x0;
     const dy = y - y0;
-    return [(dx * yy - dy * xy) / this.determinant, (dy * xx - dx * yx) / this.determinant];
+    let column = (dx * yy - dy * xy) / this.determinant;
+    if (this.periodicColumns) column = (column % this.periodicColumns + this.periodicColumns) % this.periodicColumns;
+    return [column, (dy * xx - dx * yx) / this.determinant];
   }
 
   private sourceAt(column: number, row: number): [number, number] {
@@ -113,11 +123,19 @@ function atEdge(value: number, maximum: number): number {
   return Math.abs(value) < 1e-7 ? 0 : Math.abs(value - maximum) < 1e-7 ? maximum : value;
 }
 
+function samplePosition(value: number, maximum: number, area: boolean): number {
+  if (area && value >= -0.5 - 1e-7 && value <= maximum + 0.5 + 1e-7) return Math.max(0, Math.min(maximum, value));
+  return atEdge(value, maximum);
+}
+
 export class GeoTiffSampler implements FieldSampler {
   readonly mapper: GeoTiffCoordinateMapper;
 
   constructor(readonly image: GeoTIFFImage, private readonly zeroIsNoData = false, private readonly reference = image) {
     this.mapper = GeoTiffCoordinateMapper.create(image, reference);
+    if (image.getTileWidth() * image.getTileHeight() * image.getBytesPerPixel() > 128 * 1_024 * 1_024) {
+      throw new FieldError("size-limit", "A GeoTIFF decoded block exceeds the 128 MB transient block budget.");
+    }
   }
 
   async sampleBounds(
@@ -138,13 +156,15 @@ export class GeoTiffSampler implements FieldSampler {
     const columns = new Float64Array(separable ? width : width * height);
     const rows = new Float64Array(separable ? height : columns.length);
     const half = this.reference.pixelIsArea() ? 0.5 : 0;
+    const period = this.mapper.periodicColumns;
     let left = Number.POSITIVE_INFINITY;
     let top = Number.POSITIVE_INFINITY;
     let right = Number.NEGATIVE_INFINITY;
     let bottom = Number.NEGATIVE_INFINITY;
     if (separable) {
       for (let column = 0; column < width; column++) {
-        const value = this.mapper.pixelAt(longitudes[column] ?? 0, 0)[0] - half;
+        let value = this.mapper.pixelAt(longitudes[column] ?? 0, 0)[0] - half;
+        if (period) value = (value % period + period) % period;
         columns[column] = value;
         left = Math.min(left, value);
         right = Math.max(right, value);
@@ -192,30 +212,31 @@ export class GeoTiffSampler implements FieldSampler {
       }
       return { height, mask, values, width };
     }
-    if (this.image.getTileWidth() * this.image.getTileHeight() * this.image.getBytesPerPixel() > 64 * 1_024 * 1_024) {
-      throw new FieldError("size-limit", "A GeoTIFF decoded block exceeds the 64 MB transient block budget.");
-    }
     const raster = await this.image.readRasters({ window, samples: [sample], interleave: true, signal });
     if (Array.isArray(raster)) throw new FieldError("decode", "GeoTIFF interleaved raster decode failed.");
     const data = Float32Array.from(raster);
     const noData = this.reference.getGDALNoData();
+    const seam = period === imageWidth && right > imageWidth - 1 && window[0] > 0
+      ? await this.image.readRasters({ window: [0, window[1], 1, window[3]], samples: [sample], interleave: true, signal }) : undefined;
+    if (Array.isArray(seam)) throw new FieldError("decode", "GeoTIFF seam decode failed.");
     const rowWidth = (window[2] ?? 0) - (window[0] ?? 0);
     const read = (column: number, row: number): number => {
-      const value = data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
+      const value = column === 0 && seam ? Number(seam[row - window[1]])
+        : data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
       return value === undefined || value === noData || this.zeroIsNoData && value === 0 ? Number.NaN : value;
     };
     if (separable) {
       for (let row = 0; row < height; row++) {
-        const y = atEdge(rows[row] ?? -1, imageHeight - 1);
+        const y = samplePosition(rows[row] ?? -1, imageHeight - 1, half !== 0);
         if (y < 0 || y > imageHeight - 1) continue;
         const sourceRow = Math.floor(y);
         const south = Math.min(imageHeight - 1, sourceRow + 1);
         const ry = y - sourceRow;
         for (let column = 0; column < width; column++) {
-          const x = atEdge(columns[column] ?? -1, imageWidth - 1);
-          if (x < 0 || x > imageWidth - 1) continue;
+          const x = period ? columns[column] : samplePosition(columns[column] ?? -1, imageWidth - 1, half !== 0);
+          if (x < 0 || (!period && x > imageWidth - 1)) continue;
           const sourceColumn = Math.floor(x);
-          const east = Math.min(imageWidth - 1, sourceColumn + 1);
+          const east = period && sourceColumn + 1 === imageWidth ? 0 : Math.min(imageWidth - 1, sourceColumn + 1);
           const rx = x - sourceColumn;
           const northwest = read(sourceColumn, sourceRow);
           const northeast = rx === 0 ? northwest : read(east, sourceRow);
@@ -236,8 +257,8 @@ export class GeoTiffSampler implements FieldSampler {
       return { height, mask, values, width };
     }
     for (let index = 0; index < values.length; index++) {
-      const x = atEdge(columns[index] ?? -1, imageWidth - 1);
-      const y = atEdge(rows[index] ?? -1, imageHeight - 1);
+      const x = samplePosition(columns[index] ?? -1, imageWidth - 1, half !== 0);
+      const y = samplePosition(rows[index] ?? -1, imageHeight - 1, half !== 0);
       if (!Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > imageWidth - 1 || y > imageHeight - 1) continue;
       const value = bilinear(read, x, y, Math.min(imageWidth - 1, Math.floor(x) + 1),

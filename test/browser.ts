@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
-import { atmosphereOceanFixture } from "./scientific-fixtures.ts";
+import { atmosphereOceanFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
+import reference from "./snow17-reference.json" with { type: "json" };
+import type { WorkerOperations, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
@@ -114,6 +116,60 @@ function settled(page: Page): Promise<unknown> {
   return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+async function scenarioWorker(page: Page): Promise<void> {
+  const workerFile = (await readdir(resolve(root, "assets"))).find(name => /^worker-.*\.js$/u.test(name));
+  assert.ok(workerFile);
+  const names = ["scf", "mfmax", "mfmin", "uadj", "si", "nmf", "tipm", "mbase", "pxtemp", "plwhc", "daygm",
+    ...Array.from({ length: 11 }, (_, index) => `adc${index + 1}`)];
+  const result = await page.evaluate(async ({ url, bytes, parameters }) => {
+    const worker = new Worker(url, { type: "module" });
+    let nextId = 0;
+    const pending = new Map<number, (error: Error | null, result?: unknown) => void>();
+    worker.addEventListener("message", (event: MessageEvent<WorkerResponse>) => {
+      const response = event.data;
+      if ("progress" in response) return;
+      pending.get(response.id)?.(response.ok ? null : new Error(response.error.message), response.ok ? response.result : undefined);
+    });
+    worker.addEventListener("error", event => {
+      for (const finish of pending.values()) finish(new Error(event.message));
+    });
+    function request<Operation extends keyof WorkerOperations>(operation: Operation,
+      args: WorkerOperations[Operation]["arguments"]): Promise<WorkerOperations[Operation]["result"]> {
+      return new Promise((resolve, reject) => {
+        const id = ++nextId;
+        const timer = setTimeout(() => pending.get(id)?.(new Error("Scenario worker timeout")), 10_000);
+        pending.set(id, (error, result) => {
+          clearTimeout(timer);
+          pending.delete(id);
+          if (error) reject(error);
+          else resolve(result as WorkerOperations[Operation]["result"]);
+        });
+        worker.postMessage({ id, operation, arguments: args });
+      });
+    }
+    try {
+      const field = await request("openField", [{ kind: "file", name: "forcing.nc", bytes: Uint8Array.from(bytes).buffer }]);
+      const scenario = await request("openScenario", [{ model: "snow17", parameters,
+        grid: { bounds: [0, 50, 1, 51], width: 2, height: 2 }, inputs: Object.fromEntries(field.metadata.variables.map(variable =>
+          [variable.name, { field, selection: { variableId: variable.id } }])) }]);
+      const first = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 24 }]);
+      const second = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-02T00:00:00Z", hours: 24,
+        selections: { temperature: { variableId: field.metadata.variables.find(variable => variable.name === "temperature")?.id, indices: { time: 1 } },
+          precipitation: { variableId: field.metadata.variables.find(variable => variable.name === "precipitation")?.id, indices: { time: 1 } } } }]);
+      await request("resetScenario", [scenario.scenarioId]);
+      const reset = await request("advanceScenario", [scenario.scenarioId, { date: "2026-01-01T00:00:00Z", hours: 24 }]);
+      await request("closeScenario", [scenario.scenarioId]);
+      await request("closeField", [field.fieldId]);
+      const values = [first, second, reset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
+      return { values, mask: first.outputs.swe.kind === "scalar" ? [...first.outputs.swe.mask] : [], provenance: scenario.metadata.provenance.length };
+    } finally { worker.terminate(); }
+  }, { url: `http://127.0.0.1:${address.port}/wiggle/assets/${workerFile}`,
+    bytes: [...scenarioForcingFixture()], parameters: Object.fromEntries(names.map((name, index) => [name, reference.parameters[index]])) });
+  assert.deepEqual(result.values, [10, 20, 10]);
+  assert.equal(result.mask.filter(value => value === 1).length, 3);
+  assert.ok(result.provenance > 0);
+}
+
 async function chooseView(page: Page, name: string): Promise<void> {
   const button = page.getByRole("button", { name, exact: true });
   await button.click();
@@ -143,17 +199,20 @@ page.on("console", message => {
 
 try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent !== "0%");
+  await page.waitForFunction(() => Number.parseInt(document.querySelector("#loading-percent")?.textContent ?? "", 10) > 0);
   assert.match(await page.locator("#loading-percent").innerText(), /^\d+%$/u);
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#loading")?.hidden === true
     && document.querySelector("#loading-percent")?.textContent === "100%");
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
+  await scenarioWorker(page);
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
-  await menu.getByRole("checkbox", { name: "Inspect a location", exact: true }).check();
+  const inspect = menu.getByRole("checkbox", { name: "Inspect a location", exact: true });
+  await inspect.press("Space");
+  assert.equal(await inspect.isChecked(), true);
   await menu.getByRole("checkbox", { name: "Water level", exact: true }).check();
   await menu.getByRole("checkbox", { name: "Map navigation", exact: true }).check();
   await page.keyboard.press("Escape");
@@ -161,14 +220,18 @@ try {
     widgets => widgets.map(widget => widget.id),
   ), ["inspect-widget", "water-widget", "navigation-widget"]);
   const sourceToggle = page.locator("#source-controls").getByRole("checkbox", { name: /Test global terrain/u });
-  await sourceToggle.uncheck();
-  await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
-  await sourceToggle.check();
   await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
+  await sourceToggle.click();
+  await page.locator("#source-controls").getByText("Disabled", { exact: true }).waitFor();
+  assert.equal(await sourceToggle.isChecked(), false);
+  await sourceToggle.click();
+  await page.locator("#source-controls").getByText("Enabled", { exact: true }).waitFor();
+  assert.equal(await sourceToggle.isChecked(), true);
   assert.equal(await page.locator("#sample-source").innerText(), "Test global terrain");
   await page.getByLabel("Water level in metres").fill("9000");
   await page.getByLabel("Water level in metres").press("Tab");
-  await page.locator("#sample-status").getByText("Submerged", { exact: true }).waitFor();
+  await page.locator("#sample-status").filter({ hasText: /^Submerged$/u }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("water"), "9000");
 
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let index = 0; index < 30; index++) {
@@ -187,6 +250,9 @@ try {
   await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
+  const rendered = /(\d+)×(\d+) rendered/u.exec(await page.locator("#field-status").innerText());
+  const display = await page.locator("#flat-map").evaluate(element => [element.clientWidth * devicePixelRatio, element.clientHeight * devicePixelRatio]);
+  assert.deepEqual(rendered?.slice(1).map(Number), display.map(Math.floor));
   assert.equal(await page.locator("#field-axes input[name=time]").count(), 1);
   assert.equal(await page.locator("#field-vector").isHidden(), true);
   assert.equal(await page.locator('label[for="field-vector"]').isHidden(), true);
@@ -194,15 +260,18 @@ try {
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.locator("#field-reading-row").waitFor({ state: "visible" });
   assert.match(await page.locator("#field-reading-name").innerText(), /native grid/u);
-  await page.locator("#field-reading").getByText(/K$/u).waitFor();
+  await page.waitForFunction(() => (document.querySelector("#field-reading")?.textContent ?? "").endsWith("K"));
+  assert.match(await page.locator("#field-reading").innerText(), /K$/u);
+  await page.getByLabel("Opacity", { exact: true }).fill("0.45");
   await page.getByLabel("Visible", { exact: true }).uncheck();
   await page.locator("#field-reading-row").waitFor({ state: "hidden" });
   await page.getByLabel("Visible", { exact: true }).check();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   const timeControl = page.locator("#field-axes input[name=time]");
+  assert.equal(await page.getByLabel("Opacity", { exact: true }).inputValue(), "0.45");
   const firstTime = await timeControl.inputValue();
   await page.getByLabel("Animate time", { exact: true }).check();
-  await page.waitForTimeout(900);
+  await page.waitForFunction(initial => document.querySelector<HTMLInputElement>("#field-axes input[name=time]")?.value !== initial, firstTime);
   assert.notEqual(await timeControl.inputValue(), firstTime);
   const animation = await page.evaluate(durationMs => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
     const samples: number[] = [];
@@ -224,7 +293,9 @@ try {
     assert.ok(animation.p95Ms <= 33, `animated field p95 frame time was ${animation.p95Ms} ms`);
   }
   await page.getByLabel("Animate time", { exact: true }).uncheck();
+  await timeControl.fill("1");
   await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
+  assert.equal(await timeControl.inputValue(), "1");
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   await page.getByLabel("Contours", { exact: true }).check();
@@ -234,6 +305,7 @@ try {
   await page.locator("#field-status").getByText(/section/u).waitFor();
   await page.locator("#profile").waitFor({ state: "visible" });
   await chooseView(page, "Flat map");
+  assert.equal(await timeControl.inputValue(), "1");
   await page.locator("#field-file").setInputFiles([]);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/missing.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
@@ -244,11 +316,15 @@ try {
   assert.equal(await page.locator("#field-provenance").isHidden(), true);
   missingMetadata.resolve();
   await page.locator("#field-status").getByText(/Expected Zarr/u).waitFor();
+  assert.equal(await page.locator("#field-status").getAttribute("role"), "alert");
   await chooseView(page, "Flat map");
   assert.equal(await page.locator("#error").isHidden(), true);
   assert.match(await page.locator("#field-status").innerText(), /Expected Zarr/u);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
+  await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();
+  assert.equal(await page.locator("#error").isHidden(), true);
+  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
   assert.equal(await page.locator("#field-source").getAttribute("href"),
     `http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
@@ -288,6 +364,14 @@ try {
   await chooseView(page, "Flat map");
   await chooseView(page, "Globe");
 
+  await page.goBack();
+  await page.locator("#flat-map").waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("view"), false);
+  await page.goForward();
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.locator("#globe-surface canvas").count(), 1);
+  assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
@@ -296,9 +380,17 @@ try {
   assert.equal(dock?.width, 390);
   assert.equal(dock === null ? 0 : dock.y + dock.height, 844);
 
+  const drawer = page.getByRole("button", { name: "Expand widgets" });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);
+  await drawer.press("Enter");
+  await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
+  await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
+
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
   expectedOfflineFailure = true;
   await page.context().setOffline(true);
@@ -316,9 +408,6 @@ try {
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
-} catch (error) {
-  throw new Error(`Browser flow failed with field status: ${await page.locator("#field-status").textContent()}\n${errors.join("\n")}`,
-    { cause: error });
 } finally {
   await browser.close();
   await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));

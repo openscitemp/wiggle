@@ -51,12 +51,16 @@ export class GeoTiffFieldDataset implements FieldDataset {
     };
   }
 
-  static async open(source: FieldSource): Promise<GeoTiffFieldDataset> {
+  static async open(source: FieldSource, signal?: AbortSignal): Promise<GeoTiffFieldDataset> {
+    let tiff: GeoTIFF | undefined;
     try {
-      const tiff = source.kind === "file" ? await fromArrayBuffer(source.bytes) : await fromUrl(source.url, { cacheSize: 32 });
+      tiff = source.kind === "file" ? await fromArrayBuffer(source.bytes, signal) : await fromUrl(source.url, { cacheSize: 32 }, signal);
       const image = await tiff.getImage();
+      signal?.throwIfAborted();
       return new GeoTiffFieldDataset(tiff, image, source.kind === "file" ? source.name : source.url);
     } catch (error) {
+      await tiff?.close();
+      signal?.throwIfAborted();
       if (error instanceof FieldError) throw error;
       throw new FieldError("decode", `GeoTIFF could not be opened: ${String(error)}`);
     }
@@ -69,7 +73,9 @@ export class GeoTiffFieldDataset implements FieldDataset {
   async probe(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
     signal?.throwIfAborted();
     const [x, y] = this.sampler.mapper.pixelAt(request.longitude, request.latitude);
-    const column = this.image.pixelIsArea() ? Math.floor(x) : Math.round(x);
+    const nativeColumn = this.image.pixelIsArea() ? Math.floor(x) : Math.round(x);
+    const period = this.sampler.mapper.periodicColumns;
+    const column = period ? nativeColumn % period : nativeColumn;
     const row = this.image.pixelIsArea() ? Math.floor(y) : Math.round(y);
     if (!Number.isFinite(column) || !Number.isFinite(row)
       || column < 0 || row < 0 || column >= this.image.getWidth() || row >= this.image.getHeight()) return { value: null };
@@ -77,6 +83,7 @@ export class GeoTiffFieldDataset implements FieldDataset {
       interleave: true, samples: [band(request.variableId, this.image.getSamplesPerPixel())], signal,
       window: [column, row, column + 1, row + 1],
     });
+    signal?.throwIfAborted();
     const value = Number(values[0]);
     return { column, row, value: Number.isFinite(value) && value !== this.image.getGDALNoData() ? value : null };
   }
@@ -118,7 +125,11 @@ export class GeoTiffFieldDataset implements FieldDataset {
     const center = this.sampler.mapper.pixelAt((west + east) / 2, (south + north) / 2);
     const next = this.sampler.mapper.pixelAt((west + east) / 2 + (east - west) / Math.max(1, width - 1),
       (south + north) / 2 + (north - south) / Math.max(1, height - 1));
-    const target = Math.min(Math.abs(next[0] - center[0]), Math.abs(next[1] - center[1]));
+    const topology = this.sampler.mapper.topology;
+    const target = this.sampler.mapper.axisAlignedGeographic && topology.kind === "regular"
+      ? Math.min(Math.abs((east - west) / Math.max(1, width - 1) / topology.affine[2]),
+        Math.abs((north - south) / Math.max(1, height - 1) / topology.affine[3]))
+      : Math.min(Math.abs(next[0] - center[0]), Math.abs(next[1] - center[1]));
     this.overviews ??= (async () => {
       const samplers = [this.sampler];
       for (let index = 1, count = await this.tiff.getImageCount(); index < count; index++) {

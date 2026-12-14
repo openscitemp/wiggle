@@ -25,7 +25,9 @@ units:
       - module: worker-wire-contract
         used_fields: [TerrainBootstrap, WorkerOperations, WorkerResponse]
       - module: scientific-field-contracts
-        used_fields: [FieldAxis, FieldMetadata, FieldBatch, FieldLayer, FieldLayerStyle, ScientificFieldService]
+        used_fields: [FieldAxis, FieldMetadata, FieldBatch, FieldLayer, FieldLayerStyle, FieldProbe, FieldProbeRequest, FieldViewport, ScientificFieldService]
+      - module: scientific-scenario-contracts
+        used_fields: [ScenarioService, ScenarioDefinition, ScenarioStep, ScenarioResult]
       - module: viewport-request-lifecycle
         used_fields: [ViewportRequests]
       - module: cache-version
@@ -63,7 +65,9 @@ units:
       - module: worker-wire-contract
         used_fields: [TerrainBootstrap, WorkerOperations, WorkerRequest, WorkerResponse]
       - module: scientific-field-contracts
-        used_fields: [FieldAxis, FieldMetadata, FieldReadRequest, FieldBatch, ScientificFieldService]
+        used_fields: [FieldAxis, FieldMetadata, FieldReadRequest, FieldProbe, FieldProbeRequest, FieldBatch, ScientificFieldService]
+      - module: scientific-scenario-contracts
+        used_fields: [ScenarioService, ScenarioDefinition, ScenarioStep, ScenarioResult, ScenarioModel]
 
   - name: offline-fetch-handler
     trigger: handler

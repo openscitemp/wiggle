@@ -93,6 +93,9 @@ modules:
       - { name: FieldAxis, type: "FieldAxis" }
       - { name: FieldMetadata, type: "FieldMetadata" }
       - { name: FieldReadRequest, type: "FieldReadRequest" }
+      - { name: FieldProbeRequest, type: "FieldProbeRequest" }
+      - { name: FieldProbe, type: "FieldProbe" }
+      - { name: FieldViewport, type: "FieldViewport" }
       - { name: FieldBatch, type: "FieldBatch" }
       - { name: FieldLayer, type: "FieldLayer" }
       - { name: FieldLayerStyle, type: "FieldLayerStyle" }
@@ -101,6 +104,21 @@ modules:
     split_candidate: false
     migration_strategy: copy
     notes: "Worker datasets own source/axis/read semantics; page controllers and all renderers consume only normalized metadata, layer IDs/styles, and transferable batch unions."
+
+  - name: scientific-scenario-contracts
+    kind: dto
+    source_loc: "src/scenarios/protocols.ts:1"
+    used_by_units: [terrain-explorer-page, terrain-worker-api]
+    fields:
+      - { name: ScenarioService, type: "ScenarioService" }
+      - { name: ScenarioDefinition, type: "ScenarioDefinition" }
+      - { name: ScenarioStep, type: "ScenarioStep" }
+      - { name: ScenarioResult, type: "ScenarioResult" }
+      - { name: ScenarioModel, type: "ScenarioModel" }
+    god_class: false
+    split_candidate: false
+    migration_strategy: copy
+    notes: "User-approved worker state lifecycle. Inputs reference existing field reads; outputs use existing FieldBatch values. Model state and forcing never persist in browser storage."
 
   - name: viewport-request-lifecycle
     kind: utility

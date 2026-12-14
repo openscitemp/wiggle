@@ -104,7 +104,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
   if (source.kind === "url" && (name.endsWith(".zarr") || name.endsWith(".zarr/"))) {
     return ZarrDataset.open(source.url, signal);
   }
-  if (name.endsWith(".tif") || name.endsWith(".tiff")) return GeoTiffFieldDataset.open(source);
+  if (name.endsWith(".tif") || name.endsWith(".tiff")) return GeoTiffFieldDataset.open(source, signal);
   const bytes = await openByteSource(source, signal);
   if (name.endsWith(".geojson")) return openGeoJson(bytes, signal);
   if (name.endsWith(".zip")) return openShapefile(bytes, signal);
@@ -115,7 +115,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
     return FieldglassDataset.open(bytes, signal);
   }
   const signature = magic(await bytes.read(0, Math.min(16, bytes.size), signal));
-  if (signature === "geotiff") return GeoTiffFieldDataset.open(source);
+  if (signature === "geotiff") return GeoTiffFieldDataset.open(source, signal);
   if (signature === "netcdf") return FieldglassDataset.open(bytes, signal);
   if (signature === "las") return LasDataset.open(bytes, "las", signal);
   if (signature === "zip") return openShapefile(bytes, signal);

@@ -250,6 +250,10 @@ void test("viewport reads preserve display detail, split the date line and bound
   assert.deepEqual(split.map(part => part.width), [600, 1200]);
   const [large] = viewportRequests({ bounds: [[-180, -90, 180, 90]], height: 8000, width: 16000 });
   assert.ok((large.width ?? 0) * (large.height ?? 0) <= 4_194_304);
+  for (const [width, height] of [[1e9, 1], [1, 1e9]]) {
+    const parts = viewportRequests({ bounds: [[170, -10, 180, 10], [-180, -10, -160, 10]], width, height });
+    assert.ok(parts.reduce((cells, part) => cells + (part.width ?? 0) * (part.height ?? 0), 0) <= 4_194_304);
+  }
   assert.throws(() => viewportRequests({ bounds: [[170, -10, -170, 10]], height: 600, width: 1800 }), /ordered/u);
 });
 
@@ -257,10 +261,12 @@ void test("native GeoTIFF inspection retains a cell erased by overview sampling"
   const values = new Float32Array(256 * 128);
   values[64 * 256 + 128] = 12345;
   const manager = new ScientificFieldManager();
-  const opened = await manager.open({ kind: "file", name: "native.tif", bytes: writeArrayBuffer(values, {
+  const file = new Uint8Array(MAX_LOCAL_FILE_BYTES);
+  file.set(new Uint8Array(writeArrayBuffer(values, {
     width: 256, height: 128, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
     ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, -128, 64, 0],
-  }) });
+  })));
+  const opened = await manager.open({ kind: "file", name: "native.tif", bytes: file.buffer });
   const overview = await manager.read(opened.fieldId, { bounds: [-127.5, -63.5, 127.5, 63.5], width: 2, height: 2 });
   assert.ok(overview.kind === "scalar" && overview.values.every(value => value === 0));
   assert.deepEqual(await manager.probe(opened.fieldId, { longitude: 0.5, latitude: -0.5 }), { column: 128, row: 64, value: 12345 });
@@ -292,6 +298,40 @@ void test("large GeoTIFF sampling splits native decode windows and honors cancel
   await tiff.close();
 });
 
+void test("geographic rasters wrap at their own longitude seam and retain PixelIsArea edge coverage", async () => {
+  const manager = new ScientificFieldManager();
+  for (const west of [170, 0]) {
+    const scale = west === 0 ? 180 : 10;
+    const opened = await manager.open({ kind: "file", name: "longitude.tif", bytes: writeArrayBuffer(Float32Array.of(11, 22, 33, 44), {
+      width: 2, height: 2, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [scale, 1, 0], ModelTiepoint: [0, 0, 0, west, 1, 0],
+    }) });
+    const longitude = west === 0 ? -90 : -175;
+    assert.equal((await manager.probe(opened.fieldId, { longitude, latitude: 0.5 })).value, 22);
+    const tile = await manager.read(opened.fieldId, { bounds: west === 0 ? [-180, -1, 180, 1] : [170, -1, 180, 1], width: 5, height: 3 });
+    assert.ok(tile.kind === "scalar" && tile.mask.every(value => value === 1));
+    if (west === 170) assert.equal(tile.values[0], 11);
+    await manager.close(opened.fieldId);
+  }
+});
+
+void test("periodic PixelIsPoint rasters interpolate across the source seam with and without duplicate endpoints", async () => {
+  const manager = new ScientificFieldManager();
+  for (const dx of [90, 120]) {
+    const row = [11, 22, 33, dx === 120 ? 11 : 44];
+    const opened = await manager.open({ kind: "file", name: "periodic.tif", bytes: writeArrayBuffer(Float32Array.from([...row, ...row]), {
+      width: 4, height: 2, GTRasterTypeGeoKey: 2, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [dx, 1, 0], ModelTiepoint: [0, 0, 0, 0, 1, 0],
+    }) });
+    assert.equal((await manager.probe(opened.fieldId, { longitude: -1, latitude: 1 })).value, 11);
+    const tile = await manager.read(opened.fieldId, { bounds: [-2, 0, -1, 1], width: 2, height: 2 });
+    assert.ok(tile.kind === "scalar" && tile.mask.every(value => value === 1));
+    const expected = dx === 90 ? 11 + 33 / 90 : 11 + 22 / 120;
+    assert.ok(Math.abs(tile.values[1] - expected) < 0.0001);
+    await manager.close(opened.fieldId);
+  }
+});
+
 void test("Zarr windows share bounded encoded chunks and isolate overlapping reads", async () => {
   const requests: string[] = [];
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(url => {
@@ -311,8 +351,8 @@ void test("Zarr windows share bounded encoded chunks and isolate overlapping rea
     assert.equal(second.values[0], 289);
     await dataset.read({ ...request, indices: { time: 0 } }, 3);
     assert.equal(requests.filter(key => key === "air_temperature/0.0.0.0").length, 1);
-    const offGrid = await dataset.read({ ...request, bounds: [1, -1, 2, 1] }, 4);
-    assert.ok(offGrid.kind === "scalar" && offGrid.mask.every(value => value === 0));
+    await assert.rejects(dataset.read({ ...request, bounds: [1, -1, 2, 1] }, 4), /interpolation-aware window/u);
+    await assert.rejects(dataset.read({ ...request, bounds: [-80, 34.5, 0, 35.5] }, 4), /interpolation-aware window/u);
     dataset.close();
     await assert.rejects(dataset.read(request, 5));
   } finally { fetch.mockRestore(); }

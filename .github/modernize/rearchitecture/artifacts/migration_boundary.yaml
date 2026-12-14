@@ -1,4 +1,5 @@
 user_intent:
+  approved_amendment: "2026-12-14: implement native viewport/probe paths and a generic worker ScenarioService for model state, forcing bindings, parameters, advance/reset and FieldBatch output. ScientificFieldService retains data reads. A candidate adapter does not complete the global snow/ice goal. See native-raster-and-scenarios.md for pending Fieldglass planning and ice-scope decisions."
   raw_request: >-
     Build a more powerful direct-browser scientific-field foundation, then deliver optimized raster,
     contours, point clouds, and time/vertical scalar visualization without offline preprocessing or

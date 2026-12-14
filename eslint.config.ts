@@ -1,4 +1,5 @@
 import eslint from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -6,6 +7,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
+  { files: ["src/**/*.tsx"], ...reactHooks.configs.flat.recommended },
   {
     languageOptions: {
       parserOptions: {
@@ -21,7 +23,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/src/views/**/*.ts", "**/src/ui/**/*.ts"],
+    files: ["**/src/views/**/*.ts", "**/src/ui/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
         paths: ["@fieldglass/wasm/full", "copc", "geotiff", "shpjs"].map(name => ({
@@ -29,7 +31,7 @@ export default tseslint.config(
         })),
         patterns: [{
           group: ["**/fields/fieldglass.ts", "**/fields/features.ts", "**/fields/geotiff.ts",
-            "**/fields/open.ts", "**/fields/points.ts"],
+            "**/fields/open.ts", "**/fields/points.ts", "**/scenarios/service.ts", "**/scenarios/snow17.ts"],
           message: "Views and UI consume shared field batches, never source decoders.",
         }],
       }],
@@ -37,7 +39,7 @@ export default tseslint.config(
   },
   {
     files: ["**/src/fields/fieldglass.ts", "**/src/fields/features.ts", "**/src/fields/geotiff.ts",
-      "**/src/fields/points.ts"],
+      "**/src/fields/points.ts", "**/src/scenarios/**/*.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [{
         group: ["**/views/**", "**/ui/**"],

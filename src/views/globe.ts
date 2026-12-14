@@ -23,23 +23,20 @@ interface CityMarker {
   marker: Cesium.PointPrimitive;
 }
 
-function required<ElementType extends Element>(parent: ParentNode, selector: string): ElementType {
-  const element = parent.querySelector<ElementType>(selector);
-  if (!element) throw new Error(`Missing globe element: ${selector}`);
-  return element;
-}
-
 export class GlobeView {
+  private active = false;
+  private disposed = false;
+  private readonly events = new AbortController();
+  private focusRequest?: AbortController;
+  private pendingFocus = false;
   private center: GeoPoint = HOME;
   private cesium?: typeof Cesium;
   private cities: CityMarker[] = [];
   private ellipsoid?: Cesium.Ellipsoid;
-  private readonly error: HTMLElement;
   private readonly fields = new Map<string, FieldLayer>();
   private readonly fieldLayers = new Map<string, Cesium.PrimitiveCollection>();
   private readonly fieldScalars = new Map<string, Cesium.EllipsoidSurfaceAppearance>();
   private readonly fieldVectorFrames = new Map<string, number>();
-  private readonly marker: HTMLElement;
   private minimumZoomDistance = MIN_ZOOM_DISTANCE;
   private minimumZoomResolution: number;
   private ready?: Promise<void>;
@@ -52,16 +49,17 @@ export class GlobeView {
   private widget?: Cesium.CesiumWidget;
 
   constructor(
-    private readonly target: HTMLElement,
+    private readonly surface: HTMLElement,
+    private readonly marker: HTMLElement,
     private readonly terrain: TerrainModel,
     private readonly landmarks: GeoPoint[],
     private readonly select: (point: GeoPoint) => void,
     private readonly track: LoadTracker,
     private readonly detailLimit: (reached: boolean, resolutionArcSeconds: number) => void,
+    private readonly reportError: (error: unknown) => void,
+    private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
   ) {
-    this.marker = required(target, "#globe-marker");
-    this.error = required(target, "#globe-error");
     this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
 
@@ -84,8 +82,8 @@ export class GlobeView {
     this.selection = selection;
     if (!this.widget || !this.cesium || !this.sea || !this.transect) {
       this.ready ??= this.track(() => this.start()).catch((error: unknown) => {
-        this.error.textContent = `The globe could not open. ${error instanceof Error ? error.message : String(error)}`;
-        this.error.hidden = false;
+        if (this.disposed) return;
+        this.reportError(error);
       });
       return;
     }
@@ -106,18 +104,28 @@ export class GlobeView {
 
   async focus(point: GeoPoint): Promise<void> {
     this.center = point;
-    if (!this.widget || !this.cesium || !this.ellipsoid) return;
+    this.focusRequest?.abort();
+    this.pendingFocus = !this.active;
+    if (!this.active || !this.widget || !this.cesium || !this.ellipsoid) return;
     const { camera, scene } = this.widget;
     const height = camera.positionCartographic.height;
     let minimum = this.minimumZoomDistance;
     if (height < this.terrain.maxWaterLevel * HEIGHT_SCALE + minimum) {
-      const frame = await this.terrain.sample({
-        longitudes: Float64Array.of(point.longitude),
-        latitudes: Float64Array.of(point.latitude),
-        spacingArcSeconds: 0,
-      });
-      if (this.center !== point) return;
-      minimum += Math.max(frame.values[0] ?? 0, this.waterLevel, 0) * HEIGHT_SCALE;
+      const request = this.focusRequest = new AbortController();
+      try {
+        const frame = await this.terrain.sample({
+          longitudes: Float64Array.of(point.longitude),
+          latitudes: Float64Array.of(point.latitude),
+          spacingArcSeconds: 0,
+        }, request.signal);
+        if (request.signal.aborted) return;
+        minimum += Math.max(frame.values[0] ?? 0, this.waterLevel, 0) * HEIGHT_SCALE;
+      } catch (error) {
+        if (request.signal.aborted) return;
+        throw error;
+      } finally {
+        if (this.focusRequest === request) this.focusRequest = undefined;
+      }
     }
     camera.setView({ destination: this.cesium.Cartesian3.fromDegrees(
       point.longitude,
@@ -129,6 +137,7 @@ export class GlobeView {
   }
 
   reset(): void {
+    this.focusRequest?.abort();
     this.center = HOME;
     this.detailLimit(false, 0);
     if (!this.widget || !this.cesium || !this.ellipsoid) return;
@@ -154,7 +163,30 @@ export class GlobeView {
     this.requests.moving();
     this.widget.scene.globe.terrainProvider = this.createTerrainProvider();
     this.detailLimit(false, 0);
-    this.requests.settled(() => void this.constrainZoom());
+    if (this.active) this.requests.settled(() => void this.constrainZoom());
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (this.widget) this.widget.useDefaultRenderLoop = active;
+    if (active) {
+      this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
+      if (this.pendingFocus) void this.focus(this.center).catch(this.reportError);
+    } else {
+      this.focusRequest?.abort();
+      this.requests.moving();
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.focusRequest?.abort();
+    this.requests.moving();
+    this.events.abort();
+    for (const id of this.fields.keys()) this.removeFieldArtifacts(id);
+    this.fields.clear();
+    this.widget?.destroy();
+    this.widget = undefined;
   }
 
   setField(layer: FieldLayer): void {
@@ -227,7 +259,10 @@ export class GlobeView {
     this.fieldVectorFrames.delete(id);
     this.fieldScalars.delete(id);
     const layers = this.fieldLayers.get(id);
-    if (layers && this.widget) this.widget.scene.primitives.remove(layers);
+    if (layers && this.widget) {
+      this.widget.scene.primitives.remove(layers);
+      this.widget.scene.requestRender();
+    }
     this.fieldLayers.delete(id);
   }
 
@@ -271,10 +306,11 @@ export class GlobeView {
   private async start(): Promise<void> {
     globalThis.CESIUM_BASE_URL = new URL("vendor/cesium/", document.baseURI).href;
     const C = this.cesium = await import("cesium");
+    if (this.disposed) return;
     const ellipsoid = this.ellipsoid = new C.Ellipsoid(EARTH_RADIUS_M, EARTH_RADIUS_M, EARTH_RADIUS_M);
     this.tilingScheme = new C.GeographicTilingScheme({ ellipsoid });
     const globe = new C.Globe(ellipsoid);
-    this.widget = new C.CesiumWidget(required(this.target, "#globe-surface"), {
+    this.widget = new C.CesiumWidget(this.surface, {
       globe,
       ellipsoid,
       terrainProvider: this.createTerrainProvider(),
@@ -282,6 +318,7 @@ export class GlobeView {
       scene3DOnly: true,
       skyBox: false,
       requestRenderMode: true,
+      useDefaultRenderLoop: this.active,
       maximumRenderTimeChange: Number.POSITIVE_INFINITY,
     });
     const { scene, camera } = this.widget;
@@ -337,7 +374,7 @@ export class GlobeView {
       const point = ellipsoid.cartesianToCartographic(hit);
       this.select({ longitude: C.Math.toDegrees(point.longitude), latitude: C.Math.toDegrees(point.latitude) });
     }, C.ScreenSpaceEventType.LEFT_CLICK);
-    required<HTMLElement>(this.target, "#globe-surface").addEventListener("keydown", event => {
+    this.surface.addEventListener("keydown", event => {
       const radians = C.Math.toRadians(3);
       if (event.key === "ArrowLeft") camera.rotateLeft(radians);
       else if (event.key === "ArrowRight") camera.rotateRight(radians);
@@ -346,18 +383,22 @@ export class GlobeView {
       else return;
       event.preventDefault();
       scene.requestRender();
-    });
+    }, { signal: this.events.signal });
     scene.postRender.addEventListener(() => this.placeMarker());
     camera.moveStart.addEventListener(() => {
       this.requests.moving();
       this.viewportChanged(true);
     });
-    camera.moveEnd.addEventListener(() => this.requests.settled(() => {
-      void this.constrainZoom();
-      this.viewportChanged(false);
-    }));
+    camera.moveEnd.addEventListener(() => {
+      if (this.active) this.requests.settled(() => {
+        void this.constrainZoom();
+        this.viewportChanged(false);
+      });
+    });
     await this.constrainZoom();
+    if (this.disposed) return;
     await this.focus(this.center);
+    if (this.disposed || !this.active) return;
     this.draw(this.waterLevel, this.selection);
     for (const layer of this.fields.values()) this.setField(layer);
     this.viewportChanged(false);
@@ -448,7 +489,7 @@ export class GlobeView {
   }
 
   private async constrainZoom(): Promise<void> {
-    if (!this.widget || !this.cesium || !this.ellipsoid) return;
+    if (!this.active || !this.widget || !this.cesium || !this.ellipsoid) return;
     const { camera, scene } = this.widget;
     const rectangle = camera.computeViewRectangle(this.ellipsoid);
     if (!rectangle) return;
@@ -466,7 +507,8 @@ export class GlobeView {
         this.terrain.match({ bounds: viewport, spacingArcSeconds: 0 }, request.signal)));
       const match = matches.filter(value => value !== null)
         .toSorted((first, second) => first.resolutionArcSeconds - second.resolutionArcSeconds)[0];
-      if (!match || !this.requests.isCurrent(request)) {
+      if (!this.requests.isCurrent(request)) return;
+      if (!match) {
         this.detailLimit(false, 0);
         return;
       }
@@ -487,7 +529,9 @@ export class GlobeView {
       }
       this.detailLimit(distance <= this.minimumZoomDistance * 1.01, match.resolutionArcSeconds);
     } catch (error) {
-      if (!request.signal.aborted) throw error;
+      if (this.requests.isCurrent(request)) this.reportError(error);
+    } finally {
+      if (this.requests.isCurrent(request)) this.refreshSources();
     }
   }
 }

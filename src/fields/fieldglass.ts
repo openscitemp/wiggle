@@ -340,18 +340,6 @@ export class ZarrDataset implements FieldDataset {
     try {
       const variable = this.variable(request.variableId);
       const first = await this.window(variable, request, signal);
-      if (!first) {
-        if (request.kind === "contours" || request.contourLevels) {
-          return { generation, kind: "lines", positions: new Float32Array() };
-        }
-        const width = request.width ?? 512;
-        const height = request.height ?? 256;
-        checkDimensions(width, height);
-        const bounds = request.bounds ?? WORLD;
-        return { bounds, generation, height, kind: "scalar", mask: new Uint8Array(width * height), max: 0, min: 0,
-          topology: outputTopology(bounds, width, height), units: variable.units ?? undefined,
-          values: new Float32Array(width * height).fill(Number.NaN), width };
-      }
       try {
         if (request.kind === "contours" && request.contourLevels?.length) {
           const positions: number[] = [];
@@ -382,7 +370,7 @@ export class ZarrDataset implements FieldDataset {
     return variable;
   }
 
-  private async window(variable: VariableInfo, request: FieldReadRequest, signal?: AbortSignal): Promise<{ field: FieldHandle; handle: Handle } | null> {
+  private async window(variable: VariableInfo, request: FieldReadRequest, signal?: AbortSignal): Promise<{ field: FieldHandle; handle: Handle }> {
     signal = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
     signal.throwIfAborted();
     let bytes = Array.from(this.objects.values()).reduce((sum, value) => sum + (value?.byteLength ?? 0), 0);
@@ -403,9 +391,14 @@ export class ZarrDataset implements FieldDataset {
     };
     const planner = openStore(objects);
     let plan;
-    try { plan = planner.planWindow(window); }
+    try {
+      plan = planner.planWindow(window);
+      const full = planner.planWindow({ ...window, bounds: [-90, 90, -180, 180] });
+      if (plan.ni === 0 || plan.nj === 0 || plan.ni !== full.ni || plan.nj !== full.nj) {
+        throw new FieldError("unsupported", "Zarr native viewport sampling requires Fieldglass point location and interpolation-aware window planning.");
+      }
+    }
     finally { planner.close(); }
-    if (plan.ni === 0 || plan.nj === 0) return null;
     const chunks = plan.chunks ?? [];
     for (const chunk of chunks) {
       if (objects.has(chunk.key)) continue;
