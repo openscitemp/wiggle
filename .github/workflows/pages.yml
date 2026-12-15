@@ -14,6 +14,7 @@ jobs:
   verify:
     concurrency:
       group: wiggle-data-access
+      queue: max
       cancel-in-progress: false
     outputs:
       revision: ${{ steps.source.outputs.revision }}
@@ -21,12 +22,12 @@ jobs:
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - name: Check out the current main revision
+      - name: Check out the dispatched main revision
         id: source
         run: |
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin refs/heads/main
+          git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           git rev-parse HEAD | sed 's/^/revision=/' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
