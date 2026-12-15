@@ -23,7 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           endpoint="repos/$GITHUB_REPOSITORY/actions"
-          runs="$(gh api --method GET "$endpoint/workflows/deploy.yml/runs" -f branch=main -f status=success -f per_page=10 --jq '.workflow_runs[].id')"
+          runs="$(gh api --method GET "$endpoint/workflows/data.yml/runs" -f branch=main -f status=success -f per_page=10 --jq '.workflow_runs[].id')"
           for run in $runs; do
             artifact="$(gh api "$endpoint/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "verified-catalog" and (.expired | not)) | .id')"
             test -n "$artifact" || continue
