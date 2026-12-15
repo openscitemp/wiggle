@@ -13,16 +13,20 @@ concurrency:
 
 jobs:
   verify:
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - name: Check out the SHA-256 repository
+      - name: Check out the current main revision
+        id: source
         run: |
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
+          git fetch --depth=1 origin refs/heads/main
           git checkout --detach FETCH_HEAD
+          git rev-parse HEAD | sed 's/^/revision=/' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -42,11 +46,13 @@ jobs:
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - name: Check out the SHA-256 repository
+      - name: Check out the verified SHA-256 revision
+        env:
+          RELEASE_SHA: ${{ needs.verify.outputs.revision }}
         run: |
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
+          git fetch --depth=1 origin "$RELEASE_SHA"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v5
         with:
