@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
   pages: write
 
@@ -35,20 +35,6 @@ jobs:
       - run: npm run test:browser
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
-      - name: Publish the orphan dist branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh auth setup-git
-          publish_directory="$(mktemp -d)"
-          cp -a dist/. "$publish_directory/"
-          cd "$publish_directory"
-          git init --object-format=sha256
-          git switch --orphan dist
-          git add -A
-          git -c user.name=github-actions -c user.email=actions@github.com commit -m "Deploy ${GITHUB_SHA}"
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git push --force origin dist
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
