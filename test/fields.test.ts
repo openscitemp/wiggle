@@ -6,7 +6,7 @@ import { beforeAll, test, vi } from "vitest";
 import { advectVector, collocateStaggered, nearestRegularCell, rasterTopology, rotateGridVectors, scalarAt, vectorAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
-import { viewportRequests } from "../src/fields/viewport.ts";
+import { viewportRequests } from "../src/views/viewport.ts";
 import { openField, ScientificFieldManager } from "../src/fields/open.ts";
 import { GeoTiffSampler } from "../src/fields/geotiff-grid.ts";
 import { GeoTiffFieldDataset } from "../src/fields/geotiff.ts";

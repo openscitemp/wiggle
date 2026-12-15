@@ -1,11 +1,12 @@
 import { fromArrayBuffer, type GeoTIFF, type GeoTIFFImage } from "geotiff";
+import { axis } from "../domain/geo.ts";
 import { contoursFromRaster } from "./contours.ts";
 import { rasterTopology } from "./coordinates.ts";
 import {
   FieldError, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest, type ExternalFieldSource,
   type ScalarTile, type FieldProbe, type FieldProbeRequest,
 } from "./protocols.ts";
-import { GeoTiffSampler } from "./geotiff-grid.ts";
+import { GeoTiffRaster } from "./geotiff-raster.ts";
 import { openRemoteGeoTiff } from "./geotiff-http.ts";
 
 function band(id: string | undefined, count: number): number {
@@ -32,17 +33,16 @@ function rasterRange(values: Float32Array, mask: Uint8Array): [number, number] {
 
 export class GeoTiffFieldDataset implements FieldDataset {
   readonly metadata: FieldMetadata;
-  private readonly sampler: GeoTiffSampler;
-  private overviews: Promise<GeoTiffSampler[]> | undefined;
+  private readonly raster: GeoTiffRaster;
 
   private constructor(private readonly tiff: GeoTIFF, private readonly image: GeoTIFFImage, name: string) {
-    this.sampler = new GeoTiffSampler(image);
+    this.raster = new GeoTiffRaster(tiff, image);
     const width = image.getWidth();
     const height = image.getHeight();
     this.metadata = {
       defaultKind: "scalar",
       format: "geotiff", id: name, name, provenance: [{ id: name, label: name }],
-      topology: this.sampler.mapper.topology,
+      topology: this.raster.native.mapper.topology,
       variables: Array.from({ length: image.getSamplesPerPixel() }, (_, index) => ({
         axes: [
           { length: height, name: "latitude", role: "y", units: "degrees_north" },
@@ -74,9 +74,9 @@ export class GeoTiffFieldDataset implements FieldDataset {
 
   async probe(request: FieldProbeRequest, signal?: AbortSignal): Promise<FieldProbe> {
     signal?.throwIfAborted();
-    const [x, y] = this.sampler.mapper.pixelAt(request.longitude, request.latitude);
+    const [x, y] = this.raster.native.mapper.pixelAt(request.longitude, request.latitude);
     const nativeColumn = Math.round(x);
-    const period = this.sampler.mapper.periodicColumns;
+    const period = this.raster.native.mapper.periodicColumns;
     const column = period ? nativeColumn % period : nativeColumn;
     const row = Math.round(y);
     if (!Number.isFinite(column) || !Number.isFinite(row)
@@ -108,10 +108,11 @@ export class GeoTiffFieldDataset implements FieldDataset {
   }
 
   private async scalar(sample: number, request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<ScalarTile> {
-    const bounds = request.bounds ?? this.sampler.mapper.bounds;
+    const bounds = request.bounds ?? this.raster.native.mapper.bounds;
     const width = request.width ?? Math.min(this.image.getWidth(), 1024);
     const height = request.height ?? Math.min(this.image.getHeight(), 512);
-    const sampler = await this.displaySampler(bounds, width, height);
+    const sampler = await this.raster.samplerFor(Float64Array.from(axis(bounds[0], bounds[2], width, false)),
+      Float64Array.from(axis(bounds[3], bounds[1], height, false)), signal);
     signal?.throwIfAborted();
     const { values, mask } = await sampler.sampleBounds(bounds, width, height, sample, signal, request.resampling);
     const [min, max] = rasterRange(values, mask);
@@ -122,31 +123,4 @@ export class GeoTiffFieldDataset implements FieldDataset {
     };
   }
 
-  private async displaySampler(bounds: ScalarTile["bounds"], width: number, height: number): Promise<GeoTiffSampler> {
-    const [west, south, east, north] = bounds;
-    const center = this.sampler.mapper.pixelAt((west + east) / 2, (south + north) / 2);
-    const next = this.sampler.mapper.pixelAt((west + east) / 2 + (east - west) / width,
-      (south + north) / 2 + (north - south) / height);
-    const topology = this.sampler.mapper.topology;
-    const target = this.sampler.mapper.axisAlignedGeographic && topology.kind === "regular"
-      ? Math.min(Math.abs((east - west) / width / topology.affine[2]),
-        Math.abs((north - south) / height / topology.affine[3]))
-      : Math.min(Math.abs(next[0] - center[0]), Math.abs(next[1] - center[1]));
-    this.overviews ??= (async () => {
-      const samplers = [this.sampler];
-      for (let index = 1, count = await this.tiff.getImageCount(); index < count; index++) {
-        const image = await this.tiff.getImage(index);
-        const flags = Number(image.getFileDirectory().getValue("NewSubfileType"));
-        if ((flags & 1) === 0 || (flags & 4) !== 0) continue;
-        samplers.push(new GeoTiffSampler(image, false, this.image));
-      }
-      return samplers.sort((a, b) => b.image.getWidth() - a.image.getWidth());
-    })();
-    let selected = this.sampler;
-    for (const sampler of await this.overviews) {
-      const reduction = Math.max(this.image.getWidth() / sampler.image.getWidth(), this.image.getHeight() / sampler.image.getHeight());
-      if (reduction <= target) selected = sampler;
-    }
-    return selected;
-  }
 }

@@ -100,18 +100,22 @@ export interface GridExpectation {
 
 export interface RasterAdapter {
   covers(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<boolean>;
-  loadGrid(asset: RasterAsset, expectation: GridExpectation): Promise<Float32Array>;
+  loadGrid(asset: RasterAsset, expectation: GridExpectation, signal?: AbortSignal): Promise<Float32Array>;
+  close?(): void;
   sampleGrid?(asset: RasterAsset, longitudes: Float64Array, latitudes: Float64Array, signal?: AbortSignal): Promise<Float32Array>;
   samplerFor?(asset: RasterAsset, bounds: Bounds, signal?: AbortSignal): Promise<ElevationSampler | null>;
 }
 
 export interface ElevationQuery {
+  /** Permit lower-resolution sources to fill uncovered cells without discarding the requested spacing. */
+  allowCoarser?: boolean;
   latitudes: Float64Array;
   longitudes: Float64Array;
   spacingArcSeconds: number;
 }
 
 export interface ElevationFrame {
+  issues?: TerrainIssue[];
   provenance: Uint16Array;
   values: Float32Array;
 }
@@ -122,8 +126,14 @@ export interface TerrainMatchRequest {
 }
 
 export interface TerrainMatch {
+  issues?: TerrainIssue[];
   resolutionArcSeconds: number;
   sourceIndex: number;
+}
+
+export interface TerrainIssue {
+  sourceIndex: number;
+  message: string;
 }
 
 export type ProgressReporter = (percentage: number) => void;
@@ -144,9 +154,13 @@ export interface TerrainModel {
   readonly overview: SourceMetadata;
   readonly sources: SourceMetadata[];
   elevationAt(longitude: number, latitude: number): number;
-  match(request: TerrainMatchRequest, signal?: AbortSignal): Promise<TerrainMatch | null>;
-  sample(query: ElevationQuery, signal?: AbortSignal): Promise<ElevationFrame>;
-  sampleGrid(query: ElevationGridQuery, signal?: AbortSignal): Promise<ElevationFrame>;
+  match(request: TerrainMatchRequest, signal?: AbortSignal, progress?: ProgressReporter): Promise<TerrainMatch | null>;
+  sample(query: ElevationQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame>;
+  sampleGrid(query: ElevationGridQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame>;
   setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]>;
   sourceStates(): Promise<SourceState[]>;
+}
+
+export interface TerrainHandle extends TerrainModel {
+  close(): void | Promise<void>;
 }

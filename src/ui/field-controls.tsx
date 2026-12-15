@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Button } from "@mui/material";
 import { useStore } from "zustand";
 import { FieldError, type ScientificFieldService } from "../fields/protocols.ts";
-import { viewportRequests } from "../fields/viewport.ts";
+import { viewportRequests } from "../views/viewport.ts";
 import { beginDisplayWork } from "./loading.ts";
 import { axisText, fieldRequest, nativeSize, openLayer, sharedScalarRange, sliceAxes, type FieldControls } from "./scientific-layer.ts";
 import type { TerrainController } from "./terrain-controller.ts";

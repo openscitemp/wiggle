@@ -4,7 +4,7 @@ import { parseManifest } from "./manifest.ts";
 import { sampleCoverageGrid } from "./queries.ts";
 import type {
   ElevationFrame, ElevationGridQuery, ElevationQuery, RasterAdapter, RasterAsset, RasterSourceClient, RasterSourceDefinition,
-  ProgressReporter, SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel,
+  ProgressReporter, SourceMetadata, SourceState, TerrainManifest, TerrainMatch, TerrainMatchRequest, TerrainModel, TerrainIssue,
 } from "./protocols.ts";
 import { createSourceClientFactory, type SourceClientFactory } from "./source-clients.ts";
 
@@ -16,6 +16,7 @@ interface SourceLayer {
   failures: number;
   provenance: number;
   retryAt: number;
+  lastError?: string;
 }
 
 export interface TerrainDependencies {
@@ -85,12 +86,14 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
   readonly overview: SourceMetadata;
   readonly sources: SourceMetadata[];
   private readonly layers: SourceLayer[];
+  private readonly lifetime = new AbortController();
 
   private constructor(
     manifest: TerrainManifest,
     heights: Float32Array,
     private readonly dependencies: TerrainDependencies,
     baseUrl: URL,
+    private readonly onClose?: (terrain: TerrainDataset) => void,
   ) {
     super(manifest.overview, heights);
     if (manifest.sources.length >= 65_535) throw new Error("A terrain catalogue may contain at most 65,534 sources.");
@@ -120,7 +123,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     url: URL,
     dependencies?: Partial<TerrainDependencies>,
     progress?: ProgressReporter,
+    signal?: AbortSignal,
+    onClose?: (terrain: TerrainDataset) => void,
   ): Promise<TerrainDataset> {
+    signal?.throwIfAborted();
     const fetcher = dependencies?.fetcher ?? fetch;
     const resolved: TerrainDependencies = {
       fetcher,
@@ -128,24 +134,26 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
       sourceClientFactory: dependencies?.sourceClientFactory ?? createSourceClientFactory(fetcher),
       adapterFactory: dependencies?.adapterFactory ?? createRasterAdapterFactory(fetcher),
     };
-    const response = await fetcher(url);
+    const response = await fetcher(url, { signal });
     if (!response.ok) throw new Error("The terrain manifest could not be loaded.");
     const payload: unknown = await response.json();
     const manifest = parseManifest(payload);
     progress?.(33);
     const client = resolved.sourceClientFactory(manifest.overview.client, url);
-    const assets = await client.assetsFor({ bounds: WORLD });
+    const assets = await client.assetsFor({ bounds: WORLD }, signal);
     const asset = assets[0];
     if (!asset) throw new Error("The terrain overview source returned no asset.");
     progress?.(67);
     const adapter = resolved.adapterFactory(manifest.overview.adapter);
-    const heights = await adapter.loadGrid(asset, {
-      bounds: WORLD,
-      width: manifest.overview.width,
-      height: manifest.overview.height,
-    });
+    let heights;
+    try {
+      heights = await adapter.loadGrid(asset, {
+        bounds: WORLD, width: manifest.overview.width, height: manifest.overview.height,
+      }, signal);
+      signal?.throwIfAborted();
+    } finally { adapter.close?.(); }
     progress?.(100);
-    return new TerrainDataset(manifest, heights, resolved, url);
+    return new TerrainDataset(manifest, heights, resolved, url, onClose);
   }
 
   async match(
@@ -153,12 +161,15 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     signal?: AbortSignal,
     progress?: ProgressReporter,
   ): Promise<TerrainMatch | null> {
+    signal = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]);
+    signal.throwIfAborted();
     validateMatch(request);
     if (request.spacingArcSeconds >= this.overview.arcSeconds && request.spacingArcSeconds > 0) {
       progress?.(100);
       return { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 };
     }
     const candidates = this.candidates(request.spacingArcSeconds);
+    const issues = this.unavailable();
     for (const [index, layer] of candidates.entries()) {
       try {
         const asset = await layer.client.firstAssetFor({ bounds: request.bounds }, signal);
@@ -174,16 +185,19 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         }
         this.succeeded(layer);
         progress?.(100);
-        return { resolutionArcSeconds: layer.definition.arcSeconds, sourceIndex: layer.provenance };
+        return { resolutionArcSeconds: layer.definition.arcSeconds, sourceIndex: layer.provenance,
+          ...(issues.length ? { issues } : {}) };
       } catch (error) {
         if (signal?.aborted) throw error;
-        this.failed(layer);
+        this.failed(layer, error);
+        issues.push({ sourceIndex: layer.provenance, message: layer.lastError! });
         progress?.(completedPercentage(index, candidates.length));
       }
     }
     progress?.(100);
+    if (request.spacingArcSeconds > 0 && issues.length) throw new Error(issues.map(issue => issue.message).join(" "));
     return request.spacingArcSeconds === 0
-      ? { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0 }
+      ? { resolutionArcSeconds: this.overview.arcSeconds, sourceIndex: 0, ...(issues.length ? { issues } : {}) }
       : null;
   }
 
@@ -192,6 +206,8 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
   }
 
   async sample(query: ElevationQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {
+    signal = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]);
+    signal.throwIfAborted();
     validateQuery(query);
     const requestedBounds = queryBounds(query);
     const width = query.longitudes.length;
@@ -199,18 +215,21 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     const provenance = new Uint16Array(values.length);
     let missing = values.length;
     let matched = query.spacingArcSeconds >= this.overview.arcSeconds && query.spacingArcSeconds > 0;
-    const candidates = matched ? [] : this.candidates(query.spacingArcSeconds);
+    const candidates = matched ? [] : this.candidates(query.spacingArcSeconds, query.allowCoarser);
+    const issues = matched ? [] : this.unavailable();
     for (const [layerIndex, layer] of candidates.entries()) {
       let assets: readonly RasterAsset[];
       try {
         assets = await layer.client.assetsFor({ bounds: requestedBounds }, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
-        this.failed(layer);
+        this.failed(layer, error);
+        issues.push({ sourceIndex: layer.provenance, message: layer.lastError! });
         progress?.(completedPercentage(layerIndex, candidates.length));
         continue;
       }
       let failed = false;
+      let failure: unknown;
       for (const asset of assets.filter(asset => intersects(asset, requestedBounds))) {
         const [west, south, east, north] = asset.bounds ?? requestedBounds;
         const left = query.longitudes.findIndex(longitude => longitude >= west);
@@ -234,6 +253,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         } catch (error) {
           if (signal?.aborted) throw error;
           failed = true;
+          failure = error;
           continue;
         }
         if (!sampler && !grid) continue;
@@ -253,7 +273,10 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         }
         if (missing === 0) break;
       }
-      if (failed) this.failed(layer);
+      if (failed) {
+        this.failed(layer, failure);
+        issues.push({ sourceIndex: layer.provenance, message: layer.lastError! });
+      }
       else this.succeeded(layer);
       progress?.(missing === 0 ? 100 : completedPercentage(layerIndex, candidates.length));
       if (missing === 0) break;
@@ -271,7 +294,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
         }
       }
     }
-    return { values, provenance };
+    return { values, provenance, ...(issues.length ? { issues } : {}) };
   }
 
   setSourceEnabled(sourceIndex: number, enabled: boolean): Promise<SourceState[]> {
@@ -292,20 +315,36 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
     })));
   }
 
-  private candidates(spacingArcSeconds: number): SourceLayer[] {
-    const available = this.layers.filter(layer => layer.enabled && layer.retryAt <= this.dependencies.clock());
-    if (spacingArcSeconds === 0) return available;
-    return available.filter(layer => layer.definition.arcSeconds <= spacingArcSeconds)
-      .toSorted((first, second) => second.definition.arcSeconds - first.definition.arcSeconds);
+  close(): void {
+    if (this.lifetime.signal.aborted) return;
+    this.lifetime.abort(new DOMException("Terrain dataset closed.", "AbortError"));
+    for (const layer of this.layers) layer.adapter.close?.();
+    this.onClose?.(this);
   }
 
-  private failed(layer: SourceLayer): void {
+  private candidates(spacingArcSeconds: number, allowCoarser = false): SourceLayer[] {
+    const available = this.layers.filter(layer => layer.enabled && layer.retryAt <= this.dependencies.clock());
+    if (spacingArcSeconds === 0) return available;
+    const adequate = available.filter(layer => layer.definition.arcSeconds <= spacingArcSeconds)
+      .toSorted((first, second) => second.definition.arcSeconds - first.definition.arcSeconds);
+    return allowCoarser ? [...adequate, ...available.filter(layer => layer.definition.arcSeconds > spacingArcSeconds)
+      .toSorted((first, second) => first.definition.arcSeconds - second.definition.arcSeconds)] : adequate;
+  }
+
+  private unavailable(): TerrainIssue[] {
+    return this.layers.filter(layer => layer.enabled && layer.retryAt > this.dependencies.clock())
+      .map(layer => ({ sourceIndex: layer.provenance, message: layer.lastError ?? `${layer.definition.name} is temporarily unavailable.` }));
+  }
+
+  private failed(layer: SourceLayer, error: unknown): void {
     layer.failures++;
+    layer.lastError = `${layer.definition.name} is temporarily unavailable. ${error instanceof Error ? error.message : String(error)}`;
     layer.retryAt = this.dependencies.clock() + Math.min(60_000, 1_000 * 2 ** (layer.failures - 1));
   }
 
   private succeeded(layer: SourceLayer): void {
     layer.failures = 0;
+    layer.lastError = undefined;
     layer.retryAt = 0;
   }
 }

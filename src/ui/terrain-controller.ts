@@ -7,7 +7,7 @@ import { fieldReading } from "./scientific-layer.ts";
 import { selectPoint, type UiStore } from "./state.ts";
 import { sourceStatesKey, type TerrainData } from "./terrain-data.ts";
 import { initialPoint, type ViewName } from "./ui-url.ts";
-import type { ViewAdapter, ViewSurfaces } from "./view-adapter.ts";
+import { mountViews, type ViewAdapter, type ViewSurfaces } from "./view-adapter.ts";
 
 interface ControllerState {
   reading: ReturnType<TerrainData["overviewReading"]>;
@@ -100,7 +100,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
     return inspection?.reading ?? data.overviewReading(point);
   }
   function setViewError(view: ViewName, error: unknown): void {
-    if (views) status.setState(state => ({ errors: { ...state.errors, [view]: message(error) } }));
+    if (views) status.setState(state => ({ errors: { ...state.errors, [view]: error === undefined ? undefined : message(error) } }));
   }
   function syncProfile(view: ViewName): void {
     if (view !== "section") {
@@ -133,7 +133,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
   return {
     status,
     mount(surfaces: ViewSurfaces): () => void {
-      views = data.mountViews(surfaces, {
+      views = mountViews(surfaces, data.terrain, {
         select: point => selectPoint(ui, point),
         detailLimit: (view, reached, resolution) => {
           if (views) status.setState(state => ({ limits: { ...state.limits, [view]: { reached, resolution } } }));

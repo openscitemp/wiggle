@@ -1,5 +1,5 @@
 import type * as Cesium from "cesium";
-import { ViewportRequests } from "../common/viewport-requests.ts";
+import { ViewportRequests } from "./viewport-requests.ts";
 import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
@@ -495,6 +495,12 @@ export class GlobeView {
       if (!this.requests.isCurrent(request)) return;
       if (!match) {
         this.detailLimit(false, 0);
+        return;
+      }
+      const issues = matches.flatMap(match => match?.issues ?? []);
+      if (issues.length) {
+        this.detailLimit(false, 0);
+        this.reportError(new Error(issues.map(issue => issue.message).join(" ")));
         return;
       }
       const frustum = camera.frustum;

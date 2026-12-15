@@ -1,21 +1,24 @@
-import type { ViewFactories } from "../views/protocols.ts";
 import { CACHE_VERSION } from "../common/version.ts";
-import { connectData } from "../data/worker-client.ts";
+import { createWorkerDataLoader, type TerrainModel } from "../data/index.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "../domain/geo.ts";
-import { mountViews, type ViewCallbacks, type ViewSurfaces } from "./view-adapter.ts";
 
 export const sourceStatesKey = ["terrain-source-states"] as const;
 
 async function connectTerrainData() {
-  const { terrain, fields, scenarios } = await connectData(new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI));
+  const loader = createWorkerDataLoader();
+  let terrain: TerrainModel;
+  try { terrain = await loader.loadTerrain(new URL(`manifests/terrain.json?v=${CACHE_VERSION}`, document.baseURI)); }
+  catch (error) { await loader.dispose(); throw error; }
 
   function overviewReading(point: GeoPoint) {
     return { elevation: terrain.elevationAt(point.longitude, point.latitude), source: terrain.overview };
   }
   return {
     bounds: { minWaterLevel: terrain.minWaterLevel, maxWaterLevel: terrain.maxWaterLevel },
-    fields,
-    scenarios,
+    terrain,
+    fields: loader.fields,
+    scenarios: loader.scenarios,
+    dispose: () => loader.dispose(),
     terrainSources: terrain.sources.slice(1),
     overviewReading,
     async inspect(point: GeoPoint, signal: AbortSignal) {
@@ -34,8 +37,6 @@ async function connectTerrainData() {
     },
     sources: () => terrain.sourceStates(),
     toggleSource: (index: number, enabled: boolean) => terrain.setSourceEnabled(index, enabled),
-    mountViews: (surfaces: ViewSurfaces, callbacks: ViewCallbacks, factories?: ViewFactories) =>
-      mountViews(surfaces, terrain, callbacks, factories),
   };
 }
 

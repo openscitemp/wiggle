@@ -12,7 +12,9 @@ void test("coverage grids allow coarse data to fill gaps in a fine source", asyn
     values: Float32Array.of(query.spacingArcSeconds), provenance: Uint16Array.of(1),
   }));
   const terrain = { sample, sources: [source(600), source(1), source(15)] };
-  assert.equal((await sampleCoverageGrid(terrain, grid)).values[0], 0);
+  await sampleCoverageGrid(terrain, grid);
+  assert.ok(sample.mock.calls[0][0].spacingArcSeconds > 0, "coverage must preserve requested resolution, including coarse gap filling");
+  assert.equal(sample.mock.calls[0][0].allowCoarser, true);
   assert.ok(((await sampleCoverageGrid(terrain, { ...grid, bounds: [0, 0, 1, 1] })).values[0] ?? 0) > 15);
 });
 

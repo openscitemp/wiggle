@@ -1,21 +1,23 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { connectData } from "../src/data/worker-client.ts";
+import { createWorkerDataLoader } from "../src/data/worker-client.ts";
 import type { TerrainBootstrap, WorkerRequest, WorkerResponse } from "../src/data/worker-protocol.ts";
 import type { FieldMetadata } from "../src/fields/protocols.ts";
 
 class FakeWorker extends EventTarget {
   static latest: FakeWorker;
   readonly requests: WorkerRequest[] = [];
+  terminated = false;
   constructor() { super(); FakeWorker.latest = this; }
   postMessage(request: WorkerRequest): void { this.requests.push(request); }
-  terminate(): void { /* No resources in this transport fixture. */ }
+  terminate(): void { this.terminated = true; }
   respond(response: WorkerResponse): void { this.dispatchEvent(new MessageEvent("message", { data: response })); }
 }
 
 const metadata: FieldMetadata = { id: "fixture", name: "fixture", defaultKind: "scalar", format: "derived",
   provenance: [], topology: { crs: "EPSG:4326", kind: "mesh" }, variables: [] };
 const bootstrap: TerrainBootstrap = {
+  terrainId: 1,
   info: { width: 2, height: 2, horizontalCrs: "EPSG:4326", units: "m", verticalDatum: "EGM2008" },
   heights: Float32Array.of(-10, 10, -10, 10), minWaterLevel: -10, maxWaterLevel: 10,
   overview: { name: "fixture", arcSeconds: 1, citationUrl: "https://example.test/" }, sources: [],
@@ -23,14 +25,53 @@ const bootstrap: TerrainBootstrap = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+void test("worker fields are independent of terrain and disposal rejects pending work", async () => {
+  vi.stubGlobal("Worker", FakeWorker);
+  const loader = createWorkerDataLoader();
+  const worker = FakeWorker.latest;
+  assert.equal(worker.requests.length, 0);
+  const opened = loader.fields.open({ kind: "url", url: "https://example.test/analysis.tif" });
+  assert.equal(worker.requests[0].operation, "openField");
+  worker.respond({ id: worker.requests[0].id, ok: true, result: { fieldId: 2, metadata } });
+  assert.equal((await opened).fieldId, 2);
+  const read = loader.fields.read(2, {});
+  const rejected = assert.rejects(read, /disposed/u);
+  await loader.dispose();
+  await rejected;
+  assert.equal(worker.terminated, true);
+  await assert.rejects(loader.fields.read(2, {}), /disposed/u);
+});
+
+void test("terrain worker handles retain dataset identity when another terrain is loaded", async () => {
+  vi.stubGlobal("Worker", FakeWorker);
+  const loader = createWorkerDataLoader();
+  const worker = FakeWorker.latest;
+  const first = loader.loadTerrain(new URL("https://example.test/first.json"));
+  worker.respond({ id: worker.requests.at(-1)!.id, ok: true, result: { ...bootstrap, terrainId: 7 } });
+  const firstTerrain = await first;
+  const second = loader.loadTerrain(new URL("https://example.test/second.json"));
+  worker.respond({ id: worker.requests.at(-1)!.id, ok: true, result: { ...bootstrap, terrainId: 8 } });
+  const secondTerrain = await second;
+  const one = firstTerrain.sourceStates();
+  assert.deepEqual(worker.requests.at(-1), { id: 3, operation: "sourceStates", arguments: [7], reportProgress: false });
+  worker.respond({ id: worker.requests.at(-1)!.id, ok: true, result: [] });
+  await one;
+  const two = secondTerrain.sourceStates();
+  assert.deepEqual(worker.requests.at(-1), { id: 4, operation: "sourceStates", arguments: [8], reportProgress: false });
+  worker.respond({ id: worker.requests.at(-1)!.id, ok: true, result: [] });
+  await two;
+  await loader.dispose();
+});
+
 void test("the data client loads and samples without a display or a progress consumer", async () => {
   vi.stubGlobal("Worker", FakeWorker);
-  const loading = connectData(new URL("https://example.test/manifest.json"));
+  const loader = createWorkerDataLoader();
+  const loading = loader.loadTerrain(new URL("https://example.test/manifest.json"));
   const worker = FakeWorker.latest;
   const load = worker.requests[0].id;
   worker.respond({ id: load, progress: 33 });
   worker.respond({ id: load, ok: true, result: bootstrap });
-  const { terrain } = await loading;
+  const terrain = await loading;
   const result = terrain.sample({ longitudes: Float64Array.of(0), latitudes: Float64Array.of(0), spacingArcSeconds: 0 });
   const sample = worker.requests.at(-1)!.id;
   worker.respond({ id: sample, progress: 50 });
@@ -46,10 +87,12 @@ void test("the data client loads and samples without a display or a progress con
 void test("cancelled opens reject promptly and close handles returned after cancellation", async () => {
   vi.stubGlobal("Worker", FakeWorker);
   const progress: number[] = [];
-  const loading = connectData(new URL("https://example.test/manifest.json"), operation => operation(value => progress.push(value)));
+  const loader = createWorkerDataLoader(operation => operation(value => progress.push(value)));
+  const loading = loader.loadTerrain(new URL("https://example.test/manifest.json"));
   const worker = FakeWorker.latest;
   worker.respond({ id: worker.requests[0].id, ok: true, result: bootstrap });
-  const { fields, scenarios } = await loading;
+  await loading;
+  const { fields, scenarios } = loader;
   for (const kind of ["field", "scenario"] as const) {
     const abort = new AbortController();
     const pending = kind === "field"

@@ -83,6 +83,10 @@ export class ScenarioManager implements ScenarioService {
     finally { slot.model.close(); }
   }
 
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.slots.keys()].map(id => this.close(id)));
+  }
+
   private slot(id: number): Slot {
     const slot = this.slots.get(id);
     if (!slot) throw new FieldError("invalid-request", `Unknown scenario: ${id}.`);

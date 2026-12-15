@@ -378,14 +378,16 @@ await page.addInitScript(() => {
       }));
       return;
     }
-    if (hold && request.operation === "sampleGrid" && request.arguments[0].width === 130) {
+    if (hold && request.operation === "sampleGrid" && request.arguments[1].width > 130) {
       hold = false;
-      tile = { worker: this, id: request.id, bounds: JSON.stringify(request.arguments[0].bounds), cancelled: false };
+      tile = { worker: this, id: request.id, bounds: JSON.stringify(request.arguments[1].bounds), cancelled: false };
       document.documentElement.dataset.testDetail = "waiting";
+      this.dispatchEvent(new MessageEvent("message", { data: { id: request.id, progress: 25 } }));
       return;
     }
-    if (request.operation === "sampleGrid" && this === tile?.worker && tile.cancelled
-      && JSON.stringify(request.arguments[0].bounds) === tile.bounds) {
+    const previousTile = tile;
+    if (request.operation === "sampleGrid" && this === previousTile?.worker && previousTile.cancelled
+      && request.arguments[1].bounds.every((value, index) => Math.abs(value - (JSON.parse(previousTile.bounds) as number[])[index]) < 1e-7)) {
       tile = undefined;
       const receive = ({ data }: MessageEvent<WorkerResponse>): void => {
         if (data.id !== request.id || "progress" in data) return;

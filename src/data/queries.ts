@@ -30,9 +30,7 @@ export async function sampleCoverageGrid(
     || height <= Number(edges) || width * height > 4_194_304) {
     throw new Error("Invalid elevation grid dimensions.");
   }
-  const query = boundsQuery(bounds, width, height, edges);
-  // Fine sources may cover only land, so allow coarser sources to fill their gaps.
-  if (terrain.sources.slice(1).some(source => source.arcSeconds > query.spacingArcSeconds)) query.spacingArcSeconds = 0;
+  const query = { ...boundsQuery(bounds, width, height, edges), allowCoarser: true };
   const sample = () => terrain.sample(query, signal, progress);
   try {
     return await sample();

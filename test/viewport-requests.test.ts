@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { ViewportRequests } from "../src/common/viewport-requests.ts";
+import { ViewportRequests } from "../src/views/viewport-requests.ts";
 
 afterEach(() => vi.useRealTimers());
 

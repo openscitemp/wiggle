@@ -8,6 +8,7 @@ import type {
 import type { OpenScenarioResult, ScenarioDefinition, ScenarioResult, ScenarioStep } from "../scenarios/protocols.ts";
 
 export interface TerrainBootstrap {
+  terrainId: number;
   heights: Float32Array;
   info: GridInfo;
   maxWaterLevel: number;
@@ -20,17 +21,18 @@ export interface WorkerOperations {
   advanceScenario: { arguments: [scenarioId: number, step: ScenarioStep]; result: ScenarioResult };
   closeScenario: { arguments: [scenarioId: number]; result: void };
   closeField: { arguments: [fieldId: number]; result: void };
+  closeTerrain: { arguments: [terrainId: number]; result: void };
   load: { arguments: [manifestUrl: string]; result: TerrainBootstrap };
-  match: { arguments: [request: TerrainMatchRequest]; result: TerrainMatch | null };
+  match: { arguments: [terrainId: number, request: TerrainMatchRequest]; result: TerrainMatch | null };
   openField: { arguments: [source: FieldSource]; result: OpenFieldResult };
   openScenario: { arguments: [definition: ScenarioDefinition]; result: OpenScenarioResult };
   probeField: { arguments: [fieldId: number, request: FieldProbeRequest]; result: FieldProbe };
   readField: { arguments: [fieldId: number, request: FieldReadRequest]; result: FieldBatch };
   resetScenario: { arguments: [scenarioId: number]; result: void };
-  sample: { arguments: [query: ElevationQuery]; result: ElevationFrame };
-  sampleGrid: { arguments: [query: ElevationGridQuery]; result: ElevationFrame };
-  setSourceEnabled: { arguments: [sourceIndex: number, enabled: boolean]; result: SourceState[] };
-  sourceStates: { arguments: []; result: SourceState[] };
+  sample: { arguments: [terrainId: number, query: ElevationQuery]; result: ElevationFrame };
+  sampleGrid: { arguments: [terrainId: number, query: ElevationGridQuery]; result: ElevationFrame };
+  setSourceEnabled: { arguments: [terrainId: number, sourceIndex: number, enabled: boolean]; result: SourceState[] };
+  sourceStates: { arguments: [terrainId: number]; result: SourceState[] };
 }
 
 export type WorkerRequest = {

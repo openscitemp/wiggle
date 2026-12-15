@@ -1,23 +1,16 @@
 /// <reference lib="webworker" />
 
-import { TerrainDataset } from "./terrain-dataset.ts";
+import type { TerrainDataset } from "./terrain-dataset.ts";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol.ts";
-import { ScientificFieldManager } from "../fields/open.ts";
 import { FieldError, fieldBatchTransfer } from "../fields/protocols.ts";
-import { ScenarioManager } from "../scenarios/service.ts";
-import { openSnow17 } from "../scenarios/snow17.ts";
-import { openPddSnow } from "../scenarios/pdd.ts";
-import { TerrainFieldDataset } from "../fields/terrain.ts";
-import { openPowerClimatology } from "../fields/power-climatology.ts";
+import { createDataLoader } from "./loader.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
-let terrain: TerrainDataset | undefined;
-const fields = new ScientificFieldManager({ "power-climatology": openPowerClimatology, "terrain-overview": () => {
-  if (!terrain) return Promise.reject(new FieldError("invalid-request", "Terrain has not been loaded."));
-  return Promise.resolve(new TerrainFieldDataset(terrain));
-} });
-const scenarios = new ScenarioManager(fields, { snow17: openSnow17, "pdd-snow": openPddSnow });
+const terrains = new Map<number, TerrainDataset>();
+let nextTerrainId = 0;
+const loader = createDataLoader();
+const { fields, scenarios } = loader;
 
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;
@@ -35,10 +28,16 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
     : (percentage: number): void => post({ id: request.id, progress: percentage });
   try {
     if (request.operation === "load") {
-      terrain = await TerrainDataset.load(new URL(request.arguments[0]), undefined, progress);
+      const terrain = await loader.loadTerrain(new URL(request.arguments[0]), controller.signal, progress) as TerrainDataset;
+      const terrainId = ++nextTerrainId;
+      terrains.set(terrainId, terrain);
       const { info, heights, overview, sources, minWaterLevel, maxWaterLevel } = terrain;
-      const result = { info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
+      const result = { terrainId, info, heights: heights.slice(), overview, sources, minWaterLevel, maxWaterLevel };
       post({ id: request.id, ok: true, result }, [result.heights.buffer]);
+    } else if (request.operation === "closeTerrain") {
+      terrains.get(request.arguments[0])?.close();
+      terrains.delete(request.arguments[0]);
+      post({ id: request.id, ok: true, result: undefined });
     } else if (request.operation === "openScenario") {
       post({ id: request.id, ok: true, result: await scenarios.open(request.arguments[0], controller.signal) });
     } else if (request.operation === "advanceScenario") {
@@ -61,21 +60,25 @@ async function execute(request: Exclude<WorkerRequest, { operation: "cancel" }>,
       await fields.close(request.arguments[0]);
       post({ id: request.id, ok: true, result: undefined });
     } else if (request.operation === "sample" || request.operation === "sampleGrid") {
-      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const terrain = terrains.get(request.arguments[0]);
+      if (!terrain) throw new Error("Unknown terrain dataset.");
       const result = request.operation === "sampleGrid"
-        ? await terrain.sampleGrid(request.arguments[0], controller.signal, progress)
-        : await terrain.sample(request.arguments[0], controller.signal, progress);
+        ? await terrain.sampleGrid(request.arguments[1], controller.signal, progress)
+        : await terrain.sample(request.arguments[1], controller.signal, progress);
       post({ id: request.id, ok: true, result }, [result.values.buffer, result.provenance.buffer]);
     } else if (request.operation === "match") {
-      if (!terrain) throw new Error("Terrain has not been loaded.");
-      const result = await terrain.match(request.arguments[0], controller.signal, progress);
+      const terrain = terrains.get(request.arguments[0]);
+      if (!terrain) throw new Error("Unknown terrain dataset.");
+      const result = await terrain.match(request.arguments[1], controller.signal, progress);
       post({ id: request.id, ok: true, result });
     } else if (request.operation === "setSourceEnabled") {
-      if (!terrain) throw new Error("Terrain has not been loaded.");
-      const result = await terrain.setSourceEnabled(...request.arguments);
+      const terrain = terrains.get(request.arguments[0]);
+      if (!terrain) throw new Error("Unknown terrain dataset.");
+      const result = await terrain.setSourceEnabled(request.arguments[1], request.arguments[2]);
       post({ id: request.id, ok: true, result });
     } else {
-      if (!terrain) throw new Error("Terrain has not been loaded.");
+      const terrain = terrains.get(request.arguments[0]);
+      if (!terrain) throw new Error("Unknown terrain dataset.");
       const result = await terrain.sourceStates();
       post({ id: request.id, ok: true, result });
     }

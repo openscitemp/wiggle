@@ -35,4 +35,13 @@ void test("architecture lint allows contracts and rejects decoder-to-renderer co
     + "export type Allowed = FieldDataset;\n", decoder), []);
   assert.ok((await violations(`import type { FlatMapView } from "../../../../src/views/flat-map.ts";\n`
     + "export type Forbidden = FlatMapView;\n", decoder)).some(message => message.includes("cannot depend on renderers")));
+  for (const path of ["src/data/loader.ts", "src/data/source-clients.ts", "src/fields/open.ts", "src/domain/geo.ts", "src/common/fetch.ts"]) {
+    assert.ok((await violations('import type { FlatMapView } from "../views/flat-map.ts";\nexport type Forbidden = FlatMapView;\n', path))
+      .some(message => message.includes("cannot depend on renderers")), path);
+    assert.ok((await violations('export const forbidden = document.body;\n', path))
+      .some(message => message.includes("document")), path);
+  }
+  assert.ok((await violations('import { TerrainDataset } from "../data/terrain-dataset.ts";\nexport { TerrainDataset };\n', "src/views/flat-map.ts"))
+    .some(message => message.includes("shared field batches")));
+  assert.deepEqual(await violations('import type { DataLoader } from "../data/index.ts";\nexport type Allowed = DataLoader;\n', "src/views/flat-map.ts"), []);
 }, 15_000);

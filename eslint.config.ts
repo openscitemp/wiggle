@@ -31,6 +31,7 @@ export default tseslint.config(
         })),
         patterns: [{
           group: ["**/fields/fieldglass.ts", "**/fields/features.ts", "**/fields/geotiff.ts",
+            "**/data/**", "!**/data/index.ts", "!**/data/protocols.ts",
             "**/fields/open.ts", "**/fields/points.ts", "**/fields/geotiff-http.ts", "**/fields/image-service.ts", "**/fields/terrain.ts", "**/fields/power-climatology.ts",
             "**/scenarios/service.ts", "**/scenarios/snow17.ts", "**/scenarios/pdd.ts"],
           message: "Views and UI consume shared field batches, never source decoders.",
@@ -39,13 +40,17 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/src/fields/fieldglass.ts", "**/src/fields/features.ts", "**/src/fields/geotiff.ts",
-      "**/src/fields/points.ts", "**/src/fields/geotiff-http.ts", "**/src/fields/image-service.ts", "**/src/fields/terrain.ts", "**/src/fields/power-climatology.ts", "**/src/scenarios/**/*.ts"],
+    files: ["**/src/data/**/*.ts", "**/src/fields/**/*.ts", "**/src/scenarios/**/*.ts", "**/src/domain/**/*.ts", "**/src/common/**/*.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [{
-        group: ["**/views/**", "**/ui/**"],
+        group: ["**/views/**", "**/ui/**", "react", "react-dom", "react-dom/**", "zustand", "zustand/**", "@mui/**", "ol/**", "cesium", "chart.js"],
         message: "Field decoders cannot depend on renderers or UI.",
       }] }],
     },
+  },
+  {
+    files: ["src/data/**/*.ts", "src/fields/**/*.ts", "src/scenarios/**/*.ts", "src/domain/**/*.ts", "src/common/**/*.ts"],
+    ignores: ["src/data/worker.ts", "src/data/worker-client.ts"],
+    rules: { "no-restricted-globals": ["error", "document", "window", "localStorage", "sessionStorage", "indexedDB", "Worker"] },
   },
 );
