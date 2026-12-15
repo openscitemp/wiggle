@@ -318,6 +318,17 @@ async function scenarioControls(page: Page): Promise<void> {
   await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
   await status.getByText("Scenario reset.", { exact: true }).waitFor();
   assert.equal(await form.getByLabel("Scenario output").count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
+  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
+  await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+  await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
+  await status.getByText("Scenario reset.", { exact: true }).waitFor();
+  await form.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-release-scenario-close")));
+  await page.waitForFunction(() => ![...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find(button => button.textContent === "Run scenario")?.disabled);
+  assert.equal(await status.innerText(), "Scenario reset.");
 }
 
 await new Promise<void>((resolveListen, reject) => {
@@ -335,7 +346,7 @@ await page.addInitScript(() => {
   let holdScenarioClose = false;
   let tile: { worker: Worker; id: number } | undefined;
   window.addEventListener("test-hold-detail", () => { hold = true; });
-  window.addEventListener("test-hold-scenario-close", () => { holdScenarioClose = true; });
+  window.addEventListener("test-hold-scenario-close", () => { holdScenarioClose = true; document.documentElement.dataset.testScenarioClose = "armed"; });
   Worker.prototype.postMessage = function (this: Worker, request: WorkerRequest, transfer?: Transferable[] | StructuredSerializeOptions): void {
     if (holdScenarioClose && request.operation === "closeScenario") {
       holdScenarioClose = false;

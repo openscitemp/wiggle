@@ -98,6 +98,18 @@ void test("an image export with a projected CRS cannot masquerade as the request
   } finally { dataset.close(); }
 });
 
+void test("an image service cannot substitute integer samples for its requested Float32 export", async () => {
+  setup();
+  const dataset = await ImageServiceDataset.open(source);
+  const bytes = writeArrayBuffer(Uint32Array.of(1, 2, 4294967294, 4294967295), { width: 2, height: 2,
+    SampleFormat: [1], BitsPerSample: [32], GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0], GDAL_NODATA: "4294967295" });
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(bytes)));
+  try {
+    await assert.rejects(dataset.read({ bounds: [0, 0, 2, 2], width: 2, height: 2, indices: { month: 1 } }, 1), /requested Float32/u);
+  } finally { dataset.close(); }
+});
+
 void test("image services reject altered grids and oversized responses before publishing data", async () => {
   setup();
   const dataset = await ImageServiceDataset.open(source);

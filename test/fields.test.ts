@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import initFieldglass, { Handle } from "@fieldglass/wasm/full";
 import { fromArrayBuffer, GeoTIFF, writeArrayBuffer } from "geotiff";
 import { beforeAll, test, vi } from "vitest";
-import { advectVector, collocateStaggered, rasterTopology, rotateGridVectors, scalarAt, vectorAt } from "../src/fields/coordinates.ts";
+import { advectVector, collocateStaggered, nearestRegularCell, rasterTopology, rotateGridVectors, scalarAt, vectorAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
 import { viewportRequests } from "../src/fields/viewport.ts";
@@ -290,6 +290,26 @@ void test("native inspection of a periodic model raster agrees at both represent
   }
 });
 
+void test("periodic nearest sampling keeps seam ties, adjacent cells and native centers across grid widths", () => {
+  for (let width = 1; width <= 8192; width++) {
+    const topology = rasterTopology([-180, -90, 180, 90], width, 2);
+    for (const longitude of [-180, 180]) assert.deepEqual(nearestRegularCell(topology, longitude, 90), [0, 0], `width ${width}, longitude ${longitude}`);
+    assert.equal(nearestRegularCell(topology, -180 + 1e-7, 0)[0], 0);
+    assert.equal(nearestRegularCell(topology, 180 - 1e-7, 0)[0], width - 1);
+    for (const column of [0, Math.floor(width / 2), width - 1]) {
+      assert.equal(nearestRegularCell(topology, topology.affine[0] + column * topology.affine[2], 0)[0], column);
+    }
+    const reversed = rasterTopology([180, -90, -180, 90], width, 2);
+    assert.equal(nearestRegularCell(reversed, -180, 0)[0], 0);
+    assert.equal(nearestRegularCell(reversed, 180, 0)[0], 0);
+    assert.equal(nearestRegularCell(reversed, 180 - 1e-7, 0)[0], 0);
+    assert.equal(nearestRegularCell(reversed, -180 + 1e-7, 0)[0], width - 1);
+    const shifted = rasterTopology([0, -90, 360, 90], width, 2);
+    assert.equal(nearestRegularCell(shifted, -180, 0)[0], Math.floor(width / 2));
+    assert.equal(nearestRegularCell(shifted, 180, 0)[0], Math.floor(width / 2));
+  }
+});
+
 void test("viewport reads preserve display detail, split the date line and bound allocations", () => {
   const [request] = viewportRequests({ bounds: [[-10, 30, 10, 40]], height: 900, width: 1600 });
   assert.deepEqual(request, { bounds: [-10, 30, 10, 40], height: 900, width: 1600 });
@@ -545,6 +565,38 @@ void test("GeoTIFF native inspection and raster masks agree for decimal Float32 
     assert.deepEqual([...result.mask], [1, 1, 0, 1]);
     assert.equal(result.max, 4);
   } finally { dataset.close(); }
+});
+
+void test("integer NoData is checked before Float32 conversion, including periodic seam samples", async () => {
+  for (const global of [false, true]) {
+    const bytes = writeArrayBuffer(Uint32Array.of(1, 2, 4294967294, 4294967295), {
+      width: 2, height: 2, BitsPerSample: [32], SampleFormat: [1], GDAL_NODATA: "4294967295", GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: global ? [180, 90, 0] : [1, 1, 0], ModelTiepoint: [0, 0, 0, global ? -180 : 0, global ? 90 : 2, 0],
+    });
+    const dataset = await openField({ bytes, kind: "file", name: "integer-missing.tif" });
+    try {
+      const result = await dataset.read({ bounds: global ? [-180, -90, 180, 90] : [0, 0, 2, 2], width: 2, height: 2, resampling: "nearest" }, 1);
+      assert.ok(result.kind === "scalar");
+      assert.deepEqual([...result.mask], [1, 1, 1, 0]);
+      assert.equal(result.values[2], Math.fround(4294967294));
+      assert.equal((await dataset.probe?.({ longitude: global ? -90 : 0.5, latitude: global ? -45 : 0.5 }))?.value, 4294967294);
+      if (global) {
+        const seam = await dataset.read({ bounds: [170, -46, 180, -44], width: 2, height: 2 }, 2);
+        assert.ok(seam.kind === "scalar" && seam.mask.every(value => value === 0));
+      }
+    } finally { dataset.close(); }
+  }
+});
+
+void test("GeoTIFF declarations reject incompatible projected, geographic and geocentric models", async () => {
+  for (const keys of [{ GTModelTypeGeoKey: 1, ProjectedCSTypeGeoKey: 4326, GeographicTypeGeoKey: 4326 },
+    { GTModelTypeGeoKey: 3, GeographicTypeGeoKey: 4326 },
+    { GTModelTypeGeoKey: 2, ProjectedCSTypeGeoKey: 3857, GeographicTypeGeoKey: 4326 },
+    { GTModelTypeGeoKey: 2, GeographicTypeGeoKey: 3857 }]) {
+    const bytes = writeArrayBuffer(Float32Array.of(1, 2, 3, 4), { ...keys, width: 2, height: 2, GTRasterTypeGeoKey: 1,
+      ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0] });
+    await assert.rejects(openField({ bytes, kind: "file", name: "inconsistent.tif" }), /GeoTIFF/u);
+  }
 });
 
 void test("CF atmospheric and ocean fields share time, scalar, and vertical-section contracts", async () => {

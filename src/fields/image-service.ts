@@ -165,8 +165,10 @@ export class ImageServiceDataset implements FieldDataset {
         throw new FieldError("invalid-metadata", "Image service raster does not match its requested geographic sample grid.");
       }
       const raster = await image.readRasters({ samples: [0], interleave: true, signal });
-      if (Array.isArray(raster) || raster.length !== width * height) throw new FieldError("decode", "Image service raster has an invalid sample count.");
-      const values = Float32Array.from(raster);
+      if (!(raster instanceof Float32Array) || raster.length !== width * height) {
+        throw new FieldError("invalid-metadata", "Image service must return the requested Float32 samples and sample count.");
+      }
+      const values = raster;
       const mask = new Uint8Array(values.length);
       const noData = image.getGDALNoData();
       const markers = [noData, variable.attributes?._FillValue].flatMap(value => value === null || value === undefined ? [] : [Math.fround(value)]);

@@ -119,7 +119,11 @@ export function ScenarioControls({ controller, fields, profile, scenarios, view 
     </details>
     <div className="field-options">
       <Button type="submit" disabled={pending}>Run scenario</Button>
-      {pending && <Button onClick={() => { running.current?.abort(); setStatus("Stopping scenario…"); }}>Cancel run</Button>}
+      {pending && <Button onClick={() => {
+        if (!running.current || running.current.signal.aborted) return;
+        running.current.abort();
+        setStatus("Stopping scenario…");
+      }}>Cancel run</Button>}
       <Button onClick={() => { epoch.current++; running.current?.abort(); setFrame(undefined); setError(undefined); setStatus("Scenario reset."); }}>Reset scenario</Button>
       <label><input type="checkbox" checked={visible} onChange={event => setVisible(event.target.checked)} />Show scenario</label>
       <label>Scenario opacity<input type="range" min="0" max="1" step="0.01" defaultValue="0.85" onChange={event => {

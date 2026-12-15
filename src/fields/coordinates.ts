@@ -14,9 +14,12 @@ export function regularCell(topology: Extract<FieldTopology, { kind: "regular" }
 }
 
 export function nearestRegularCell(topology: Extract<FieldTopology, { kind: "regular" }>, x: number, y: number): [number, number] {
-  const [column, row] = regularCell(topology, x, y);
+  const [nativeColumn, row] = regularCell(topology, x, y);
+  let column = nativeColumn;
   const periodic = topology.crs === "EPSG:4326" && Math.abs(Math.abs(topology.affine[2] * topology.width) - 360) < 1e-7;
-  // Normalize before rounding so roundoff at either date-line representation has the same tie break.
+  // Snap only floating-point half-cell ties before choosing the periodic nearest cell.
+  const half = Math.round(column - 0.5) + 0.5;
+  if (periodic && Math.abs(column - half) <= 8 * Number.EPSILON * Math.max(1, topology.width, Math.abs(column))) column = half;
   const nearest = periodic ? Math.round(((column % topology.width) + topology.width) % topology.width) % topology.width
     : Math.min(topology.width - 1, Math.max(0, Math.round(column)));
   return [nearest, Math.min(topology.height - 1, Math.max(0, Math.round(row)))];
