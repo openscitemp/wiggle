@@ -20,7 +20,7 @@ for (const result of Array.isArray(compiled) ? compiled : [compiled]) {
 const entry = [...files.keys()].find(name => /visualization-fixture-.*\.js$/u.test(name));
 assert.ok(entry);
 const styles = [...files.keys()].filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="${name}">`).join("");
-const html = `<!doctype html><html><head>${styles}<style>
+const html = `<!doctype html><html><head><link rel="icon" href="data:,">${styles}<style>
 body{margin:0;background:#101820}#stage{position:relative;width:640px;height:400px}
 #flat,#globe,#section{position:absolute;inset:0;width:100%;height:100%}[hidden]{display:none!important}
 #marker{position:absolute}.field-vector-canvas{position:absolute;inset:0;pointer-events:none}
@@ -46,7 +46,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("console", message => { if (message.type() === "error") errors.push(`${message.text()} (${message.location().url})`); });
   page.on("requestfailed", request => errors.push(`${request.url()} ${request.failure()?.errorText ?? "failed"}`));
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
   await page.waitForFunction(() => Boolean(window.visualizationCheck));
