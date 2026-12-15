@@ -515,7 +515,8 @@ async function checkAppShell(): Promise<void> {
   await page.goForward();
   await page.locator("#globe-surface canvas").first().waitFor();
   assert.equal(await page.locator("#globe-surface canvas").count(), 1);
-  assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
+  assert.equal(await page.locator("#flat-map > .ol-viewport").count(), 1);
+  assert.equal(await page.locator("#flat-map > .field-layer-surface").getAttribute("aria-hidden"), "true");
 
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await buildLabel.isVisible(), true);
