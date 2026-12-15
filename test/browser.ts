@@ -63,7 +63,7 @@ let observationRequests = 0;
 const missingMetadata = Promise.withResolvers<void>();
 const visibleFieldChunks = Promise.withResolvers<void>();
 const browserMode = process.env.WIGGLE_BROWSER_MODE ?? "all";
-if (!["all", "animation", "functional", "app", "terrain", "scenarios"].includes(browserMode)) {
+if (!["all", "animation", "functional", "app", "shell", "terrain", "scenarios"].includes(browserMode)) {
   throw new Error("Invalid browser test mode.");
 }
 const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
@@ -258,6 +258,7 @@ async function chooseView(page: Page, name: string): Promise<void> {
 async function scenarioControls(page: Page): Promise<void> {
   const context = page.context();
   const climateMonths: number[] = [];
+  const climateRasters = new Map<string, Buffer>();
   const releaseClimate = Promise.withResolvers<void>();
   const constants = scenarioConstantsFixture();
   await context.route("https://geos-chem.s3.amazonaws.com/**/MERRA2.20150101.CN.05x0625.nc4", route => route.fulfill({
@@ -280,18 +281,27 @@ async function scenarioControls(page: Page): Promise<void> {
     const rule = JSON.parse(url.searchParams.get("mosaicRule")!) as { multidimensionalDefinition: { variableName: string; values: number[] }[] };
     const { variableName, values: [month] } = rule.multidimensionalDefinition[0];
     climateMonths.push(month);
-    const [west, south, east, north] = url.searchParams.get("bbox")!.split(",").map(Number);
-    const [width, height] = url.searchParams.get("size")!.split(",").map(Number);
-    const data = Float32Array.from({ length: width * height }, (_, index) => {
-      if (variableName !== "T2M") return 10;
-      const latitude = north + (south - north) * (Math.floor(index / width) + 0.5) / height;
-      if (Math.abs(latitude) < 20) return 25;
-      const cold = latitude > 0 ? month <= 3 || month >= 10 : month >= 4 && month <= 9;
-      return cold ? -10 : 20;
-    });
-    const bytes = writeArrayBuffer(data, { width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
-      ModelPixelScale: [(east - west) / width, (north - south) / height, 0], ModelTiepoint: [0, 0, 0, west, north, 0] });
-    await route.fulfill({ body: Buffer.from(bytes), contentType: "image/tiff", headers: { "access-control-allow-origin": "*" } });
+    const bbox = url.searchParams.get("bbox")!;
+    const size = url.searchParams.get("size")!;
+    const temperature = variableName === "T2M";
+    const northCold = month <= 3 || month >= 10;
+    const southCold = month >= 4 && month <= 9;
+    const key = JSON.stringify([bbox, size, temperature ? [northCold, southCold] : null]);
+    let raster = climateRasters.get(key);
+    if (!raster) {
+      const [west, south, east, north] = bbox.split(",").map(Number);
+      const [width, height] = size.split(",").map(Number);
+      const data = Float32Array.from({ length: width * height }, (_, index) => {
+        if (!temperature) return 10;
+        const latitude = north + (south - north) * (Math.floor(index / width) + 0.5) / height;
+        if (Math.abs(latitude) < 20) return 25;
+        return (latitude > 0 ? northCold : southCold) ? -10 : 20;
+      });
+      raster = Buffer.from(writeArrayBuffer(data, { width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+        ModelPixelScale: [(east - west) / width, (north - south) / height, 0], ModelTiepoint: [0, 0, 0, west, north, 0] }));
+      climateRasters.set(key, raster);
+    }
+    await route.fulfill({ body: raster, contentType: "image/tiff", headers: { "access-control-allow-origin": "*" } });
   });
   const form = page.getByRole("form", { name: "Seasonal land snow", exact: true });
   const status = form.getByRole("status", { name: "Scenario status", exact: true });
@@ -476,12 +486,76 @@ async function terrainControls(): Promise<void> {
   await detailLimit.waitFor({ state: "hidden" });
 }
 
+async function checkAppShell(): Promise<void> {
+  const buildLabel = page.locator("#status-bar .status-commit");
+  const menu = page.locator("#widget-menu");
+  if (browserMode === "shell") await chooseView(page, "Globe");
+  await chooseView(page, "Flat map");
+  await chooseView(page, "Globe");
+
+  await page.goBack();
+  await page.locator("#flat-map").waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("view"), false);
+  await page.goForward();
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.locator("#globe-surface canvas").count(), 1);
+  assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await buildLabel.isVisible(), true);
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
+  await page.keyboard.press("Escape");
+  const dock = await page.locator("#terrain-widgets").boundingBox();
+  const statusBar = await page.locator("#status-bar").boundingBox();
+  assert.equal(dock?.width, 390);
+  assert.equal(dock === null ? 0 : dock.y + dock.height, statusBar?.y);
+
+  const drawer = page.getByRole("button", { name: "Expand widgets" });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);
+  await drawer.press("Enter");
+  await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
+  await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#globe-surface canvas").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
+  assert.deepEqual(await page.evaluate(async () => {
+    const first: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    const second: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    return [first, second];
+  }), [1, 2], "Observation requests must bypass the service worker's persistent cache.");
+  // Globe restoration has been checked. Cache recovery can use the flat view.
+  await chooseView(page, "Flat map");
+  await page.reload();
+  await page.locator("#flat-map").waitFor();
+  expectedOfflineFailure = true;
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#error").waitFor({ state: "visible" });
+  await page.context().setOffline(false);
+  expectedOfflineFailure = false;
+  await page.reload();
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+
+  const navigation = page.waitForEvent("framenavigated");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await menu.getByRole("button", { name: "Clear app cache" }).click();
+  await navigation;
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+}
+
 async function runBrowserChecks(): Promise<void> {
   const url = new URL(`http://127.0.0.1:${address.port}/wiggle/`);
   if (browserMode === "scenarios") {
     url.searchParams.set("widgets", "inspect,water,field");
     url.searchParams.set("water", "9000");
-  } else if (browserMode === "app") {
+  } else if (browserMode === "app" || browserMode === "shell") {
     url.searchParams.set("widgets", "inspect,water,navigation,field");
     url.searchParams.set("water", "8000");
   }
@@ -497,6 +571,10 @@ async function runBrowserChecks(): Promise<void> {
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
+  if (browserMode === "shell") {
+    await checkAppShell();
+    return;
+  }
   if (["all", "functional", "scenarios"].includes(browserMode)) await scenarioWorker(page);
   if (browserMode === "scenarios") {
     await scenarioControls(page);
@@ -585,10 +663,15 @@ async function runBrowserChecks(): Promise<void> {
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();
   assert.equal(await page.locator("#error").isHidden(), true);
-  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
-  await loading.waitFor({ state: "visible" });
-  assert.equal(await page.locator("#loading-percent").innerText(), "Loading data…");
-  assert.equal(await page.locator("#loading-progress").getAttribute("value"), null);
+  await Promise.all([
+    page.context().waitForEvent("request", request => /\/wiggle\/test\.zarr\/.*\/\d+\.\d/u.test(new URL(request.url()).pathname)),
+    page.getByRole("button", { name: "Fit map to view", exact: true }).click(),
+  ]);
+  await page.waitForFunction(() => {
+    const progress = document.querySelector<HTMLProgressElement>("#loading-progress");
+    return progress && !progress.hidden && !progress.hasAttribute("value")
+      && document.querySelector("#loading-percent")?.textContent === "Loading data…";
+  });
   visibleFieldChunks.resolve();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
   await loading.waitFor({ state: "hidden" });
@@ -631,60 +714,11 @@ async function runBrowserChecks(): Promise<void> {
   await page.locator("#globe-surface canvas").first().waitFor();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  await chooseView(page, "Flat map");
-  await chooseView(page, "Globe");
-
-  await page.goBack();
-  await page.locator("#flat-map").waitFor();
-  assert.equal(new URL(page.url()).searchParams.has("view"), false);
-  await page.goForward();
-  await page.locator("#globe-surface canvas").first().waitFor();
-  assert.equal(await page.locator("#globe-surface canvas").count(), 1);
-  assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await buildLabel.isVisible(), true);
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
-  await page.keyboard.press("Escape");
-  const dock = await page.locator("#terrain-widgets").boundingBox();
-  const statusBar = await page.locator("#status-bar").boundingBox();
-  assert.equal(dock?.width, 390);
-  assert.equal(dock === null ? 0 : dock.y + dock.height, statusBar?.y);
-
-  const drawer = page.getByRole("button", { name: "Expand widgets" });
-  await page.waitForFunction(() => document.querySelector<HTMLElement>("#widget-stack")?.inert === true);
-  await drawer.press("Enter");
-  await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
-  await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
-
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.reload();
-  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  await page.locator("#globe-surface canvas").first().waitFor();
-  assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
-  assert.deepEqual(await page.evaluate(async () => {
-    const first: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
-    const second: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
-    return [first, second];
-  }), [1, 2], "Observation requests must bypass the service worker's persistent cache.");
-  expectedOfflineFailure = true;
-  await page.context().setOffline(true);
-  await page.reload();
-  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  await page.locator("#error").waitFor({ state: "visible" });
-  await page.context().setOffline(false);
-  expectedOfflineFailure = false;
-  await page.reload();
-  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-
-  const navigation = page.waitForEvent("framenavigated");
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await menu.getByRole("button", { name: "Clear app cache" }).click();
-  await navigation;
-  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
-  assert.deepEqual(errors, []);
+  if (browserMode === "app") {
+    assert.deepEqual(errors, []);
+    return;
+  }
+  await checkAppShell();
 }
 
 try {

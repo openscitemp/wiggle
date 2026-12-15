@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { chromium, type Page } from "playwright";
 import { build } from "vite";
 import type { visualizationCheck } from "./visualization-fixture.ts";
 
 declare global { interface Window { visualizationCheck: typeof visualizationCheck } }
 
+const mode = process.env.WIGGLE_VISUALIZATION_MODE ?? "all";
+if (mode !== "all" && mode !== "map-section" && mode !== "globe") throw new Error("Invalid visualization test mode.");
+const views: readonly ("flat" | "globe" | "section")[] = mode === "globe" ? ["globe"]
+  : mode === "map-section" ? ["flat", "section"] : ["flat", "globe", "section"];
+const viewport = mode === "globe" ? { width: 320, height: 200 } : { width: 640, height: 400 };
+
 const root = new URL("..", import.meta.url).pathname;
+const cesiumRoot = resolve(root, "node_modules/cesium/Build/Cesium");
 const compiled = await build({ configFile: false, root, base: "./", logLevel: "warn", build: {
   write: false, target: "es2022", rollupOptions: { input: resolve(root, "test/visualization-fixture.ts") },
 } });
@@ -21,7 +28,7 @@ const entry = [...files.keys()].find(name => /visualization-fixture-.*\.js$/u.te
 assert.ok(entry);
 const styles = [...files.keys()].filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="${name}">`).join("");
 const html = `<!doctype html><html><head><link rel="icon" href="data:,">${styles}<style>
-body{margin:0;background:#101820}#stage{position:relative;width:640px;height:400px}
+body{margin:0;background:#101820}#stage{position:relative;width:${viewport.width}px;height:${viewport.height}px}
 #flat,#globe,#section{position:absolute;inset:0;width:100%;height:100%}[hidden]{display:none!important}
 #marker{position:absolute}.field-vector-canvas{position:absolute;inset:0;pointer-events:none}
 </style></head><body><main id="stage"><div id="flat" tabindex="0" aria-label="Map"></div>
@@ -34,8 +41,10 @@ const server = createServer((request, response) => {
   const type = mime[path.split(".").at(-1) ?? ""] ?? "application/octet-stream";
   const file = files.get(path);
   if (file !== undefined) { response.writeHead(200, { "content-type": type }).end(file); return; }
-  if (!path.startsWith("vendor/cesium/") || path.includes("..")) { response.writeHead(404).end(); return; }
-  void readFile(resolve(root, "dist", path)).then(bytes => response.writeHead(200, { "content-type": type }).end(bytes))
+  const prefix = "vendor/cesium/";
+  const asset = resolve(cesiumRoot, path.slice(prefix.length));
+  if (!path.startsWith(prefix) || !asset.startsWith(cesiumRoot + sep)) { response.writeHead(404).end(); return; }
+  void readFile(asset).then(bytes => response.writeHead(200, { "content-type": type }).end(bytes))
     .catch(() => response.writeHead(404).end());
 });
 await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
@@ -49,11 +58,13 @@ async function centre(page: Page, screenshot?: Buffer): Promise<number[]> {
     image.src = `data:image/png;base64,${png}`;
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = 640;
-    canvas.height = 400;
+    canvas.width = 1;
+    canvas.height = 1;
     const context = canvas.getContext("2d")!;
-    context.drawImage(image, 0, 0);
-    return [...context.getImageData(320, 200, 1, 1).data];
+    const x = Math.floor(image.naturalWidth / 2);
+    const y = Math.floor(image.naturalHeight / 2);
+    context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data];
   }, (screenshot ?? await page.screenshot()).toString("base64"));
 }
 
@@ -65,7 +76,7 @@ async function expectCentre(page: Page, matches: (pixel: number[]) => boolean, m
 }
 
 try {
-  const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  const page = await browser.newPage({ viewport });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(`${message.text()} (${message.location().url})`); });
@@ -75,7 +86,8 @@ try {
   const screenshots = new Map<string, Buffer>();
   for (const alternate of [false, true]) {
     await page.evaluate(alternate => window.visualizationCheck.mount(alternate), alternate);
-    for (const view of ["flat", "globe", "section"] as const) {
+    if (mode === "globe") await page.evaluate(() => window.visualizationCheck.show("flat"));
+    for (const view of views) {
       await page.evaluate(view => window.visualizationCheck.show(view), view);
       const screenshot = await page.screenshot();
       if (view !== "section") {
@@ -125,14 +137,15 @@ try {
   assert.deepEqual(result.errors, []);
   assert.deepEqual(errors, []);
   assert.equal(result.counts.flat, 1);
-  assert.equal(result.counts.globe, 1);
-  assert.ok(result.counts.draw > 0 && result.counts.materialUpdates > 0);
+  assert.ok(result.counts.draw > 0);
+  assert.equal(result.counts.globe, views.includes("globe") ? 1 : 0);
+  assert.equal(result.counts.materialUpdates > 0, views.includes("globe"));
   assert.equal(result.counts.disposed, 2);
-  assert.equal(result.counts.materialDisposed, 1);
-  assert.equal(result.counts.selected, 2);
+  assert.equal(result.counts.materialDisposed, views.includes("globe") ? 1 : 0);
+  assert.equal(result.counts.selected, views.includes("section") ? 2 : 0);
   assert.equal(result.remainingMaps, 0);
   assert.equal(result.remainingGlobes, 0);
-  process.stdout.write("Production renderer/terrain appearance swaps passed for flat map, globe, and section.\n");
+  process.stdout.write(`Production renderer/terrain appearance swaps passed for ${views.join(", ")}.\n`);
 } finally {
   await browser.close();
   await new Promise<void>(resolveClose => server.close(() => resolveClose()));

@@ -30,30 +30,40 @@ jobs:
           - suite: sources
             command: npm run test:sources
           # Cover the same browser checks as npm run test:browser.
-          - suite: data-foundation
-            build: true
-            command: node test/data-runtime.ts && node test/zoom-browser.ts
+          - suite: data-runtime
+            build: build:data
+            command: node test/data-runtime.ts
+          - suite: zoom
+            build: build
+            command: node test/zoom-browser.ts
           - suite: browser
-            build: true
+            build: build:app
             browser-mode: app
             command: node test/browser.ts
+          - suite: shell
+            build: build:app
+            browser-mode: shell
+            command: node test/browser.ts
           - suite: terrain
-            build: true
+            build: build:app
             browser-mode: terrain
             command: node test/browser.ts
           - suite: scenarios
-            build: true
+            build: build:app
             browser-mode: scenarios
             command: node test/browser.ts
           - suite: animation
-            build: true
+            build: build:app
             browser-mode: animation
             command: node test/browser.ts
-          - suite: visualization
-            build: true
+          - suite: visualization-map-section
+            visualization-mode: map-section
+            command: node test/visualization-browser.ts
+          - suite: visualization-globe
+            visualization-mode: globe
             command: node test/visualization-browser.ts
           - suite: datasets
-            build: true
+            build: build:app
             command: node test/datasets-browser.ts
     steps:
       - name: Check out the SHA-256 repository
@@ -95,16 +105,17 @@ jobs:
             .generated/snow17/snow17.wasm
             .generated/pdd/pdd.wasm
           key: ${{ steps.models.outputs.cache-primary-key }}
-      - name: Build the production app
+      - name: Build the required production outputs
         if: matrix.build
-        run: npm --ignore-scripts run build
+        run: npm --ignore-scripts run ${{ matrix.build }}
       - name: Run ${{ matrix.suite }} checks
         run: ${{ matrix.command }}
         env:
           WIGGLE_BROWSER_MODE: ${{ matrix.browser-mode }}
+          WIGGLE_VISUALIZATION_MODE: ${{ matrix.visualization-mode }}
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-pages-artifact@v5
-        if: matrix.suite == 'browser'
+        if: matrix.suite == 'zoom'
         with:
           path: dist
 
