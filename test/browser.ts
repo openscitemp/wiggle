@@ -653,10 +653,15 @@ async function runBrowserChecks(): Promise<void> {
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();
   assert.equal(await page.locator("#error").isHidden(), true);
-  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
-  await loading.waitFor({ state: "visible" });
-  assert.equal(await page.locator("#loading-percent").innerText(), "Loading data…");
-  assert.equal(await page.locator("#loading-progress").getAttribute("value"), null);
+  await Promise.all([
+    page.context().waitForEvent("request", request => /\/wiggle\/test\.zarr\/.*\/\d+\.\d/u.test(new URL(request.url()).pathname)),
+    page.getByRole("button", { name: "Fit map to view", exact: true }).click(),
+  ]);
+  await page.waitForFunction(() => {
+    const progress = document.querySelector<HTMLProgressElement>("#loading-progress");
+    return progress && !progress.hidden && !progress.hasAttribute("value")
+      && document.querySelector("#loading-percent")?.textContent === "Loading data…";
+  });
   visibleFieldChunks.resolve();
   await page.locator("#field-status").getByText(/test\.zarr\/ · scalar/u).waitFor();
   await loading.waitFor({ state: "hidden" });
