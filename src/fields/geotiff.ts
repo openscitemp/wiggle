@@ -87,7 +87,9 @@ export class GeoTiffFieldDataset implements FieldDataset {
     });
     signal?.throwIfAborted();
     const value = Number(values[0]);
-    return { column, row, value: Number.isFinite(value) && value !== this.image.getGDALNoData() ? value : null };
+    const noData = this.image.getGDALNoData();
+    return { column, row, value: Number.isFinite(value) && value !== noData
+      && (noData === null || !(values instanceof Float32Array) || value !== Math.fround(noData)) ? value : null };
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {

@@ -88,14 +88,13 @@ export function ScenarioControls({ controller, fields, profile, scenarios, view 
       }
       if (current()) setStatus(`Committed through ${latest!.date}`);
     } catch (reason) {
-      if (current()) {
-        if (abort.signal.aborted) setStatus(latest ? `Stopped · committed through ${latest.date}` : "Stopped before the first committed step.");
-        else setError(reason instanceof FieldError ? `${reason.code} · ${reason.message}` : reason instanceof Error ? reason.message : String(reason));
-      }
+      if (current() && !abort.signal.aborted) setError(reason instanceof FieldError ? `${reason.code} · ${reason.message}`
+        : reason instanceof Error ? reason.message : String(reason));
     } finally {
       try { await session?.close(); }
       catch (reason) { if (current()) setError(`Scenario cleanup failed: ${String(reason)}`); }
       work.finish();
+      if (current() && abort.signal.aborted) setStatus(latest ? `Stopped · committed through ${latest.date}` : "Stopped before the first committed step.");
       if (running.current === abort) running.current = undefined;
       if (mounted.current) setPending(false);
     }

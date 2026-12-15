@@ -79,3 +79,37 @@ void test("provider opens share field limits and release a late result after can
   assert.equal(closes, 3);
   fields.closeAll();
 });
+
+void test("failed provider metadata is closed before publishing or consuming a field slot", async () => {
+  let closes = 0;
+  const fields = new ScientificFieldManager({ broken: () => Promise.resolve({
+    get metadata(): FieldDataset["metadata"] { throw new Error("invalid provider metadata"); },
+    read: () => Promise.reject(new Error("not opened")), close: () => { closes++; },
+  }), uncloneable: () => {
+    const dataset = new TerrainFieldDataset(terrain());
+    const metadata = { ...dataset.metadata, bad: () => undefined };
+    return Promise.resolve({ metadata, read: dataset.read.bind(dataset), close: () => { closes++; dataset.close(); } });
+  }, valid: () => Promise.resolve(new TerrainFieldDataset(terrain())) });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await assert.rejects(fields.open({ kind: "provider", id: "broken" }), /invalid provider metadata/u);
+  }
+  assert.equal(closes, 4);
+  await assert.rejects(fields.open({ kind: "provider", id: "uncloneable" }), { name: "DataCloneError" });
+  assert.equal(closes, 5);
+  assert.equal((await Promise.all(Array.from({ length: 3 }, () => fields.open({ kind: "provider", id: "valid" })))).length, 3);
+  fields.closeAll();
+});
+
+void test("native overview inspection agrees at date-line representations on fractional degree grids", async () => {
+  for (const width of [7, 2160]) {
+    const source = Object.assign(new TerrainGrid({ width, height: 2, horizontalCrs: "EPSG:4326", units: "m", verticalDatum: "EGM2008" },
+      Float32Array.from({ length: width * 2 }, (_, index) => index)), { overview: terrain().overview });
+    const dataset = new TerrainFieldDataset(source);
+    assert.deepEqual(await dataset.probe({ longitude: -180, latitude: 45 }), { value: 0, column: 0, row: 0, units: "m" });
+    assert.deepEqual(await dataset.probe({ longitude: 180, latitude: 45 }), { value: 0, column: 0, row: 0, units: "m" });
+    for (const column of [0, Math.floor(width / 2), width - 1]) {
+      assert.equal((await dataset.probe({ longitude: -180 + (column + 0.5) * 360 / width, latitude: 45 })).value, column);
+    }
+    dataset.close();
+  }
+});

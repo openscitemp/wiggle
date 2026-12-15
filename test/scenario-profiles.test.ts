@@ -19,14 +19,18 @@ beforeAll(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(coordinates = [13, 7, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) {
+function setup(coordinates = [13, 7, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12], reopenedCoordinates = coordinates) {
   const months: number[] = [];
+  let opens = 0;
   vi.stubGlobal("fetch", (value: URL | string) => {
     const url = new URL(String(value));
-    if (url.pathname.endsWith("multidimensionalInfo")) return Promise.resolve(Response.json({ multidimensionalInfo: {
-      variables: [{ name: "T2M", unit: "C" }, { name: "PRECTOTCORR_SUM", unit: "mm" }].map(variable => ({ ...variable,
-        attributes: { _FillValue: -999 }, dimensions: [{ name: "month", values: coordinates }] })),
-    } }));
+    if (url.pathname.endsWith("multidimensionalInfo")) {
+      const months = opens++ === 0 ? coordinates : reopenedCoordinates;
+      return Promise.resolve(Response.json({ multidimensionalInfo: {
+        variables: [{ name: "T2M", unit: "C" }, { name: "PRECTOTCORR_SUM", unit: "mm" }].map(variable => ({ ...variable,
+          attributes: { _FillValue: -999 }, dimensions: [{ name: "month", values: months }] })),
+      } }));
+    }
     const rule = JSON.parse(url.searchParams.get("mosaicRule")!) as { multidimensionalDefinition: { values: number[]; variableName: string }[] };
     const month = rule.multidimensionalDefinition[0].values[0];
     months.push(month);
@@ -75,6 +79,28 @@ void test("profile failure releases static handles and rejects missing or duplic
   const reopened = await Promise.all(Array.from({ length: 3 }, () => fields.open({ kind: "provider", id: "terrain-overview" })));
   assert.equal(reopened.length, 3);
   fields.closeAll();
+});
+
+void test("a profile resolves the requested month against each reopened source's coordinates", async () => {
+  const { fields, scenarios, profile, parameters, months } = setup(
+    Array.from({ length: 13 }, (_, index) => index + 1), [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  const session = await openScenarioProfile(profile, parameters, fields, scenarios, new AbortController().signal);
+  try {
+    const result = await scenarios.advance(session.scenarioId, { date: "2026-01-01T00:00:00Z", months: 1 });
+    assert.deepEqual(months, [1, 1]);
+    assert.equal(result.forcing?.temperature.selection.indices?.month, 12);
+  } finally { await session.close(); fields.closeAll(); }
+});
+
+void test("a reopened source cannot remove or duplicate the requested month's coordinate", async () => {
+  for (const liveMonths of [[13, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]]) {
+    const { fields, scenarios, profile, parameters, months } = setup(Array.from({ length: 13 }, (_, index) => index + 1), liveMonths);
+    const session = await openScenarioProfile(profile, parameters, fields, scenarios, new AbortController().signal);
+    try {
+      await assert.rejects(scenarios.advance(session.scenarioId, { date: "2026-01-01T00:00:00Z", months: 1 }), /one declared month coordinate/u);
+      assert.deepEqual(months, []);
+    } finally { await session.close(); fields.closeAll(); }
+  }
 });
 
 void test("cancelling profile initialization releases its already-open static inputs", async () => {

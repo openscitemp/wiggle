@@ -30,6 +30,10 @@ export class ScenarioForcingProvider {
         throw new FieldError("size-limit", "A forcing series requires 1 to 512 explicit frames.");
       }
       for (const frame of forcing.frames) {
+        if (Object.keys(frame.coordinates ?? {}).length > 8 || Object.entries(frame.coordinates ?? {}).some(([axis, value]) =>
+          axis.length === 0 || !Number.isFinite(value) || Object.hasOwn(frame.selection.indices ?? {}, axis))) {
+          throw new FieldError("invalid-request", "Forcing coordinates must be finite and use distinct named axes from index selections (at most eight).");
+        }
         if (frame.source.kind === "provider") {
           if (typeof frame.source.id !== "string" || !/^[a-zA-Z0-9._-]{1,128}$/u.test(frame.source.id)) {
             throw new FieldError("invalid-request", "A forcing frame needs a valid registered provider identifier.");
@@ -79,7 +83,7 @@ export class ScenarioForcingProvider {
         ? forcing.frames.find(value => utcHour(value.start) === interval.start && utcHour(value.end) === interval.end)
         : step.months === 1 ? forcing.frames.find(value => value.month === new Date(interval.start).getUTCMonth() + 1) : undefined;
       if (!frame) throw new FieldError("invalid-request", `Forcing ${name} has no frame matching the complete scenario interval.`);
-      return { name, input, source: frame.source, selection: frame.selection,
+      return { name, input, source: frame.source, selection: frame.selection, coordinates: frame.coordinates,
         temporal: { calendar: forcing.calendar, kind: forcing.kind, start, end,
           ...(forcing.kind === "climatology" ? { period: forcing.period } : {}) } };
     });
@@ -100,9 +104,22 @@ export class ScenarioForcingProvider {
           } else field = this.owned.field;
         }
         if (!field) throw new FieldError("invalid-request", "A forcing input needs a field or a managed source.");
-        const selection: FieldSelection = item.selection;
+        let selection: FieldSelection = item.selection;
         const variable = selection.variableId === undefined ? field.metadata.variables[0]
           : field.metadata.variables.find(value => value.id === selection.variableId);
+        if (item.coordinates) {
+          const indices = { ...selection.indices };
+          for (const [name, coordinate] of Object.entries(item.coordinates)) {
+            const axes = variable?.axes.filter(axis => axis.name === name);
+            const axis = axes?.length === 1 ? axes[0] : undefined;
+            const matches = axis?.coordinates?.flatMap((value, index) => value === coordinate ? [index] : []) ?? [];
+            if (matches.length !== 1 || matches[0] >= (axis?.length ?? 0)) {
+              throw new FieldError("invalid-metadata", `Forcing ${item.name} needs one declared ${name} coordinate equal to ${coordinate}.`);
+            }
+            indices[name] = matches[0];
+          }
+          selection = { ...selection, indices };
+        }
         if (variable?.axes.some(axis => axis.role === "time" && axis.calendar
           && !["standard", "gregorian", "proleptic_gregorian"].includes(axis.calendar))) {
           throw new FieldError("unsupported", `Forcing ${item.name} declares an unsupported source calendar.`);

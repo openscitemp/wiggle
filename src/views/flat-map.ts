@@ -20,7 +20,7 @@ import { ViewportRequests } from "../common/viewport-requests.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport, ScalarTile } from "../fields/protocols.ts";
 import { defaultTerrainAppearance, type TerrainAppearanceProvider } from "./terrain-appearance.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
@@ -54,6 +54,23 @@ function coordinates(point: GeoPoint): [number, number] {
 interface VectorParticle {
   latitude: number;
   longitude: number;
+}
+
+function scalarSource(batch: ScalarTile, interpolate: boolean): DataTileSource {
+  return new DataTileSource({
+    projection: GEOGRAPHIC, transition: 0, tileSize: [batch.width, batch.height], bandCount: 2, interpolate, wrapX: false,
+    tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
+      tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
+    loader: () => {
+      const data = new Float32Array(batch.values.length * 2);
+      for (let index = 0; index < batch.values.length; index++) {
+        if (batch.mask[index] !== 1 || !Number.isFinite(batch.values[index])) continue;
+        data[index * 2] = batch.values[index];
+        data[index * 2 + 1] = 1;
+      }
+      return data;
+    },
+  });
 }
 
 class DetailTileSource extends DataTileSource {
@@ -278,11 +295,15 @@ export class FlatMapView {
     } else {
       this.fields.set(layer.id, layer);
       if (continuingScalar) {
+        if (batch !== priorBatch) {
+          const source = raster.getSource();
+          raster.setSource(scalarSource(batch, layer.style?.interpolation !== "nearest"));
+          source?.dispose();
+        }
         const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
         const span = max - min || 1;
         raster.setOpacity(layer.style?.opacity ?? 0.72);
         raster.updateStyleVariables({ fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max });
-        raster.getSource()?.clear();
       } else {
         this.removeFieldArtifacts(layer.id);
         this.addFieldArtifacts(layer);
@@ -297,26 +318,7 @@ export class FlatMapView {
     if (!batch) return;
     const colors = layer.style?.colors ?? ["#281b8f", "#1fd2a4", "#ffe76a"];
     if (batch.kind === "scalar") {
-      const source = new DataTileSource({
-        projection: GEOGRAPHIC,
-        tileSize: [batch.width, batch.height],
-        bandCount: 2,
-        interpolate: layer.style?.interpolation !== "nearest",
-        wrapX: false,
-        tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
-          tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
-        loader: () => {
-          const current = this.fields.get(layer.id)?.batch;
-          const tile = current?.kind === "scalar" ? current : batch;
-          const data = new Float32Array(tile.values.length * 2);
-          for (let index = 0; index < tile.values.length; index++) {
-            if (tile.mask[index] !== 1 || !Number.isFinite(tile.values[index])) continue;
-            data[index * 2] = tile.values[index];
-            data[index * 2 + 1] = 1;
-          }
-          return data;
-        },
-      });
+      const source = scalarSource(batch, layer.style?.interpolation !== "nearest");
       const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
       const span = max - min || 1;
       const raster = new WebGLTileLayer({
@@ -362,8 +364,10 @@ export class FlatMapView {
   private removeFieldArtifacts(id: string): void {
     const raster = this.fieldRasters.get(id);
     if (raster) {
+      const source = raster.getSource();
       this.map.removeLayer(raster);
       raster.dispose();
+      source?.dispose();
     }
     this.fieldRasters.delete(id);
     const features = this.fieldFeatures.get(id);

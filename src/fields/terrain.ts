@@ -1,7 +1,7 @@
 import { TerrainGrid, WORLD } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { boundsQuery } from "../data/queries.ts";
-import { rasterTopology, regularCell } from "./coordinates.ts";
+import { rasterTopology, nearestRegularCell } from "./coordinates.ts";
 import { contoursFromRaster } from "./contours.ts";
 import { FieldError, type FieldDataset, type FieldMetadata, type FieldProbe, type FieldProbeRequest,
   type FieldReadRequest, type FieldBatch } from "./protocols.ts";
@@ -31,9 +31,7 @@ export class TerrainFieldDataset implements FieldDataset {
   private nearest(longitude: number, latitude: number): FieldProbe {
     const topology = this.metadata.topology;
     if (topology.kind !== "regular") throw new FieldError("invalid-metadata", "Terrain overview needs a regular geographic grid.");
-    const [x, y] = regularCell(topology, longitude, latitude);
-    const column = ((Math.round(x) % topology.width) + topology.width) % topology.width;
-    const row = Math.min(topology.height - 1, Math.max(0, Math.round(y)));
+    const [column, row] = nearestRegularCell(topology, longitude, latitude);
     const value = this.terrain.heights[row * topology.width + column];
     return { column, row, units: "m", value: Number.isFinite(value) ? value : null };
   }

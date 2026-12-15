@@ -79,6 +79,18 @@ try {
         }
         await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
         assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not apply the scalar colour range`);
+        for (const mode of ["zero", "masked"] as const) {
+          await page.evaluate(mode => window.visualizationCheck.scalar(mode), mode);
+          assert.deepEqual(await centre(page), baseline, `${view} reused stale scalar pixels after a ${mode} batch update`);
+          await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
+          assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not replace the previous scalar batch`);
+        }
+        await page.evaluate(() => window.visualizationCheck.scalar("wide"));
+        const wide = await centre(page);
+        assert.notDeepEqual(wide, baseline, `${view} lost the field when changing its range`);
+        assert.ok(wide.slice(0, 3).some(channel => channel < 240), `${view} kept the old scalar range after replacing the source`);
+        await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
+        assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not restore the scalar range`);
         await page.evaluate(() => window.visualizationCheck.scalar());
         assert.deepEqual(await centre(page), baseline, `${view} scalar disposal changed terrain`);
       }

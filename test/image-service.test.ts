@@ -10,23 +10,34 @@ const metadata = { multidimensionalInfo: { variables: [{ name: "temperature", un
 const requests: URL[] = [];
 let shifted = false;
 let huge = false;
+let fill = -999;
+let nativeValue = "7.25";
+let projected = false;
+let tagged = false;
 function setup() {
   requests.length = 0;
   shifted = false;
   huge = false;
+  fill = -999;
+  nativeValue = "7.25";
+  projected = false;
+  tagged = false;
   vi.stubGlobal("fetch", vi.fn((value: string | URL, options?: RequestInit) => {
     const url = new URL(String(value));
     requests.push(url);
     assert.equal(options?.cache, "no-store");
     assert.equal(options?.credentials, "omit");
-    if (url.pathname.endsWith("multidimensionalInfo")) return Promise.resolve(Response.json(metadata));
+    if (url.pathname.endsWith("multidimensionalInfo")) return Promise.resolve(Response.json({ multidimensionalInfo: { variables:
+      metadata.multidimensionalInfo.variables.map(variable => ({ ...variable, attributes: tagged ? {} : { _FillValue: fill } })) } }));
     const rule = JSON.parse(url.searchParams.get("mosaicRule")!) as { multidimensionalDefinition: { values: number[] }[] };
     assert.equal(rule.multidimensionalDefinition[0].values[0], 7);
-    if (url.pathname.endsWith("getSamples")) return Promise.resolve(Response.json({ samples: [{ value: "7.25" }] }));
+    if (url.pathname.endsWith("getSamples")) return Promise.resolve(Response.json({ samples: [{ value: nativeValue }] }));
     assert.equal(url.searchParams.get("adjustAspectRatio"), "false");
     if (huge) return Promise.resolve(new Response(new Uint8Array(), { headers: { "content-length": String(MAX_LOCAL_FILE_BYTES + 1) } }));
-    const bytes = writeArrayBuffer(Float32Array.of(1, 2, -999, 4), { width: 2, height: 2,
+    const bytes = writeArrayBuffer(Float32Array.of(1, 2, fill, 4), { width: 2, height: 2,
       GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326, ModelPixelScale: [1, 1, 0],
+      ...(projected ? { GTModelTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857 } : {}),
+      ...(tagged ? { GDAL_NODATA: String(fill) } : {}),
       ModelTiepoint: [0, 0, 0, shifted ? 1 : 0, 2, 0] });
     return Promise.resolve(new Response(bytes, { headers: { "content-type": "image/tiff" } }));
   }));
@@ -57,6 +68,34 @@ void test("scientific image service preserves declared slices, native values, un
   await assert.rejects(dataset.read({ ...selection, width: 4096, height: 4096 }, 11), /4,194,304/u);
   assert.equal(requests.length, before);
   dataset.close();
+});
+
+void test("image service Float32 missing markers stay masked and blank native samples are rejected", async () => {
+  for (const useTag of [false, true]) {
+    setup();
+    fill = 9.96921e36;
+    tagged = useTag;
+    const dataset = await ImageServiceDataset.open(source);
+    try {
+      const result = await dataset.read({ bounds: [0, 0, 2, 2], width: 2, height: 2, indices: { month: 1 } }, 1);
+      assert.ok(result.kind === "scalar");
+      assert.deepEqual([...result.mask], [1, 1, 0, 1]);
+      assert.ok(Number.isNaN(result.values[2]));
+      assert.equal(result.max, 4);
+      nativeValue = "   ";
+      await assert.rejects(dataset.probe({ longitude: 0.5, latitude: 1.5, indices: { month: 1 } }), /invalid native value/u);
+    } finally { dataset.close(); }
+  }
+});
+
+void test("an image export with a projected CRS cannot masquerade as the requested degree grid", async () => {
+  setup();
+  projected = true;
+  const dataset = await ImageServiceDataset.open(source);
+  try {
+    await assert.rejects(dataset.read({ bounds: [0, 0, 2, 2], width: 2, height: 2, indices: { month: 1 } }, 1),
+      /does not match its requested geographic sample grid/u);
+  } finally { dataset.close(); }
 });
 
 void test("image services reject altered grids and oversized responses before publishing data", async () => {

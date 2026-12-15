@@ -102,15 +102,17 @@ async function field(visible: boolean): Promise<void> {
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
-async function scalar(mode?: "transparent" | "ranged" | "masked"): Promise<void> {
+const scalarColors = ["#ffffff00", "#ffffff", "#ffffff"] as const;
+async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wide"): Promise<void> {
   const values = Float32Array.of(1, 1, 1, 1000, 1, 1, 1, 0);
+  if (mode === "zero") values.fill(0);
   views?.setField({ id: "scalar-overlay", batch: mode ? {
     kind: "scalar", generation: 1, bounds: [-180, -90, 180, 90], width: 4, height: 2, values,
     mask: new Uint8Array(8).fill(mode === "masked" ? 0 : 1), min: 0, max: mode === "masked" ? 0 : 1000,
     topology: { kind: "regular", crs: "EPSG:4326", width: 4, height: 2, affine: [-135, 45, 90, -90] },
-  } : undefined, style: { opacity: 1, interpolation: "nearest", colorRange: [0, 1],
-    colors: mode === "transparent" ? ["#ffffff00", "#ffffff00", "#ffffff00"] : ["#ffffff00", "#ffffff", "#ffffff"] } });
-  if (values[3] !== 1000 || values[7] !== 0) throw new Error("Rendering mutated scientific values.");
+  } : undefined, style: { opacity: 1, interpolation: "nearest", colorRange: mode === "wide" ? [0, 4] : [0, 1],
+    colors: mode === "transparent" ? ["#ffffff00", "#ffffff00", "#ffffff00"] : scalarColors } });
+  if (values[3] !== (mode === "zero" ? 0 : 1000) || values[7] !== 0) throw new Error("Rendering mutated scientific values.");
   await show(state.view);
 }
 

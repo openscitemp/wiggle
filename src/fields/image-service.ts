@@ -122,10 +122,13 @@ export class ImageServiceDataset implements FieldDataset {
     }
     const raw = doc.samples.length === 0 ? null : record(sample, "Native sample").value;
     const value = raw === null || raw === "NoData" ? NaN : Number(raw);
-    if (raw !== null && raw !== "NoData" && (typeof raw !== "number" && typeof raw !== "string" || !Number.isFinite(value))) {
+    if (raw !== null && raw !== "NoData" && (typeof raw !== "number" && typeof raw !== "string"
+      || typeof raw === "string" && raw.trim() === "" || !Number.isFinite(value))) {
       throw new FieldError("invalid-metadata", "Image service returned an invalid native value.");
     }
-    return { units: variable.unit, value: Number.isFinite(value) && value !== variable.attributes?._FillValue ? value : null };
+    const fill = variable.attributes?._FillValue;
+    return { units: variable.unit, value: Number.isFinite(value) && value !== fill
+      && (fill === undefined || value !== Math.fround(fill)) ? value : null };
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {
@@ -166,11 +169,12 @@ export class ImageServiceDataset implements FieldDataset {
       const values = Float32Array.from(raster);
       const mask = new Uint8Array(values.length);
       const noData = image.getGDALNoData();
+      const markers = [noData, variable.attributes?._FillValue].flatMap(value => value === null || value === undefined ? [] : [Math.fround(value)]);
       let min = Infinity;
       let max = -Infinity;
       for (let index = 0; index < values.length; index++) {
         const value = values[index];
-        if (!Number.isFinite(value) || value === noData || value === variable.attributes?._FillValue) { values[index] = NaN; continue; }
+        if (!Number.isFinite(value) || markers.includes(value)) { values[index] = NaN; continue; }
         mask[index] = 1;
         min = Math.min(min, value);
         max = Math.max(max, value);

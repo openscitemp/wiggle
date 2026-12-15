@@ -8,8 +8,9 @@ import {
 type Project = (point: [number, number]) => [number, number];
 
 function projection(image: GeoTIFFImage): { crs: string; fromGeographic: Project; toGeographic: Project } {
-  const keys = image.getGeoKeys() as unknown as { GeographicTypeGeoKey?: unknown; ProjectedCSTypeGeoKey?: unknown } | null;
-  const code = Number(keys?.GeographicTypeGeoKey === 4326 ? 4326 : keys?.ProjectedCSTypeGeoKey);
+  const keys = image.getGeoKeys() as unknown as { GTModelTypeGeoKey?: unknown; GeographicTypeGeoKey?: unknown; ProjectedCSTypeGeoKey?: unknown } | null;
+  const projected = keys?.GTModelTypeGeoKey === 1 || keys?.ProjectedCSTypeGeoKey !== undefined;
+  const code = Number(projected ? keys?.ProjectedCSTypeGeoKey : keys?.GeographicTypeGeoKey);
   if (!Number.isSafeInteger(code)) throw new FieldError("invalid-metadata", "GeoTIFF overlays must declare an EPSG coordinate system.");
   const crs = `EPSG:${code}`;
   if (proj4.defs(crs) === undefined && code >= 32_601 && code <= 32_660) {
@@ -226,6 +227,7 @@ export class GeoTiffSampler implements FieldSampler {
     if (Array.isArray(raster)) throw new FieldError("decode", "GeoTIFF interleaved raster decode failed.");
     const data = Float32Array.from(raster);
     const noData = this.reference.getGDALNoData();
+    const floatNoData = noData === null ? undefined : Math.fround(noData);
     const seam = period === imageWidth && right > imageWidth - 1 && window[0] > 0
       ? await this.image.readRasters({ window: [0, window[1], 1, window[3]], samples: [sample], interleave: true, signal }) : undefined;
     if (Array.isArray(seam)) throw new FieldError("decode", "GeoTIFF seam decode failed.");
@@ -233,7 +235,7 @@ export class GeoTiffSampler implements FieldSampler {
     const read = (column: number, row: number): number => {
       const value = column === 0 && seam ? Number(seam[row - window[1]])
         : data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
-      return value === undefined || value === noData || this.zeroIsNoData && value === 0 ? Number.NaN : value;
+      return value === undefined || value === noData || value === floatNoData || this.zeroIsNoData && value === 0 ? Number.NaN : value;
     };
     if (separable) {
       for (let row = 0; row < height; row++) {

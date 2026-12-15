@@ -88,7 +88,7 @@ export async function openScenarioProfile(profile: ScenarioProfile, parameters: 
           }
           inputs[name] = { resampling: binding.resampling, forcing: { calendar: "gregorian", kind: "climatology", period: profile.period,
             frames: Array.from({ length: 12 }, (_, index) => ({ month: index + 1, source,
-              selection: { variableId: variable.id, indices: { [binding.monthAxis!]: coordinates.indexOf(index + 1) } } })) } };
+              coordinates: { [binding.monthAxis!]: index + 1 }, selection: { variableId: variable.id } })) } };
         } else inputs[name] = { field, selection: { variableId: variable.id }, resampling: binding.resampling };
       }
       if (bindings.some(([, binding]) => !!binding.monthAxis)) { await fields.close(field.fieldId); opened.delete(sourceId); }

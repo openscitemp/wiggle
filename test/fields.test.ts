@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import initFieldglass, { Handle } from "@fieldglass/wasm/full";
 import { fromArrayBuffer, GeoTIFF, writeArrayBuffer } from "geotiff";
 import { beforeAll, test, vi } from "vitest";
-import { advectVector, collocateStaggered, rasterTopology, rotateGridVectors, scalarAt } from "../src/fields/coordinates.ts";
+import { advectVector, collocateStaggered, rasterTopology, rotateGridVectors, scalarAt, vectorAt } from "../src/fields/coordinates.ts";
 import { contoursFromRaster } from "../src/fields/contours.ts";
 import { ByteLruCache } from "../src/fields/memory.ts";
 import { viewportRequests } from "../src/fields/viewport.ts";
@@ -278,13 +278,16 @@ void test("generic scalar layers can be inspected without source-specific branch
 });
 
 void test("native inspection of a periodic model raster agrees at both representations of the date line", () => {
-  const tile: ScalarTile = { bounds: [-180, -90, 180, 90], generation: 1, kind: "scalar", width: 4, height: 2,
-    values: Float32Array.of(1, 2, 3, 4, 5, 6, 7, 8), mask: new Uint8Array(8).fill(1), min: 1, max: 8,
-    topology: rasterTopology([-180, -90, 180, 90], 4, 2) };
-  assert.equal(scalarAt(tile, -180, 45), 1);
-  assert.equal(scalarAt(tile, 180, 45), 1);
-  assert.equal(scalarAt(tile, 180, -90), 5);
-  assert.equal(scalarAt(tile, -180, -90), 5);
+  for (const width of [4, 7, 2160]) {
+    const tile: ScalarTile = { bounds: [-180, -90, 180, 90], generation: 1, kind: "scalar", width, height: 2,
+      values: Float32Array.from({ length: width * 2 }, (_, index) => index + 1), mask: new Uint8Array(width * 2).fill(1), min: 1, max: width * 2,
+      topology: rasterTopology([-180, -90, 180, 90], width, 2) };
+    for (const longitude of [-180, 180]) {
+      assert.equal(scalarAt(tile, longitude, 45), 1);
+      assert.equal(scalarAt(tile, longitude, -90), width + 1);
+      assert.deepEqual(vectorAt({ ...tile, kind: "vector", east: tile.values, north: tile.values }, longitude, 45), [1, 1]);
+    }
+  }
 });
 
 void test("viewport reads preserve display detail, split the date line and bound allocations", () => {
@@ -496,7 +499,7 @@ void test("remote TIFFs without range support use one bounded transient file", a
 
 void test("projected and rotated GeoTIFFs use explicit coordinate mappers", async () => {
   const projected = writeArrayBuffer(Float32Array.from({ length: 9 }, (_, index) => index), {
-    width: 3, height: 3, GTRasterTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857,
+    width: 3, height: 3, GTRasterTypeGeoKey: 1, GTModelTypeGeoKey: 1, ProjectedCSTypeGeoKey: 3857, GeographicTypeGeoKey: 4326,
     ModelPixelScale: [74_213, 74_217, 0], ModelTiepoint: [0, 0, 0, -111_319.5, 111_325.1, 0],
   });
   const dataset = await openField({ bytes: projected, kind: "file", name: "mercator.tif" });
@@ -514,6 +517,12 @@ void test("projected and rotated GeoTIFFs use explicit coordinate mappers", asyn
   assert.equal(utmDataset.metadata.topology.crs, "EPSG:32630");
   utmDataset.close();
 
+  const unresolved = writeArrayBuffer(Float32Array.of(1, 2, 3, 4), {
+    width: 2, height: 2, GTRasterTypeGeoKey: 1, GTModelTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+    ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0],
+  });
+  await assert.rejects(openField({ bytes: unresolved, kind: "file", name: "unresolved-projection.tif" }), /must declare an EPSG/u);
+
   const rotated = writeArrayBuffer(Float32Array.of(0, 1, 2, 3), {
     width: 2, height: 2, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
     ModelTransformation: [1, 0.25, 0, -1, 0.2, -1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -521,6 +530,21 @@ void test("projected and rotated GeoTIFFs use explicit coordinate mappers", asyn
   const affine = await openField({ bytes: rotated, kind: "file", name: "rotated.tif" });
   assert.equal(affine.metadata.topology.kind, "affine");
   affine.close();
+});
+
+void test("GeoTIFF native inspection and raster masks agree for decimal Float32 NoData", async () => {
+  const bytes = writeArrayBuffer(Float32Array.of(1, 2, 9.96921e36, 4), {
+    width: 2, height: 2, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326, GDAL_NODATA: "9.96921e36",
+    ModelPixelScale: [1, 1, 0], ModelTiepoint: [0, 0, 0, 0, 2, 0],
+  });
+  const dataset = await openField({ bytes, kind: "file", name: "missing.tif" });
+  try {
+    assert.equal((await dataset.probe?.({ longitude: 0.5, latitude: 0.5 }))?.value, null);
+    const result = await dataset.read({ bounds: [0, 0, 2, 2], width: 2, height: 2, resampling: "nearest" }, 1);
+    assert.ok(result.kind === "scalar");
+    assert.deepEqual([...result.mask], [1, 1, 0, 1]);
+    assert.equal(result.max, 4);
+  } finally { dataset.close(); }
 });
 
 void test("CF atmospheric and ocean fields share time, scalar, and vertical-section contracts", async () => {

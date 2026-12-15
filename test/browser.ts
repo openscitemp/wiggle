@@ -285,8 +285,15 @@ async function scenarioControls(page: Page): Promise<void> {
   await form.getByRole("button", { name: "Run scenario", exact: true }).click();
   await form.getByRole("button", { name: "Cancel run", exact: true }).click();
   await status.getByText(/^Stopped/u).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
   await form.getByRole("button", { name: "Run scenario", exact: true }).click();
   await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+  await form.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-release-scenario-close")));
+  await status.getByText(/^Stopped · committed through/u).waitFor();
+  await form.getByRole("button", { name: "Run scenario", exact: true }).waitFor();
+  assert.equal(await form.getByRole("button", { name: "Run scenario", exact: true }).isEnabled(), true);
   const year = new Date().getUTCFullYear();
   assert.match(await status.innerText(), new RegExp(`${year}-02-01T00:00:00Z`, "u"));
   assert.ok(climateMonths.length >= 26 && climateMonths.every(month => month >= 1 && month <= 12));
@@ -325,9 +332,17 @@ const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 await page.addInitScript(() => {
   const post = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")?.value as typeof Worker.prototype.postMessage;
   let hold = false;
+  let holdScenarioClose = false;
   let tile: { worker: Worker; id: number } | undefined;
   window.addEventListener("test-hold-detail", () => { hold = true; });
+  window.addEventListener("test-hold-scenario-close", () => { holdScenarioClose = true; });
   Worker.prototype.postMessage = function (this: Worker, request: WorkerRequest, transfer?: Transferable[] | StructuredSerializeOptions): void {
+    if (holdScenarioClose && request.operation === "closeScenario") {
+      holdScenarioClose = false;
+      document.documentElement.dataset.testScenarioClose = "waiting";
+      window.addEventListener("test-release-scenario-close", () => { Reflect.apply(post, this, [request, transfer]); }, { once: true });
+      return;
+    }
     if (request.operation === "cancel" && this === tile?.worker && request.id === tile.id) {
       document.documentElement.dataset.testDetail = "cancelled";
     }

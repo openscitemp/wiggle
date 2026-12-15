@@ -143,13 +143,18 @@ export class ScientificFieldManager implements ScientificFieldService {
       const provider = source.kind === "provider" && Object.hasOwn(this.providers, source.id) ? this.providers[source.id] : undefined;
       if (source.kind === "provider" && !provider) throw new FieldError("unsupported", `Unknown scientific field provider: ${source.id}.`);
       const dataset = source.kind === "provider" ? await provider!(signal) : await openField(source, signal);
-      if (signal?.aborted) {
+      let metadata;
+      try {
+        signal?.throwIfAborted();
+        metadata = structuredClone(dataset.metadata);
+        signal?.throwIfAborted();
+      } catch (error) {
         dataset.close();
-        signal.throwIfAborted();
+        throw error;
       }
       const fieldId = ++this.nextId;
       this.datasets.set(fieldId, dataset);
-      return { fieldId, metadata: structuredClone(dataset.metadata) };
+      return { fieldId, metadata };
     } finally {
       this.opening--;
     }
