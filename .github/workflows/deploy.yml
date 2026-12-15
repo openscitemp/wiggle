@@ -30,6 +30,9 @@ jobs:
           - suite: sources
             command: npm run test:sources
           # Cover the same browser checks as npm run test:browser.
+          - suite: data-foundation
+            build: true
+            command: node test/data-runtime.ts && node test/zoom-browser.ts
           - suite: browser
             build: true
             browser-mode: app
