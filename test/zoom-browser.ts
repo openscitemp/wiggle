@@ -97,18 +97,28 @@ try {
         };
       });
       await page.goto(`http://127.0.0.1:${address.port}/wiggle/?widgets=navigation`);
-      await page.getByRole("button", { name: "Zoom in", exact: true }).waitFor();
+      const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+      await zoomIn.waitFor();
       if (transientFailure) {
         await page.locator("#error").waitFor({ state: "visible" });
         assert.equal(await page.locator("#loading-percent").innerText(), "View unavailable");
         assert.equal(await page.locator("#detail-limit").isHidden(), true);
+        const failedRequests = detailRequests;
+        assert.ok(failedRequests > 0, "The fixture must fail a real detail request.");
         available = true;
-      } else await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent === "Ready");
+        await page.locator("#error").waitFor({ state: "hidden" });
+        assert.ok(detailRequests > failedRequests, "Recovery must retry the failed source before clearing the error.");
+      }
+      await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent === "Ready");
       const before = await centerPixel(page);
-      for (let zoom = 0; zoom < 9; zoom++) await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-      await page.waitForFunction(() => (window as unknown as { gridReads: number }).gridReads > 0);
+      const readsBefore = await page.evaluate(() => (window as unknown as { gridReads: number }).gridReads);
+      // Keep the input rapid even when Playwright's round trips are delayed.
+      await zoomIn.evaluate(element => {
+        if (!(element instanceof HTMLButtonElement)) throw new Error("Expected a zoom button.");
+        for (let zoom = 0; zoom < 9; zoom++) element.click();
+      });
+      await page.waitForFunction(count => (window as unknown as { gridReads: number }).gridReads > count, readsBefore);
       if (!transientFailure) await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "visible" });
-      else await page.locator("#error").waitFor({ state: "hidden" });
       await page.waitForFunction(() => document.querySelector("#loading-percent")?.textContent === "Ready", {}, { timeout: 15000 });
       await page.evaluate(() => new Promise(resolveFrame => requestAnimationFrame(() => requestAnimationFrame(resolveFrame))));
       const after = await centerPixel(page);
