@@ -23,7 +23,7 @@ scope.addEventListener("activate", event => {
 });
 
 scope.addEventListener("fetch", event => {
-  if (event.request.method !== "GET" || event.request.headers.has("range")
+  if (event.request.method !== "GET" || event.request.cache === "no-store" || event.request.headers.has("range")
     || new URL(event.request.url).origin !== location.origin) return;
   const revalidate = requiresRevalidation(event.request);
   if (!revalidate && !APPLICATION_DESTINATIONS.has(event.request.destination)) return;

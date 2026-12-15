@@ -58,6 +58,7 @@ const mime: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 let documentRequests = 0;
+let observationRequests = 0;
 const missingMetadata = Promise.withResolvers<void>();
 const visibleFieldChunks = Promise.withResolvers<void>();
 const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
@@ -87,6 +88,10 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     return;
   }
   if (pathname === "/wiggle/") documentRequests++;
+  if (pathname === "/wiggle/observations.json") {
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(++observationRequests));
+    return;
+  }
   if (pathname === "/wiggle/manifests/terrain.json") {
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
     return;
@@ -632,6 +637,11 @@ try {
   await page.locator("#globe-surface canvas").first().waitFor();
   assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
+  assert.deepEqual(await page.evaluate(async () => {
+    const first: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    const second: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    return [first, second];
+  }), [1, 2], "Observation requests must bypass the service worker's persistent cache.");
   expectedOfflineFailure = true;
   await page.context().setOffline(true);
   await page.reload();
