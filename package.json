@@ -8,8 +8,9 @@
     "check": "tsc",
     "lint": "eslint .",
     "test": "npm run check && npm run lint && vitest run --dir test",
-    "test:browser": "npm run build && node test/browser.ts",
-    "test:sources": "tsx scripts/check-sources.ts"
+    "test:browser": "npm run build && node test/browser.ts && node test/datasets-browser.ts",
+    "test:sources": "tsx scripts/check-sources.ts",
+    "build:datasets": "tsx scripts/build-dataset-manifests.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

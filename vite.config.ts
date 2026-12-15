@@ -8,13 +8,15 @@ export default defineConfig({
     sourcemap: true,
     target: "es2022",
     rollupOptions: {
+      preserveEntrySignatures: "strict",
       input: {
         app: resolve(import.meta.dirname, "index.html"),
+        data: resolve(import.meta.dirname, "src/data/datasets.ts"),
         "service-worker": resolve(import.meta.dirname, "src/service-worker.ts"),
       },
       output: {
-        entryFileNames: chunk => chunk.name === "service-worker"
-          ? "service-worker.js"
+        entryFileNames: chunk => chunk.name === "service-worker" || chunk.name === "data"
+          ? chunk.name + ".js"
           : "assets/[name]-[hash].js",
       },
     },

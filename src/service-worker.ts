@@ -22,14 +22,15 @@ scope.addEventListener("activate", event => {
 });
 
 scope.addEventListener("fetch", event => {
-  if (event.request.method !== "GET") return;
+  if (event.request.method !== "GET" || event.request.cache === "no-store") return;
   event.respondWith(requiresRevalidation(event.request) ? networkFirst(event.request) : cacheFirst(event.request));
 });
 
 function requiresRevalidation(request: Request): boolean {
   const url = new URL(request.url);
   return url.origin === location.origin
-    && (request.mode === "navigate" || url.pathname.endsWith("/manifests/terrain.json"));
+    && (request.mode === "navigate" || url.pathname.endsWith("/data.js")
+      || (url.pathname.includes("/manifests/") && url.pathname.endsWith(".json")));
 }
 
 async function networkFirst(request: Request): Promise<Response> {
