@@ -1,7 +1,0 @@
-unit: live-source-probe
-commit: false
-candidate_splits:
-  - id: "scripts/check-sources.ts:28-55"
-    drivers: [reuse_split, change_cadence_split]
-    rationale: "Provider discovery and format verification are reusable across decoder source contracts, while CLI scheduling and output change independently."
-    source_slice: { file: scripts/check-sources.ts, lines: [28, 55] }
