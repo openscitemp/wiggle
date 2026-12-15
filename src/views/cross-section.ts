@@ -3,6 +3,7 @@ import {
 } from "chart.js";
 import { ATLANTIC, EARTH_RADIUS_M, type GeoPoint } from "../domain/geo.ts";
 import type { FieldLayer, SectionBatch } from "../fields/protocols.ts";
+import { defaultTerrainAppearance, type SectionTerrainAppearance } from "./terrain-appearance.ts";
 
 Chart.register(Filler, LineController, LineElement, LinearScale, PointElement);
 
@@ -21,6 +22,7 @@ export class CrossSectionView {
   constructor(
     private readonly surface: HTMLCanvasElement,
     private readonly select: (point: GeoPoint) => void,
+    private readonly appearance: SectionTerrainAppearance = defaultTerrainAppearance.section,
   ) {
     surface.addEventListener("keydown", event => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -60,8 +62,8 @@ export class CrossSectionView {
       type: "line",
       data: {
         datasets: [
-          { data: [], fill: "start", order: 2, backgroundColor: "#22617b", borderColor: "#87dae8", borderDash: [5, 5] },
-          { data: [], fill: "start", order: 1, backgroundColor: "#4f5961", borderColor: "#d5dadd" },
+          { data: [], fill: "start", order: 2, backgroundColor: this.appearance.waterFill, borderColor: this.appearance.waterStroke, borderDash: [5, 5] },
+          { data: [], fill: "start", order: 1, backgroundColor: this.appearance.rockFill, borderColor: this.appearance.rockStroke },
           { data: [], pointRadius: 4, backgroundColor: "#ffefac", pointBorderWidth: 0 },
         ],
       },

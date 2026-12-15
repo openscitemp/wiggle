@@ -1,3 +1,4 @@
+import type { ViewFactories } from "../views/protocols.ts";
 import { CACHE_VERSION } from "../common/version.ts";
 import { connectData } from "../data/worker-client.ts";
 import { ATLANTIC, atlanticLongitudes, type GeoPoint } from "../domain/geo.ts";
@@ -33,7 +34,8 @@ async function connectTerrainData() {
     },
     sources: () => terrain.sourceStates(),
     toggleSource: (index: number, enabled: boolean) => terrain.setSourceEnabled(index, enabled),
-    mountViews: (surfaces: ViewSurfaces, callbacks: ViewCallbacks) => mountViews(surfaces, terrain, callbacks),
+    mountViews: (surfaces: ViewSurfaces, callbacks: ViewCallbacks, factories?: ViewFactories) =>
+      mountViews(surfaces, terrain, callbacks, factories),
   };
 }
 

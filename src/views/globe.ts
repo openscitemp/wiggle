@@ -4,6 +4,7 @@ import { ATLANTIC, EARTH_RADIUS_M, splitBoundsAtAntimeridian, type Bounds, type 
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
+import { defaultTerrainAppearance, type GlobeTerrainAppearance, type TerrainAppearanceProvider } from "./terrain-appearance.ts";
 
 declare global {
   var CESIUM_BASE_URL: string | undefined;
@@ -15,25 +16,6 @@ const HOME: GeoPoint = { longitude: -32, latitude: 19 };
 const HOME_HEIGHT = 2.7 * EARTH_RADIUS_M;
 const MIN_ZOOM_DISTANCE = 350;
 const METRES_PER_ARC_SECOND = 2 * Math.PI * EARTH_RADIUS_M / (360 * 3_600);
-const monochromeRamp = [[0, "#1a222b"], [0.5, "#778189"], [1, "#f1f3f4"]] as const;
-const waterRamp = [
-  [0, "#142947"], [0.38, "#216079"], [0.499, "#54bcba"],
-  [0.501, "#9cab7d"], [0.67, "#a37850"], [1, "#f0eadd"],
-] as const;
-
-function colorRamp(stops: readonly (readonly [number, string])[]): HTMLCanvasElement {
-  const ramp = document.createElement("canvas");
-  ramp.width = 2_048;
-  ramp.height = 1;
-  const context = ramp.getContext("2d");
-  if (!context) throw new Error("Canvas rendering is unavailable.");
-  const colors = context.createLinearGradient(0, 0, ramp.width, 0);
-  for (const [position, color] of stops) colors.addColorStop(position, color);
-  context.fillStyle = colors;
-  context.fillRect(0, 0, ramp.width, 1);
-  return ramp;
-}
-
 interface CityMarker {
   location: GeoPoint;
   marker: Cesium.PointPrimitive;
@@ -58,7 +40,7 @@ export class GlobeView {
   private minimumZoomResolution: number;
   private ready?: Promise<void>;
   private readonly requests = new ViewportRequests();
-  private ramps?: { monochrome: HTMLCanvasElement; water: HTMLCanvasElement };
+  private appearance?: GlobeTerrainAppearance;
   private sea?: Cesium.Primitive;
   private selection: GeoPoint = HOME;
   private tileReads?: AbortController;
@@ -78,6 +60,7 @@ export class GlobeView {
     private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
     private readonly displayLoading: (loading: boolean) => void = () => undefined,
+    private readonly createAppearance: TerrainAppearanceProvider["globe"] = defaultTerrainAppearance.globe,
   ) {
     this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
@@ -110,12 +93,7 @@ export class GlobeView {
     const level = waterLevel ?? 0;
     this.sea.show = waterLevel !== undefined;
     this.sea.modelMatrix = this.cesium.Matrix4.fromUniformScale(EARTH_RADIUS_M + level * HEIGHT_SCALE);
-    const palette = this.widget.scene.globe.material as unknown as {
-      uniforms: { image: HTMLCanvasElement; maximumHeight: number; minimumHeight: number };
-    };
-    if (this.ramps) palette.uniforms.image = waterLevel === undefined ? this.ramps.monochrome : this.ramps.water;
-    palette.uniforms.minimumHeight = (level - 7_500) * HEIGHT_SCALE;
-    palette.uniforms.maximumHeight = (level + 7_500) * HEIGHT_SCALE;
+    this.appearance?.update(waterLevel);
     for (const { location, marker } of this.cities) marker.position = this.surfacePoint(location);
     this.transect.positions = Array.from({ length: 101 }, (_, index) => this.surfacePoint({
       longitude: ATLANTIC.west + (ATLANTIC.east - ATLANTIC.west) * index / 100,
@@ -218,6 +196,8 @@ export class GlobeView {
     this.fields.clear();
     this.widget?.destroy();
     this.widget = undefined;
+    this.appearance?.dispose();
+    this.appearance = undefined;
   }
 
   setField(layer: FieldLayer): void {
@@ -356,24 +336,11 @@ export class GlobeView {
     globe.depthTestAgainstTerrain = true;
     globe.showGroundAtmosphere = false;
     scene.verticalExaggeration = HEIGHT_SCALE;
-    this.ramps = { monochrome: colorRamp(monochromeRamp), water: colorRamp(waterRamp) };
-    globe.material = C.Material.fromType("ElevationRamp", { image: this.ramps.monochrome });
+    this.appearance = this.createAppearance(C, HEIGHT_SCALE);
+    globe.material = this.appearance.material;
     scene.screenSpaceCameraController.minimumZoomDistance = MIN_ZOOM_DISTANCE;
     scene.screenSpaceCameraController.maximumZoomDistance = HOME_HEIGHT;
-    this.sea = scene.primitives.add(new C.Primitive({
-      asynchronous: false,
-      show: false,
-      geometryInstances: new C.GeometryInstance({
-        geometry: new C.EllipsoidGeometry({
-          radii: new C.Cartesian3(1, 1, 1),
-          vertexFormat: C.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
-          stackPartitions: 128,
-          slicePartitions: 256,
-        }),
-        attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(new C.Color(0.04, 0.38, 0.82, 0.30)) },
-      }),
-      appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true, closed: true }),
-    }));
+    this.sea = scene.primitives.add(this.appearance.sea);
     const labels = scene.primitives.add(new C.PointPrimitiveCollection());
     this.cities = this.landmarks.filter(({ type }) => type === "city").map(location => ({
       location,

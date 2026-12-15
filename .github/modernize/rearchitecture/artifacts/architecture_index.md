@@ -53,6 +53,10 @@ The user approved a generic worker `ScenarioService` owning simulation state, fo
 
 The subsequently approved forcing provider switches explicit dated or climatological URL frames while preserving model state. It owns one source handle, preserves borrowed-field ownership, and distinguishes hourly steps from calendar months. Committed results carry selected forcing intervals, reference periods and provenance. SNOW-17 rejects calendar-month forcing; no monthly physical model, sea-ice model or glacier-dynamics model is supplied by this architecture implementation.
 
+### Visualization composition
+
+- `docs/visualization.md` describes the typed renderer factories and native terrain appearance providers. `FieldLayer`/`FieldBatch`, scientific readers/models, and worker/storage contracts remain the data boundary. Providers are selected at mount time and can be replaced by disposing and remounting.
+
 ### Unit: terrain-explorer-page
 
 - Read first:

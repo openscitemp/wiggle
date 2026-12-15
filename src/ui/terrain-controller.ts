@@ -1,3 +1,4 @@
+import type { ViewFactories } from "../views/protocols.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import { createStore } from "zustand/vanilla";
 import type { GeoPoint } from "../domain/geo.ts";
@@ -25,7 +26,7 @@ interface FieldInspector {
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const pointKey = ({ longitude, latitude }: GeoPoint) => ["terrain-point", longitude, latitude] as const;
 
-export function createTerrainController(data: TerrainData, ui: UiStore, queries: QueryClient) {
+export function createTerrainController(data: TerrainData, ui: UiStore, queries: QueryClient, factories?: ViewFactories) {
   const status = createStore<ControllerState>()(() => ({
     reading: data.overviewReading(ui.getState().point),
     limits: { flat: { reached: false, resolution: 0 }, globe: { reached: false, resolution: 0 } },
@@ -142,7 +143,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
         viewportChanged: (view, moving) => {
           if (views && ui.getState().view === view) status.setState({ viewport: moving ? undefined : views.viewport(view) });
         },
-      });
+      }, factories);
       const point = ui.getState().point;
       if (point !== initialPoint) views.focus(point);
       const unsubscribe = ui.subscribe((next, previous) => {

@@ -13,7 +13,7 @@
     "check": "tsc",
     "lint": "eslint .",
     "test": "npm run check && npm run lint && vitest run --dir test",
-    "test:browser": "npm run build && node test/browser.ts",
+    "test:browser": "npm run build && node test/browser.ts && node test/visualization-browser.ts",
     "test:sources": "tsx scripts/check-sources.ts"
   },
   "devDependencies": {

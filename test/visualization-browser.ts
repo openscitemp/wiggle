@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { chromium } from "playwright";
+import { build } from "vite";
+import type { visualizationCheck } from "./visualization-fixture.ts";
+
+declare global { interface Window { visualizationCheck: typeof visualizationCheck } }
+
+const root = new URL("..", import.meta.url).pathname;
+const compiled = await build({ configFile: false, root, base: "./", logLevel: "warn", build: {
+  write: false, target: "es2022", rollupOptions: { input: resolve(root, "test/visualization-fixture.ts") },
+} });
+const files = new Map<string, string | Uint8Array>();
+for (const result of Array.isArray(compiled) ? compiled : [compiled]) {
+  assert.ok("output" in result);
+  for (const output of result.output) files.set(output.fileName, output.type === "chunk" ? output.code : output.source);
+}
+const entry = [...files.keys()].find(name => /visualization-fixture-.*\.js$/u.test(name));
+assert.ok(entry);
+const styles = [...files.keys()].filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="${name}">`).join("");
+const html = `<!doctype html><html><head>${styles}<style>
+body{margin:0;background:#101820}#stage{position:relative;width:640px;height:400px}
+#flat,#globe,#section{position:absolute;inset:0;width:100%;height:100%}[hidden]{display:none!important}
+#marker{position:absolute}.field-vector-canvas{position:absolute;inset:0;pointer-events:none}
+</style></head><body><main id="stage"><div id="flat" tabindex="0" aria-label="Map"></div>
+<div id="globe" tabindex="0" aria-label="Globe" hidden></div><div id="marker" hidden></div>
+<canvas id="section" tabindex="0" aria-label="Section" hidden></canvas></main><script type="module" src="${entry}"></script></body></html>`;
+const mime: Record<string, string> = { js: "text/javascript", css: "text/css", json: "application/json", wasm: "application/wasm" };
+const server = createServer((request, response) => {
+  const path = new URL(request.url ?? "/", "http://localhost").pathname.slice("/wiggle/".length);
+  if (!path) { response.writeHead(200, { "content-type": "text/html" }).end(html); return; }
+  const type = mime[path.split(".").at(-1) ?? ""] ?? "application/octet-stream";
+  const file = files.get(path);
+  if (file !== undefined) { response.writeHead(200, { "content-type": type }).end(file); return; }
+  if (!path.startsWith("vendor/cesium/") || path.includes("..")) { response.writeHead(404).end(); return; }
+  void readFile(resolve(root, "dist", path)).then(bytes => response.writeHead(200, { "content-type": type }).end(bytes))
+    .catch(() => response.writeHead(404).end());
+});
+await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } : undefined);
+try {
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("requestfailed", request => errors.push(`${request.url()} ${request.failure()?.errorText ?? "failed"}`));
+  await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
+  await page.waitForFunction(() => Boolean(window.visualizationCheck));
+  const screenshots = new Map<string, Buffer>();
+  for (const alternate of [false, true]) {
+    await page.evaluate(alternate => window.visualizationCheck.mount(alternate), alternate);
+    for (const view of ["flat", "globe", "section"] as const) {
+      await page.evaluate(view => window.visualizationCheck.show(view), view);
+      const screenshot = await page.screenshot();
+      if (!alternate) screenshots.set(view, screenshot);
+      else assert.notDeepEqual(screenshot, screenshots.get(view), `${view} did not apply its replacement terrain appearance`);
+      if (view === "flat") {
+        await page.evaluate(() => window.visualizationCheck.field(true));
+        assert.notDeepEqual(await page.screenshot(), screenshot, "The replacement renderer did not render FieldLayer lines");
+        await page.evaluate(() => window.visualizationCheck.field(false));
+        assert.deepEqual(await page.screenshot(), screenshot, "Removing a FieldLayer changed the terrain appearance");
+      }
+      if (view === "section") {
+        await page.getByLabel("Section", { exact: true }).press("ArrowRight");
+      }
+    }
+  }
+  const result = await page.evaluate(() => window.visualizationCheck.dispose());
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(errors, []);
+  assert.equal(result.counts.flat, 1);
+  assert.equal(result.counts.globe, 1);
+  assert.ok(result.counts.draw > 0 && result.counts.materialUpdates > 0);
+  assert.equal(result.counts.disposed, 2);
+  assert.equal(result.counts.materialDisposed, 1);
+  assert.equal(result.counts.selected, 2);
+  assert.equal(result.remainingMaps, 0);
+  assert.equal(result.remainingGlobes, 0);
+  process.stdout.write("Production renderer/terrain appearance swaps passed for flat map, globe, and section.\n");
+} finally {
+  await browser.close();
+  await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+}

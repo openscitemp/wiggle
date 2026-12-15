@@ -1,9 +1,8 @@
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { GeoPoint } from "../domain/geo.ts";
-import { CrossSectionView } from "../views/cross-section.ts";
-import { FlatMapView } from "../views/flat-map.ts";
-import { GlobeView } from "../views/globe.ts";
+import { createViewFactories } from "../views/providers.ts";
+import type { FieldRenderer, RendererContext, ViewFactories } from "../views/protocols.ts";
 import { beginDisplayWork } from "./loading.ts";
 import { activeWaterLevel, landmarks, type UiState } from "./ui-url.ts";
 
@@ -23,7 +22,12 @@ export interface ViewCallbacks {
 }
 
 export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
-  { select, detailLimit, reportError, refreshSources, viewportChanged }: ViewCallbacks) {
+  { select, detailLimit, reportError, refreshSources, viewportChanged }: ViewCallbacks,
+  factories: ViewFactories = createViewFactories()) {
+  let disposed = false;
+  const reportViewError = (view: UiState["view"], error: unknown): void => {
+    if (!disposed) reportError(view, error);
+  };
   let latest: { state: UiState; elevation: number } | undefined;
   let displayWork: ReturnType<typeof beginDisplayWork> | undefined;
   const finishDrawing = (): void => {
@@ -35,13 +39,28 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
     if (loading) displayWork ??= beginDisplayWork();
     else finishDrawing();
   };
-  const flat = new FlatMapView(surfaces.flat, terrain, landmarks, select,
-    (reached, resolution) => detailLimit("flat", reached, resolution), error => reportError("flat", error), refreshSources,
-    moving => viewportChanged("flat", moving), loading => displayLoading("flat", loading));
-  const globe = new GlobeView(surfaces.globe.surface, surfaces.globe.marker, terrain, landmarks, select,
-    (reached, resolution) => detailLimit("globe", reached, resolution), error => reportError("globe", error), refreshSources,
-    moving => viewportChanged("globe", moving), loading => displayLoading("globe", loading));
-  const section = new CrossSectionView(surfaces.section, select);
+  const context = (view: UiState["view"]): RendererContext => ({
+    terrain, landmarks, select, refreshSources,
+    displayLoading: loading => displayLoading(view, loading),
+    detailLimit: (reached, resolution) => { if (view !== "section") detailLimit(view, reached, resolution); },
+    reportError: error => reportViewError(view, error),
+    viewportChanged: moving => { if (view !== "section") viewportChanged(view, moving); },
+  });
+  const mounted: FieldRenderer[] = [];
+  const create = <Renderer extends FieldRenderer>(factory: () => Renderer): Renderer => {
+    try {
+      const renderer = factory();
+      mounted.push(renderer);
+      return renderer;
+    } catch (error) {
+      disposed = true;
+      for (const renderer of mounted.reverse()) renderer.dispose();
+      throw error;
+    }
+  };
+  const flat = create(() => factories.flat(surfaces.flat, context("flat")));
+  const globe = create(() => factories.globe(surfaces.globe.surface, surfaces.globe.marker, context("globe")));
+  const section = create(() => factories.section(surfaces.section, context("section")));
   let frame = 0;
   const draw = (): void => {
     frame = 0;
@@ -52,7 +71,7 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
       if (state.view === "section") section.draw(waterLevel, state.point.longitude, elevation);
       else ({ flat, globe })[state.view].draw(waterLevel, state.point);
     } catch (error) {
-      reportError(state.view, error);
+      reportViewError(state.view, error);
     }
   };
   const redraw = (): void => {
@@ -96,8 +115,13 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
       section.setSamples(new Float64Array(), new Float32Array());
     },
     focus(point: GeoPoint): void {
-      flat.focus(point);
-      void globe.focus(point).catch((error: unknown) => reportError("globe", error));
+      for (const [view, renderer] of [["flat", flat], ["globe", globe]] as const) {
+        try {
+          void Promise.resolve(renderer.focus(point)).catch((error: unknown) => reportViewError(view, error));
+        } catch (error) {
+          reportViewError(view, error);
+        }
+      }
     },
     navigate(view: UiState["view"], factor?: number): void {
       if (view === "section") return;
@@ -105,6 +129,7 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
       else ({ flat, globe })[view].zoom(factor);
     },
     dispose(): void {
+      disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
       finishDrawing();
