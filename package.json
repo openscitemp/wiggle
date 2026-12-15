@@ -21,7 +21,7 @@
     "test:sources": "tsx scripts/check-sources.ts",
     "test:observations": "tsx scripts/check-observation-sources.ts",
     "test:catalog": "tsx scripts/check-source-catalog.ts",
-    "test:data-access": "tsx scripts/check-data-access.ts"
+    "test:data-access": "node check-data-access.ts"
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
