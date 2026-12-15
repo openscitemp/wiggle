@@ -107,7 +107,7 @@ async function field(visible: boolean): Promise<void> {
 }
 
 const scalarColors = ["#ffffff00", "#ffffff", "#ffffff"] as const;
-async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wide", expectUnchanged = false): Promise<void> {
+async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wide", expectUnchanged = false, updateView = true): Promise<void> {
   const values = Float32Array.of(1, 1, 1, 1000, 1, 1, 1, 0);
   if (mode === "zero") values.fill(0);
   views?.setField({ id: "scalar-overlay", batch: mode ? {
@@ -117,7 +117,7 @@ async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wid
   } : undefined, style: { opacity: 1, interpolation: "nearest", colorRange: mode === "wide" ? [0, 4] : [0, 1],
     colors: mode === "transparent" ? ["#ffffff00", "#ffffff00", "#ffffff00"] : scalarColors } });
   if (values[3] !== (mode === "zero" ? 0 : 1000) || values[7] !== 0) throw new Error("Rendering mutated scientific values.");
-  views?.update(state, 500);
+  if (updateView) views?.update(state, 500);
   // An initially invisible layer must have time to paint before equal pixels can pass.
   await waitForPaint(state.view, expectUnchanged ? 20 : 2);
 }

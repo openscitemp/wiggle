@@ -77,6 +77,31 @@ async function expectCentre(page: Page, matches: (pixel: number[]) => boolean, m
 
 try {
   const page = await browser.newPage({ viewport });
+  await page.addInitScript(() => {
+    const host = window as unknown as { surfaceDraws: { terrain: number; fields: number } };
+    host.surfaceDraws = { terrain: 0, fields: 0 };
+    const seen = new WeakSet<WebGLRenderingContext>();
+    const original = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext")?.value as typeof HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, writable: true,
+      value: function (this: HTMLCanvasElement, ...args: Parameters<typeof original>): RenderingContext | null {
+        const context = Reflect.apply(original, this, args);
+        if (context && ["webgl", "webgl2", "experimental-webgl", "webkit-3d", "moz-webgl"].includes(args[0])) {
+          const gl = context as WebGLRenderingContext;
+          if (!seen.has(gl)) {
+            seen.add(gl);
+            for (const method of ["drawElements", "drawArrays"] as const) {
+              const draw = gl[method].bind(gl);
+              gl[method] = (...values: number[]): void => {
+                if (this.closest("#flat")) host.surfaceDraws[this.closest(".field-layer-surface") ? "fields" : "terrain"]++;
+                Reflect.apply(draw, gl, values);
+              };
+            }
+          }
+        }
+        return context;
+      },
+    });
+  });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(`${message.text()} (${message.location().url})`); });
@@ -100,6 +125,15 @@ try {
         }
         await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
         await expectCentre(page, white, `${view} did not apply the scalar colour range`);
+        if (view === "flat") {
+          const before = await page.evaluate(() => (window as unknown as { surfaceDraws: { terrain: number; fields: number } }).surfaceDraws);
+          await page.evaluate(() => window.visualizationCheck.scalar("wide", false, false));
+          const after = await page.evaluate(() => (window as unknown as { surfaceDraws: { terrain: number; fields: number } }).surfaceDraws);
+          assert.equal(after.terrain, before.terrain, "a field-only update redrew static terrain");
+          assert.ok(after.fields > before.fields, "the changed field must paint its own surface");
+          await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
+          await expectCentre(page, white, "field-only update did not retain the scalar colour range");
+        }
         for (const mode of ["zero", "masked"] as const) {
           await page.evaluate(mode => window.visualizationCheck.scalar(mode), mode);
           await expectCentre(page, matchesBaseline, `${view} reused stale scalar pixels after a ${mode} batch update`);

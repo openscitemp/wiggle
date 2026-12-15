@@ -1,5 +1,5 @@
 import Feature from "ol/Feature.js";
-import OlMap from "ol/Map.js";
+import OlMap, { type FrameState } from "ol/Map.js";
 import View from "ol/View.js";
 import type { Extent } from "ol/extent.js";
 import LineString from "ol/geom/LineString.js";
@@ -83,8 +83,18 @@ function terrainSource(values: Float32Array, { bounds, width, height }: Elevatio
   });
 }
 
+function frameLoading({ layerStatesArray, wantedTiles }: FrameState): boolean {
+  return layerStatesArray.some(({ layer }) => {
+    if (!(layer instanceof WebGLTileLayer)) return false;
+    const source = layer.getRenderSource();
+    return source !== null && layer.getRenderer()?.renderComplete === false && Object.hasOwn(wantedTiles, getUid(source));
+  });
+}
+
 export class FlatMapView {
   private active = false;
+  private baseLoading = false;
+  private fieldLoading = false;
   private loading = false;
   private progress?: DisplayProgress;
   private readonly annotations: VectorSource;
@@ -95,6 +105,8 @@ export class FlatMapView {
   private readonly fields = new Map<string, FieldLayer>();
   private readonly fieldFeatures = new Map<string, VectorLayer<VectorSource>>();
   private readonly fieldRasters = new Map<string, WebGLTileLayer>();
+  private readonly fieldMap: OlMap;
+  private readonly fieldSurface: HTMLDivElement;
   private readonly map: OlMap;
   private maximumZoom = 17;
   private observedViewport?: string;
@@ -157,8 +169,7 @@ export class FlatMapView {
       }
       if (state.phase === "error") this.reportError(state.error);
       if (state.phase === "ready" || state.phase === "idle") this.clearError();
-      this.setLoading(state.phase === "moving" || state.phase === "loading" || state.phase === "rendering",
-        state.phase === "loading" ? { ready: state.percentage, total: 100 } : undefined);
+      this.publishLoading();
     }, 150, signal => this.constrainZoom(signal));
     const transect = new Feature(new LineString([
       [ATLANTIC.west, ATLANTIC.latitude], [ATLANTIC.east, ATLANTIC.latitude],
@@ -186,6 +197,13 @@ export class FlatMapView {
         new VectorLayer({ source: this.annotations, style: cityStyle, className: "ol-layer flat-annotations" }),
       ],
     });
+    // Share camera geometry while field updates redraw only their transparent surface.
+    this.fieldSurface = document.createElement("div");
+    this.fieldSurface.className = "field-layer-surface";
+    this.fieldSurface.setAttribute("aria-hidden", "true");
+    Object.assign(this.fieldSurface.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+    target.append(this.fieldSurface);
+    this.fieldMap = new OlMap({ target: this.fieldSurface, controls: [], interactions: [], layers: [], view: this.map.getView() });
     this.vectorCanvas = document.createElement("canvas");
     this.vectorCanvas.className = "field-vector-canvas";
     this.vectorCanvas.setAttribute("aria-hidden", "true");
@@ -217,25 +235,24 @@ export class FlatMapView {
     this.map.on("postrender", event => {
       if (!event.frameState) return;
       this.publishViewport();
-      const { layerStatesArray, wantedTiles } = event.frameState;
-      const loading = layerStatesArray.some(({ layer }) => {
-        if (!(layer instanceof WebGLTileLayer)) return false;
-        const source = layer.getRenderSource();
-        if (!source || layer.getRenderer()?.renderComplete !== false) return false;
-        return Object.hasOwn(wantedTiles, getUid(source));
-      });
-      if (!loading) this.terrainViewport.presented();
-      const state = this.terrainViewport.state;
-      this.setLoading(loading || state.phase === "moving" || state.phase === "loading" || state.phase === "rendering",
-        state.phase === "loading" ? { ready: state.percentage, total: 100 } : undefined);
+      this.baseLoading = frameLoading(event.frameState);
+      if (!this.baseLoading) this.terrainViewport.presented();
+      this.publishLoading();
+    });
+    this.fieldMap.on("postrender", event => {
+      if (!event.frameState) return;
+      this.fieldLoading = frameLoading(event.frameState);
+      this.publishLoading();
     });
     this.map.on("postrender", event => {
       if (!event.frameState || !layerContainer) return;
-      layerContainer.style.clipPath = this.projection === EQUAL_EARTH
+      const clip = this.projection === EQUAL_EARTH
         ? `polygon(${worldOutline.getCoordinates()[0]?.map(point =>
           this.map.getPixelFromCoordinate(point).map(pixel => `${pixel}px`).join(" "),
         ).join(", ") ?? ""})`
         : "";
+      layerContainer.style.clipPath = clip;
+      this.fieldSurface.style.clipPath = clip;
     });
   }
 
@@ -283,6 +300,7 @@ export class FlatMapView {
     });
     view.on(["change:resolution", "change:center"], () => { if (this.active) this.terrainViewport.moving(); });
     this.map.setView(view);
+    this.fieldMap.setView(view);
     this.reset();
   }
 
@@ -316,7 +334,7 @@ export class FlatMapView {
       }
     }
     if (batch?.kind === "vector" || priorBatch?.kind === "vector") this.animateVectors();
-    this.map.render();
+    this.fieldMap.render();
   }
 
   private addFieldArtifacts(layer: FieldLayer): void {
@@ -337,7 +355,7 @@ export class FlatMapView {
               ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]], "#00000000"] },
       });
       this.fieldRasters.set(layer.id, raster);
-      this.map.addLayer(raster);
+      this.fieldMap.addLayer(raster);
       return;
     }
     if (batch.kind === "vector" || batch.kind === "section") return;
@@ -365,21 +383,21 @@ export class FlatMapView {
       }
     }
     this.fieldFeatures.set(layer.id, featureLayer);
-    this.map.addLayer(featureLayer);
+    this.fieldMap.addLayer(featureLayer);
   }
 
   private removeFieldArtifacts(id: string): void {
     const raster = this.fieldRasters.get(id);
     if (raster) {
       const source = raster.getSource();
-      this.map.removeLayer(raster);
+      this.fieldMap.removeLayer(raster);
       raster.dispose();
       source?.dispose();
     }
     this.fieldRasters.delete(id);
     const features = this.fieldFeatures.get(id);
     if (features) {
-      this.map.removeLayer(features);
+      this.fieldMap.removeLayer(features);
       features.dispose();
     }
     this.fieldFeatures.delete(id);
@@ -426,7 +444,7 @@ export class FlatMapView {
     this.observedViewport = undefined;
     this.publishedViewport = undefined;
     if (active) this.displayLoading(this.loading, this.progress);
-    if (active) { this.requestTerrain(); this.map.render(); }
+    if (active) { this.requestTerrain(); this.map.render(); this.fieldMap.render(); }
     else {
       this.terrainViewport.moving();
     }
@@ -437,6 +455,12 @@ export class FlatMapView {
     this.loading = loading;
     this.progress = progress;
     if (this.active) this.displayLoading(loading, progress);
+  }
+
+  private publishLoading(): void {
+    const state = this.terrainViewport.state;
+    this.setLoading(this.baseLoading || this.fieldLoading || state.phase === "moving" || state.phase === "loading" || state.phase === "rendering",
+      state.phase === "loading" && !this.fieldLoading ? { ready: state.percentage, total: 100 } : undefined);
   }
 
   draw(waterLevel: number | undefined, selection: GeoPoint): void {
@@ -455,6 +479,9 @@ export class FlatMapView {
     this.terrainViewport.dispose();
     cancelAnimationFrame(this.vectorFrame);
     this.vectorCanvas.remove();
+    this.fieldMap.dispose();
+    this.fieldMap.getLayers().forEach(layer => layer.dispose());
+    this.fieldSurface.remove();
     this.map.dispose();
     this.map.getLayers().forEach(layer => layer.dispose());
   }
