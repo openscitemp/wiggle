@@ -6,6 +6,7 @@ export type Resource = Readonly<{
   formats: readonly string[];
   references: readonly string[];
   metadata?: Readonly<Record<string, unknown>>;
+  probes?: readonly Readonly<{ kind: "file" | "directory" | "json" | "range" | "tiff"; url: string }>[];
 }>;
 interface Entry {
   readonly id: string;
@@ -51,11 +52,19 @@ export function publicUrl(value: unknown): string {
 }
 
 function resource(value: unknown): Resource {
-  const { kind, url, provider, formats, references, metadata } = object(value);
+  const { kind, url, provider, formats, references, metadata, probes } = object(value);
   if (kind !== "file" && kind !== "directory" && kind !== "service") throw new TypeError("Unknown resource kind.");
   const types = array(formats, string);
   if (!types.length) throw new TypeError("A resource needs a format.");
-  return Object.freeze({ kind, url: publicUrl(url), provider: string(provider), formats: types,
+  const checks: Resource["probes"] = probes === undefined ? undefined : array(probes, value => {
+    const { kind, url } = object(value);
+    if (kind !== "file" && kind !== "directory" && kind !== "json" && kind !== "range" && kind !== "tiff") {
+      throw new TypeError("Unknown resource access route.");
+    }
+    return Object.freeze({ kind, url: publicUrl(url) });
+  });
+  if (kind === "service" && !checks?.length) throw new TypeError("Service has no concrete access route.");
+  return Object.freeze({ kind, url: publicUrl(url), provider: string(provider), formats: types, probes: checks,
     references: array(references, publicUrl), metadata: metadata === undefined ? undefined : object(metadata) });
 }
 function quantity(value: unknown): Quantity {

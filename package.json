@@ -6,7 +6,8 @@
     "check": "tsc",
     "test:data-access": "node check-data-access.ts",
     "build": "vite build",
-    "test": "npm run check && npm run build && node --test *.test.ts"
+    "test": "npm run check && npm run build && node --test *.test.ts",
+    "data:load": "node load-data.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

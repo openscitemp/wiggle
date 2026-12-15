@@ -59,3 +59,4 @@ export class DataRuntime {
 
 export { createWorkerDriver } from "./worker-driver.ts";
 export * from "./scenario.ts";
+export * from "./assets.ts";
