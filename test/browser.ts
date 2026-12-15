@@ -6,7 +6,8 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
-import { atmosphereOceanFixture, pddForcingFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
+import { atmosphereOceanFixture, pddForcingFixture, scenarioConstantsFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
+import { POWER_CLIMATOLOGY } from "../src/data/scientific-catalog.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
 import reference from "./snow17-reference.json" with { type: "json" };
 import type { WorkerOperations, WorkerRequest, WorkerResponse } from "../src/data/worker-protocol.ts";
@@ -242,6 +243,98 @@ async function chooseView(page: Page, name: string): Promise<void> {
   assert.equal(await button.getAttribute("aria-pressed"), "true");
 }
 
+async function scenarioControls(page: Page): Promise<void> {
+  const context = page.context();
+  const climateMonths: number[] = [];
+  const releaseClimate = Promise.withResolvers<void>();
+  const constants = scenarioConstantsFixture();
+  await context.route("https://geos-chem.s3.amazonaws.com/**/MERRA2.20150101.CN.05x0625.nc4", route => route.fulfill({
+    headers: { "access-control-allow-origin": "*", "content-length": String(constants.length), "content-type": "application/x-netcdf" },
+    body: constants,
+  }));
+  await context.route(POWER_CLIMATOLOGY.catalogUrl, route => route.fulfill({ json: { access: "public", url: POWER_CLIMATOLOGY.serviceUrl,
+    description: "Time Extent: 2001/01/01 to 2025/12/31 (monthly and annual averages)" }, headers: { "access-control-allow-origin": "*" } }));
+  await context.route(`${POWER_CLIMATOLOGY.serviceUrl}/**`, async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("multidimensionalInfo")) {
+      await releaseClimate.promise;
+      await route.fulfill({ json: { multidimensionalInfo: { variables: [
+        { name: "T2M", unit: "C" }, { name: "PRECTOTCORR_SUM", unit: "mm" },
+      ].map(variable => ({ ...variable, attributes: { _FillValue: -999 },
+        dimensions: [{ name: "month", values: Array.from({ length: 13 }, (_, index) => index + 1) }] })) } },
+      headers: { "access-control-allow-origin": "*" } });
+      return;
+    }
+    const rule = JSON.parse(url.searchParams.get("mosaicRule")!) as { multidimensionalDefinition: { variableName: string; values: number[] }[] };
+    const { variableName, values: [month] } = rule.multidimensionalDefinition[0];
+    climateMonths.push(month);
+    const [west, south, east, north] = url.searchParams.get("bbox")!.split(",").map(Number);
+    const [width, height] = url.searchParams.get("size")!.split(",").map(Number);
+    const data = Float32Array.from({ length: width * height }, (_, index) => {
+      if (variableName !== "T2M") return 10;
+      const latitude = north + (south - north) * (Math.floor(index / width) + 0.5) / height;
+      if (Math.abs(latitude) < 20) return 25;
+      const cold = latitude > 0 ? month <= 3 || month >= 10 : month >= 4 && month <= 9;
+      return cold ? -10 : 20;
+    });
+    const bytes = writeArrayBuffer(data, { width, height, GTRasterTypeGeoKey: 1, GeographicTypeGeoKey: 4326,
+      ModelPixelScale: [(east - west) / width, (north - south) / height, 0], ModelTiepoint: [0, 0, 0, west, north, 0] });
+    await route.fulfill({ body: Buffer.from(bytes), contentType: "image/tiff", headers: { "access-control-allow-origin": "*" } });
+  });
+  const form = page.getByRole("form", { name: "Seasonal land snow", exact: true });
+  const status = form.getByRole("status", { name: "Scenario status", exact: true });
+  await form.getByLabel(/^Target month/u).fill("1");
+  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
+  // Keep initialization pending until Playwright can click Cancel, even with local fixtures.
+  try { await form.getByRole("button", { name: "Cancel run", exact: true }).click(); }
+  finally { releaseClimate.resolve(); }
+  await status.getByText("Stopped before the first committed step.", { exact: true }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
+  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
+  await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+  await form.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-release-scenario-close")));
+  await status.getByText(/^Stopped · committed through/u).waitFor();
+  await form.getByRole("button", { name: "Run scenario", exact: true }).waitFor();
+  assert.equal(await form.getByRole("button", { name: "Run scenario", exact: true }).isEnabled(), true);
+  const year = new Date().getUTCFullYear();
+  assert.match(await status.innerText(), new RegExp(`${year}-02-01T00:00:00Z`, "u"));
+  assert.ok(climateMonths.length >= 26 && climateMonths.every(month => month >= 1 && month <= 12));
+  await form.getByLabel("Scenario output").selectOption("snowfall");
+  await page.getByLabel("Location", { exact: true }).selectOption({ label: "Swiss Alps" });
+  await page.locator("#seasonal-land-snow-reading").getByText("10 mm", { exact: true }).waitFor();
+  assert.match(await page.locator("#seasonal-land-snow-reading-name").innerText(), /512×256 model · native grid/u);
+  await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await settled(page);
+  const box = await page.locator("#flat-map").boundingBox();
+  assert.ok(box);
+  const clip = { x: box.x + box.width / 2 + 16, y: box.y + box.height / 2 + 16, width: 16, height: 16 };
+  const visible = await page.screenshot({ clip });
+  await form.getByLabel("Show scenario", { exact: true }).uncheck();
+  await settled(page);
+  assert.ok(!visible.equals(await page.screenshot({ clip })), "Hiding the scenario must remove its visible map pixels.");
+  await form.getByLabel("Show scenario", { exact: true }).check();
+  await form.getByLabel("Scenario opacity", { exact: true }).fill("0.4");
+  assert.equal(await form.getByLabel("Scenario opacity", { exact: true }).inputValue(), "0.4");
+  await page.getByLabel("Water level in metres").fill("8000");
+  assert.match(await status.innerText(), new RegExp(`${year}-02-01T00:00:00Z`, "u"));
+  await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
+  await status.getByText("Scenario reset.", { exact: true }).waitFor();
+  assert.equal(await form.getByLabel("Scenario output").count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
+  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
+  await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+  await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
+  await status.getByText("Scenario reset.", { exact: true }).waitFor();
+  await form.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-release-scenario-close")));
+  await page.waitForFunction(() => ![...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find(button => button.textContent === "Run scenario")?.disabled);
+  assert.equal(await status.innerText(), "Scenario reset.");
+}
+
 await new Promise<void>((resolveListen, reject) => {
   server.once("error", reject);
   server.listen(0, "127.0.0.1", resolveListen);
@@ -254,9 +347,17 @@ const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 await page.addInitScript(() => {
   const post = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")?.value as typeof Worker.prototype.postMessage;
   let hold = false;
+  let holdScenarioClose = false;
   let tile: { worker: Worker; id: number; bounds: string; cancelled: boolean } | undefined;
   window.addEventListener("test-hold-detail", () => { hold = true; });
+  window.addEventListener("test-hold-scenario-close", () => { holdScenarioClose = true; document.documentElement.dataset.testScenarioClose = "armed"; });
   Worker.prototype.postMessage = function (this: Worker, request: WorkerRequest, transfer?: Transferable[] | StructuredSerializeOptions): void {
+    if (holdScenarioClose && request.operation === "closeScenario") {
+      holdScenarioClose = false;
+      document.documentElement.dataset.testScenarioClose = "waiting";
+      window.addEventListener("test-release-scenario-close", () => { Reflect.apply(post, this, [request, transfer]); }, { once: true });
+      return;
+    }
     if (request.operation === "cancel" && this === tile?.worker && request.id === tile.id) {
       tile.cancelled = true;
       document.documentElement.dataset.testDetail = "cancelled";
@@ -371,6 +472,7 @@ try {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
   await page.keyboard.press("Escape");
+  await scenarioControls(page);
   await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();

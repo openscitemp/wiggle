@@ -2,9 +2,11 @@ import type { Bounds } from "../domain/geo.ts";
 
 export const MAX_LOCAL_FILE_BYTES = 100 * 1_024 * 1_024;
 
-export type FieldSource =
+export type ExternalFieldSource =
   | { bytes: ArrayBuffer; kind: "file"; name: string }
   | { kind: "url"; url: string };
+
+export type FieldSource = ExternalFieldSource | { kind: "provider"; id: string };
 
 export type AxisRole = "time" | "vertical" | "x" | "y" | "other";
 
@@ -38,7 +40,7 @@ export interface FieldVariable {
 
 export interface FieldMetadata {
   defaultKind: "features" | "points" | "scalar";
-  format: "derived" | "geotiff" | "geojson" | "las" | "laz" | "copc" | "netcdf" | "shapefile" | "zarr";
+  format: "arcgis" | "derived" | "geotiff" | "geojson" | "las" | "laz" | "copc" | "netcdf" | "shapefile" | "zarr";
   id: string;
   name: string;
   provenance: readonly { id: string; label: string; url?: string }[];
@@ -47,6 +49,7 @@ export interface FieldMetadata {
 }
 
 export interface FieldLayerStyle {
+  colorRange?: readonly [minimum: number, maximum: number];
   colors?: readonly [minimum: string, middle: string, maximum: string];
   interpolation?: "linear" | "nearest";
   opacity?: number;

@@ -1,4 +1,4 @@
-import { FieldError, MAX_LOCAL_FILE_BYTES, type FieldSource } from "./protocols.ts";
+import { FieldError, MAX_LOCAL_FILE_BYTES, type ExternalFieldSource } from "./protocols.ts";
 
 export interface ByteSource {
   readonly name: string;
@@ -161,7 +161,7 @@ class HttpByteSource implements ByteSource {
   }
 }
 
-export async function openByteSource(source: FieldSource, signal?: AbortSignal): Promise<ByteSource> {
+export async function openByteSource(source: ExternalFieldSource, signal?: AbortSignal): Promise<ByteSource> {
   signal?.throwIfAborted();
   return source.kind === "file"
     ? new MemoryByteSource(source.name, new Uint8Array(source.bytes))

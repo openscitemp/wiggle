@@ -77,11 +77,13 @@ export class PddSnow implements ScenarioModel {
     const mask = this.mask.slice();
     for (const [name, units] of Object.entries(inputUnits)) {
       const input = inputs[name];
-      if (!input || input.units !== units && !(name === "precipitation" && input.units === "mm/day")
+      const geopotential = name === "reference_elevation" && (input?.units === "m2 s-2" || input?.units === "m+2 s-2");
+      if (!input || input.units !== units && !(name === "precipitation" && input.units === "mm/day") && !geopotential
         || input.width !== this.definition.grid.width || input.height !== this.definition.grid.height
         || input.values.length !== count || input.mask.length !== count
         || input.bounds.length !== 4 || input.bounds.some((value, index) => value !== this.definition.grid.bounds[index])) {
-        throw new FieldError("invalid-metadata", `PDD ${name} forcing must share the scenario grid and declare ${name === "precipitation" ? "mm per month or mm/day" : units}.`);
+        throw new FieldError("invalid-metadata", `PDD ${name} forcing must share the scenario grid and declare ${name === "precipitation"
+          ? "mm per month or mm/day" : name === "reference_elevation" ? "m or surface geopotential in m2 s-2" : units}.`);
       }
       for (let index = 0; index < count; index++) {
         if (input.mask[index] !== 1 || !Number.isFinite(input.values[index])) mask[index] = 0;
@@ -100,7 +102,8 @@ export class PddSnow implements ScenarioModel {
     for (let index = 0; index < count; index++) {
       if (mask[index] !== 1) continue;
       temperature[index] = inputs.temperature.values[index]
-        - p.lapse_rate * (inputs.elevation.values[index] - inputs.reference_elevation.values[index]) / 1000;
+        - p.lapse_rate * (inputs.elevation.values[index] - inputs.reference_elevation.values[index]
+          / (inputs.reference_elevation.units === "m" ? 1 : 9.80665)) / 1000;
       if (!Number.isFinite(temperature[index]) || temperature[index] <= -273.15) {
         throw new FieldError("invalid-metadata", "PDD elevation correction produced a nonphysical temperature.");
       }

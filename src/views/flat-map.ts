@@ -21,7 +21,7 @@ import { ViewportRequests } from "../common/viewport-requests.ts";
 import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
-import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
+import type { FieldLayer, FieldViewport, ScalarTile } from "../fields/protocols.ts";
 import type { DisplayProgress } from "./protocols.ts";
 import { defaultTerrainAppearance, type TerrainAppearanceProvider } from "./terrain-appearance.ts";
 
@@ -56,6 +56,23 @@ function coordinates(point: GeoPoint): [number, number] {
 interface VectorParticle {
   latitude: number;
   longitude: number;
+}
+
+function scalarSource(batch: ScalarTile, interpolate: boolean): DataTileSource {
+  return new DataTileSource({
+    projection: GEOGRAPHIC, transition: 0, tileSize: [batch.width, batch.height], bandCount: 2, interpolate, wrapX: false,
+    tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
+      tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
+    loader: () => {
+      const data = new Float32Array(batch.values.length * 2);
+      for (let index = 0; index < batch.values.length; index++) {
+        if (batch.mask[index] !== 1 || !Number.isFinite(batch.values[index])) continue;
+        data[index * 2] = batch.values[index];
+        data[index * 2 + 1] = 1;
+      }
+      return data;
+    },
+  });
 }
 
 const supersededTile = new DOMException("A finer view replaced this tile.", "AbortError");
@@ -269,7 +286,7 @@ export class FlatMapView {
     this.setProjection("equirectangular");
     this.map.on("change:size", () => {
       const resolution = this.map.getView().getResolution();
-      if (resolution !== undefined && resolution >= this.fitResolution) this.reset();
+      if (resolution !== undefined && (!Number.isFinite(this.fitResolution) || resolution >= this.fitResolution)) this.reset();
     });
     this.map.on("movestart", () => {
       this.requests.moving();
@@ -366,6 +383,7 @@ export class FlatMapView {
     const priorBatch = previous?.batch;
     const raster = this.fieldRasters.get(layer.id);
     const continuingScalar = batch?.kind === "scalar" && priorBatch?.kind === "scalar" && raster !== undefined
+      && layer.style?.colors === previous?.style?.colors && layer.style?.interpolation === previous?.style?.interpolation
       && batch.width === priorBatch.width && batch.height === priorBatch.height
       && batch.bounds.every((coordinate, index) => coordinate === priorBatch.bounds[index]);
     if (!batch) {
@@ -374,10 +392,15 @@ export class FlatMapView {
     } else {
       this.fields.set(layer.id, layer);
       if (continuingScalar) {
-        const span = batch.max - batch.min || 1;
+        if (batch !== priorBatch) {
+          const source = raster.getSource();
+          raster.setSource(scalarSource(batch, layer.style?.interpolation !== "nearest"));
+          source?.dispose();
+        }
+        const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
+        const span = max - min || 1;
         raster.setOpacity(layer.style?.opacity ?? 0.72);
-        raster.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max });
-        raster.getSource()?.clear();
+        raster.updateStyleVariables({ fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max });
       } else {
         this.removeFieldArtifacts(layer.id);
         this.addFieldArtifacts(layer);
@@ -392,26 +415,16 @@ export class FlatMapView {
     if (!batch) return;
     const colors = layer.style?.colors ?? ["#281b8f", "#1fd2a4", "#ffe76a"];
     if (batch.kind === "scalar") {
-      const source = new DataTileSource({
-        projection: GEOGRAPHIC,
-        tileSize: [batch.width, batch.height],
-        bandCount: 1,
-        interpolate: layer.style?.interpolation !== "nearest",
-        wrapX: false,
-        tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
-          tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
-        loader: () => {
-          const current = this.fields.get(layer.id)?.batch;
-          return current?.kind === "scalar" ? current.values : batch.values;
-        },
-      });
-      const span = batch.max - batch.min || 1;
+      const source = scalarSource(batch, layer.style?.interpolation !== "nearest");
+      const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
+      const span = max - min || 1;
       const raster = new WebGLTileLayer({
         opacity: layer.style?.opacity ?? 0.72,
         source,
-        style: { variables: { fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max },
-          color: ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], colors[0],
-            ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]] },
+        style: { variables: { fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max },
+          color: ["case", ["==", ["band", 2], 1],
+            ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], colors[0],
+              ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]], "#00000000"] },
       });
       this.fieldRasters.set(layer.id, raster);
       this.map.addLayer(raster);
@@ -448,8 +461,10 @@ export class FlatMapView {
   private removeFieldArtifacts(id: string): void {
     const raster = this.fieldRasters.get(id);
     if (raster) {
+      const source = raster.getSource();
       this.map.removeLayer(raster);
       raster.dispose();
+      source?.dispose();
     }
     this.fieldRasters.delete(id);
     const features = this.fieldFeatures.get(id);

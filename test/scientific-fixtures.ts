@@ -20,6 +20,18 @@ export function pddForcingFixture(): Buffer {
   ]);
 }
 
+export function scenarioConstantsFixture(): Buffer {
+  const latitudes = [-90, 0, 90];
+  const longitudes = [-180, -90, 0, 90, 180];
+  return netcdfFixture({ time: 1, lat: 3, lon: 5 }, [
+    { name: "time", dimensions: ["time"], attributes: { axis: "T", calendar: "gregorian", units: "days since 2015-01-01" }, values: [0] },
+    { name: "lat", dimensions: ["lat"], attributes: { axis: "Y", units: "degrees_north" }, values: latitudes },
+    { name: "lon", dimensions: ["lon"], attributes: { axis: "X", units: "degrees_east" }, values: longitudes },
+    { name: "PHIS", dimensions: ["time", "lat", "lon"], attributes: { units: "m+2 s-2" }, values: Array<number>(15).fill(0) },
+    { name: "FRLAND", dimensions: ["time", "lat", "lon"], attributes: { units: "1" }, values: latitudes.flatMap(() => longitudes.map(value => value >= 0 && value < 180 ? 1 : 0)) },
+  ]);
+}
+
 export function scenarioForcingFixture(precipitation: number | readonly [number, number] = 10): Buffer {
   return netcdfFixture({ time: 2, lat: 2, lon: 2 }, [
     { name: "time", dimensions: ["time"], attributes: { axis: "T", units: "hours since 2026-01-01" }, values: [0, 24] },

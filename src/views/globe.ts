@@ -286,13 +286,14 @@ export class GlobeView {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas rendering is unavailable.");
     const image = new ImageData(batch.width, batch.height);
-    const span = batch.max - batch.min || 1;
+    const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
+    const span = max - min || 1;
     const colors = (layer.style?.colors ?? ["#261bcc", "#1fd2a4", "#ffe76a"])
       .map(color => this.cssColor(color));
     const opacity = Math.max(0, Math.min(1, layer.style?.opacity ?? 0.72));
     for (let index = 0; index < batch.values.length; index++) {
       if (batch.mask[index] !== 1) continue;
-      const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? batch.min) - batch.min) / span));
+      const fraction = Math.max(0, Math.min(1, ((batch.values[index] ?? min) - min) / span));
       const segment = fraction < 0.5 ? fraction * 2 : (fraction - 0.5) * 2;
       const first = fraction < 0.5 ? colors[0] : colors[1];
       const second = fraction < 0.5 ? colors[1] : colors[2];
@@ -300,18 +301,16 @@ export class GlobeView {
       for (let channel = 0; channel < 3; channel++) {
         image.data[offset + channel] = Math.round((first?.[channel] ?? 0) * (1 - segment) + (second?.[channel] ?? 0) * segment);
       }
-      image.data[offset + 3] = Math.round(255 * opacity);
+      image.data[offset + 3] = Math.round(((first?.[3] ?? 255) * (1 - segment) + (second?.[3] ?? 255) * segment) * opacity);
     }
     context.putImageData(image, 0, 0);
     return canvas;
   }
 
-  private cssColor(value: string): Uint8ClampedArray {
-    const context = document.createElement("canvas").getContext("2d");
-    if (!context) throw new Error("Canvas rendering is unavailable.");
-    context.fillStyle = value;
-    context.fillRect(0, 0, 1, 1);
-    return context.getImageData(0, 0, 1, 1).data;
+  private cssColor(value: string): number[] {
+    const color = this.cesium!.Color.fromCssColorString(value);
+    if (!color) throw new Error(`Invalid scalar field colour: ${value}`);
+    return [color.red * 255, color.green * 255, color.blue * 255, color.alpha * 255];
   }
 
   private async start(): Promise<void> {

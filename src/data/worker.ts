@@ -7,11 +7,16 @@ import { FieldError, fieldBatchTransfer } from "../fields/protocols.ts";
 import { ScenarioManager } from "../scenarios/service.ts";
 import { openSnow17 } from "../scenarios/snow17.ts";
 import { openPddSnow } from "../scenarios/pdd.ts";
+import { TerrainFieldDataset } from "../fields/terrain.ts";
+import { openPowerClimatology } from "../fields/power-climatology.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
 let terrain: TerrainDataset | undefined;
-const fields = new ScientificFieldManager();
+const fields = new ScientificFieldManager({ "power-climatology": openPowerClimatology, "terrain-overview": () => {
+  if (!terrain) return Promise.reject(new FieldError("invalid-request", "Terrain has not been loaded."));
+  return Promise.resolve(new TerrainFieldDataset(terrain));
+} });
 const scenarios = new ScenarioManager(fields, { snow17: openSnow17, "pdd-snow": openPddSnow });
 
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {

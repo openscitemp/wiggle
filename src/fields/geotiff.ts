@@ -2,7 +2,7 @@ import { fromArrayBuffer, type GeoTIFF, type GeoTIFFImage } from "geotiff";
 import { contoursFromRaster } from "./contours.ts";
 import { rasterTopology } from "./coordinates.ts";
 import {
-  FieldError, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest, type FieldSource,
+  FieldError, type FieldBatch, type FieldDataset, type FieldMetadata, type FieldReadRequest, type ExternalFieldSource,
   type ScalarTile, type FieldProbe, type FieldProbeRequest,
 } from "./protocols.ts";
 import { GeoTiffSampler } from "./geotiff-grid.ts";
@@ -53,7 +53,7 @@ export class GeoTiffFieldDataset implements FieldDataset {
     };
   }
 
-  static async open(source: FieldSource, signal?: AbortSignal): Promise<GeoTiffFieldDataset> {
+  static async open(source: ExternalFieldSource, signal?: AbortSignal): Promise<GeoTiffFieldDataset> {
     let tiff: GeoTIFF | undefined;
     try {
       tiff = source.kind === "file" ? await fromArrayBuffer(source.bytes, signal) : await openRemoteGeoTiff(source.url, undefined, signal);
@@ -87,7 +87,9 @@ export class GeoTiffFieldDataset implements FieldDataset {
     });
     signal?.throwIfAborted();
     const value = Number(values[0]);
-    return { column, row, value: Number.isFinite(value) && value !== this.image.getGDALNoData() ? value : null };
+    const noData = this.image.getGDALNoData();
+    return { column, row, value: Number.isFinite(value) && value !== noData
+      && (noData === null || !(values instanceof Float32Array) || value !== Math.fround(noData)) ? value : null };
   }
 
   async read(request: FieldReadRequest, generation: number, signal?: AbortSignal): Promise<FieldBatch> {

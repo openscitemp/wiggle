@@ -8,8 +8,13 @@ import {
 type Project = (point: [number, number]) => [number, number];
 
 function projection(image: GeoTIFFImage): { crs: string; fromGeographic: Project; toGeographic: Project } {
-  const keys = image.getGeoKeys() as unknown as { GeographicTypeGeoKey?: unknown; ProjectedCSTypeGeoKey?: unknown } | null;
-  const code = Number(keys?.GeographicTypeGeoKey === 4326 ? 4326 : keys?.ProjectedCSTypeGeoKey);
+  const keys = image.getGeoKeys() as unknown as { GTModelTypeGeoKey?: unknown; GeographicTypeGeoKey?: unknown; ProjectedCSTypeGeoKey?: unknown } | null;
+  const model = keys?.GTModelTypeGeoKey;
+  if (model !== undefined && model !== 1 && model !== 2 || model === 2 && keys?.ProjectedCSTypeGeoKey !== undefined) {
+    throw new FieldError("invalid-metadata", "GeoTIFF must declare a compatible projected or geographic model.");
+  }
+  const projected = keys?.GTModelTypeGeoKey === 1 || keys?.ProjectedCSTypeGeoKey !== undefined;
+  const code = Number(projected ? keys?.ProjectedCSTypeGeoKey : keys?.GeographicTypeGeoKey);
   if (!Number.isSafeInteger(code)) throw new FieldError("invalid-metadata", "GeoTIFF overlays must declare an EPSG coordinate system.");
   const crs = `EPSG:${code}`;
   if (proj4.defs(crs) === undefined && code >= 32_601 && code <= 32_660) {
@@ -17,8 +22,12 @@ function projection(image: GeoTIFFImage): { crs: string; fromGeographic: Project
   } else if (proj4.defs(crs) === undefined && code >= 32_701 && code <= 32_760) {
     proj4.defs(crs, `+proj=utm +zone=${code - 32_700} +south +datum=WGS84 +units=m +no_defs`);
   }
-  if (proj4.defs(crs) === undefined) {
+  const definition = proj4.defs(crs);
+  if (definition === undefined) {
     throw new FieldError("invalid-metadata", `GeoTIFF coordinate system ${crs} is not available in the browser projection registry.`);
+  }
+  if (definition.projName === "geocent" || projected === (definition.projName === "longlat")) {
+    throw new FieldError("invalid-metadata", `GeoTIFF model and coordinate system ${crs} are incompatible.`);
   }
   if (code === 4326) return { crs, fromGeographic: point => point, toGeographic: point => point };
   const fromGeographic = proj4("EPSG:4326", crs);
@@ -224,16 +233,17 @@ export class GeoTiffSampler implements FieldSampler {
     }
     const raster = await this.image.readRasters({ window, samples: [sample], interleave: true, signal });
     if (Array.isArray(raster)) throw new FieldError("decode", "GeoTIFF interleaved raster decode failed.");
-    const data = Float32Array.from(raster);
+    const data = raster;
     const noData = this.reference.getGDALNoData();
     const seam = period === imageWidth && right > imageWidth - 1 && window[0] > 0
       ? await this.image.readRasters({ window: [0, window[1], 1, window[3]], samples: [sample], interleave: true, signal }) : undefined;
     if (Array.isArray(seam)) throw new FieldError("decode", "GeoTIFF seam decode failed.");
     const rowWidth = (window[2] ?? 0) - (window[0] ?? 0);
     const read = (column: number, row: number): number => {
-      const value = column === 0 && seam ? Number(seam[row - window[1]])
-        : data[(row - (window[1] ?? 0)) * rowWidth + column - (window[0] ?? 0)];
-      return value === undefined || value === noData || this.zeroIsNoData && value === 0 ? Number.NaN : value;
+      const samples = column === 0 && seam ? seam : data;
+      const value = samples[column === 0 && seam ? row - window[1] : (row - window[1]) * rowWidth + column - window[0]];
+      return value === undefined || value === noData || samples instanceof Float32Array && noData !== null && value === Math.fround(noData)
+        || this.zeroIsNoData && value === 0 ? Number.NaN : Math.fround(value);
     };
     if (separable) {
       for (let row = 0; row < height; row++) {

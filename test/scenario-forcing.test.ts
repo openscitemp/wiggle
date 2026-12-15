@@ -111,6 +111,20 @@ void test("a forcing interval mismatch fails before opening files or advancing t
   await scenarios.close(scenarioId);
 });
 
+void test("managed coordinates reject nonfinite values and overlapping index selections before opening sources", async () => {
+  for (const value of [NaN, Infinity, 1]) {
+    const source = fields();
+    const config = definition();
+    const forcing = series("temperature");
+    assert.ok(forcing.kind === "dated");
+    forcing.frames = forcing.frames.map(frame => ({ ...frame, coordinates: { month: value },
+      selection: { ...frame.selection, ...(value === 1 ? { indices: { month: 0 } } : {}) } }));
+    config.inputs = { ...config.inputs, temperature: { forcing } };
+    await assert.rejects(manager(source.service).open(config), /Forcing coordinates must be finite/u);
+    assert.equal(source.opened.length, 0);
+  }
+});
+
 void test("reusing a grid request cannot override managed variable and time selections", async () => {
   const source = fields();
   const original = source.service.read.bind(source.service);

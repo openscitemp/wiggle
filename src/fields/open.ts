@@ -1,16 +1,17 @@
 import { FieldglassDataset, ZarrDataset } from "./fieldglass.ts";
 import { openGeoJson, openShapefile } from "./features.ts";
 import { GeoTiffFieldDataset } from "./geotiff.ts";
+import { ImageServiceDataset } from "./image-service.ts";
 import { ByteLruCache } from "./memory.ts";
 import { CopcDataset, LasDataset } from "./points.ts";
 import {
   FieldError, MAX_LOCAL_FILE_BYTES, fieldBatchBytes, type FieldBatch, type FieldDataset, type FieldReadRequest,
-  type FieldSource, type FieldVariable, type OpenFieldResult, type ScientificFieldService,
+  type ExternalFieldSource, type FieldSource, type FieldVariable, type OpenFieldResult, type ScientificFieldService,
   type FieldProbe, type FieldProbeRequest, type FieldSelection,
 } from "./protocols.ts";
 import { openByteSource } from "./sources.ts";
 
-function path(source: FieldSource): string {
+function path(source: ExternalFieldSource): string {
   const value = source.kind === "file" ? source.name : new URL(source.url).pathname;
   return value.toLowerCase();
 }
@@ -95,12 +96,13 @@ function magic(bytes: Uint8Array): "geotiff" | "netcdf" | "las" | "zip" | "json"
   return undefined;
 }
 
-export async function openField(source: FieldSource, signal?: AbortSignal): Promise<FieldDataset> {
+export async function openField(source: ExternalFieldSource, signal?: AbortSignal): Promise<FieldDataset> {
   signal?.throwIfAborted();
   if (source.kind === "file" && source.bytes.byteLength > MAX_LOCAL_FILE_BYTES) {
     throw new FieldError("size-limit", "Local scientific files may not exceed 100 MB.");
   }
   const name = path(source);
+  if (source.kind === "url" && /\/imageserver\/?$/u.test(name)) return ImageServiceDataset.open(source.url, signal);
   if (source.kind === "url" && (name.endsWith(".zarr") || name.endsWith(".zarr/"))) {
     return ZarrDataset.open(source.url, signal);
   }
@@ -120,7 +122,7 @@ export async function openField(source: FieldSource, signal?: AbortSignal): Prom
   if (signature === "las") return LasDataset.open(bytes, "las", signal);
   if (signature === "zip") return openShapefile(bytes, signal);
   if (signature === "json") return openGeoJson(bytes, signal);
-  throw new FieldError("unsupported", "Supported scientific sources are GeoTIFF/COG, NetCDF, Zarr, GeoJSON, zipped Shapefile, LAS/LAZ, and COPC.");
+  throw new FieldError("unsupported", "Supported scientific sources are GeoTIFF/COG, NetCDF, Zarr, ArcGIS image services, GeoJSON, zipped Shapefile, LAS/LAZ, and COPC.");
 }
 
 export class ScientificFieldManager implements ScientificFieldService {
@@ -131,18 +133,28 @@ export class ScientificFieldManager implements ScientificFieldService {
   private nextId = 0;
   private opening = 0;
 
+  constructor(private readonly providers: Readonly<Record<string, (signal?: AbortSignal) => Promise<FieldDataset>>> = {}) {}
+
   async open(source: FieldSource, signal?: AbortSignal): Promise<OpenFieldResult> {
+    signal?.throwIfAborted();
     if (this.datasets.size + this.opening >= 3) throw new FieldError("size-limit", "Close an open scientific layer before opening another one.");
     this.opening++;
     try {
-      const dataset = await openField(source, signal);
-      if (signal?.aborted) {
+      const provider = source.kind === "provider" && Object.hasOwn(this.providers, source.id) ? this.providers[source.id] : undefined;
+      if (source.kind === "provider" && !provider) throw new FieldError("unsupported", `Unknown scientific field provider: ${source.id}.`);
+      const dataset = source.kind === "provider" ? await provider!(signal) : await openField(source, signal);
+      let metadata;
+      try {
+        signal?.throwIfAborted();
+        metadata = structuredClone(dataset.metadata);
+        signal?.throwIfAborted();
+      } catch (error) {
         dataset.close();
-        signal.throwIfAborted();
+        throw error;
       }
       const fieldId = ++this.nextId;
       this.datasets.set(fieldId, dataset);
-      return { fieldId, metadata: dataset.metadata };
+      return { fieldId, metadata };
     } finally {
       this.opening--;
     }

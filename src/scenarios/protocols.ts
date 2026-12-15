@@ -23,8 +23,10 @@ interface StepSelection {
 export type ScenarioStep = StepSelection & ({ hours: number; months?: never } | { hours?: never; months: 1 });
 
 interface ForcingFrame {
+  /** Explicit coordinates resolved against the opened source; never infer axis meaning. */
+  coordinates?: Readonly<Record<string, number>>;
   selection: FieldSelection;
-  source: Extract<FieldSource, { kind: "url" }>;
+  source: Exclude<FieldSource, { kind: "file" }>;
 }
 
 export type ScenarioForcing = { calendar: "gregorian" } & (
