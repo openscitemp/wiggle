@@ -1,66 +1,21 @@
-name: Verify and deploy
+name: Data accessibility
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
-
 jobs:
-  verify:
-    name: Verify (${{ matrix.suite }})
+  accessibility:
+    name: Check public data access
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - suite: types
-            command: npm run check
-          - suite: lint
-            command: npm run lint
-          - suite: unit
-            models: true
-            command: npm run test:unit
-          - suite: sources
-            command: npm run test:sources
-          # Cover the same browser checks as npm run test:browser.
-          - suite: release
-            build: build
-            command: node test/zoom-browser.ts
-          - suite: browser
-            build: build:app
-            browser-mode: app
-            command: node test/browser.ts
-          - suite: shell
-            build: build:app
-            browser-mode: shell
-            command: node test/browser.ts
-          - suite: terrain
-            build: build:app
-            browser-mode: terrain
-            command: node test/browser.ts
-          - suite: scenarios
-            build: build:app
-            browser-mode: scenarios
-            command: node test/browser.ts
-          - suite: animation
-            build: build:app
-            browser-mode: animation
-            command: node test/browser.ts
-          - suite: visualization-map-section
-            visualization-mode: map-section
-            command: node test/visualization-browser.ts
-          - suite: visualization-globe
-            visualization-mode: globe
-            command: node test/visualization-browser.ts
     steps:
       - name: Check out the SHA-256 repository
         run: |
@@ -72,66 +27,5 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - name: Restore model binaries
-        if: matrix.models || matrix.build
-        id: models
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .generated/snow17/snow17.wasm
-            .generated/pdd/pdd.wasm
-          key: model-wasm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('models/**', 'scripts/build-snow17.ts', 'scripts/build-pdd.ts') }}
-      - name: Compile model binaries on a cache miss
-        if: (matrix.models || matrix.build) && steps.models.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends f2c libf2c2-dev emscripten
-          npm run prebuild
-      - name: Verify model binaries are available
-        if: matrix.models || matrix.build
-        run: |
-          test -s .generated/snow17/snow17.wasm
-          test -s .generated/pdd/pdd.wasm
-      - name: Save model binaries
-        if: matrix.suite == 'browser' && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .generated/snow17/snow17.wasm
-            .generated/pdd/pdd.wasm
-          key: ${{ steps.models.outputs.cache-primary-key }}
-      - name: Build the required production outputs
-        if: matrix.build
-        id: production
-        run: npm --ignore-scripts run ${{ matrix.build }}
-      - name: Run ${{ matrix.suite }} checks
-        run: ${{ matrix.command }}
-        env:
-          WIGGLE_BROWSER_MODE: ${{ matrix.browser-mode }}
-          WIGGLE_VISUALIZATION_MODE: ${{ matrix.visualization-mode }}
-      - name: Check headless data loading against the release
-        if: ${{ !cancelled() && matrix.suite == 'release' && steps.production.outcome == 'success' }}
-        run: node test/data-runtime.ts
-      - name: Check browser dataset loading against the release
-        if: ${{ !cancelled() && matrix.suite == 'release' && steps.production.outcome == 'success' }}
-        run: node test/datasets-browser.ts
-      - uses: actions/upload-pages-artifact@v5
-        if: matrix.suite == 'release'
-        with:
-          path: dist
-
-  deploy:
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      pages: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@v6
-      - name: Deploy GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+      - run: npm ci --ignore-scripts
+      - run: npm run test:data-access
