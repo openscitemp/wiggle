@@ -97,6 +97,7 @@ export class FlatMapView {
   private readonly fieldRasters = new Map<string, WebGLTileLayer>();
   private readonly map: OlMap;
   private maximumZoom = 17;
+  private publishedViewport?: string;
   private projection = GEOGRAPHIC;
   private readonly relief: WebGLTileLayer;
   private readonly selection: Feature<Point>;
@@ -186,6 +187,8 @@ export class FlatMapView {
       if (resolution !== undefined && (!Number.isFinite(this.fitResolution) || resolution >= this.fitResolution)) this.reset();
     });
     this.map.on("movestart", () => {
+      if (!this.active) return;
+      this.publishedViewport = undefined;
       this.terrainViewport.moving();
       this.viewportChanged(true);
     });
@@ -195,7 +198,6 @@ export class FlatMapView {
       const center = view.getCenter();
       if (resolution === undefined || center === undefined) return;
       if (this.active) this.requestTerrain();
-      if (this.active) this.viewportChanged(false);
     });
     this.map.on("click", event => {
       if (this.projection === EQUAL_EARTH && !worldOutline.intersectsCoordinate(event.coordinate)) return;
@@ -206,6 +208,7 @@ export class FlatMapView {
     const layerContainer = this.map.getViewport()?.querySelector<HTMLElement>(".ol-layers");
     this.map.on("postrender", event => {
       if (!event.frameState) return;
+      this.publishViewport();
       const { layerStatesArray, wantedTiles } = event.frameState;
       const loading = layerStatesArray.some(({ layer }) => {
         if (!(layer instanceof WebGLTileLayer)) return false;
@@ -243,6 +246,7 @@ export class FlatMapView {
     if (!next) throw new Error(`Unknown map projection: ${name}`);
     const [projection, extent] = next;
     this.terrainViewport.invalidate();
+    this.publishedViewport = undefined;
     this.detail.setVisible(false);
     for (const feature of this.annotations.getFeatures()) feature.getGeometry()?.transform(this.projection, projection);
     for (const layer of this.fieldFeatures.values()) {
@@ -410,8 +414,9 @@ export class FlatMapView {
 
   setActive(active: boolean): void {
     this.active = active;
+    this.publishedViewport = undefined;
     if (active) this.displayLoading(this.loading, this.progress);
-    if (active) { this.requestTerrain(); this.viewportChanged(false); }
+    if (active) { this.requestTerrain(); this.map.render(); }
     else {
       this.terrainViewport.moving();
     }
@@ -460,6 +465,17 @@ export class FlatMapView {
     if (grid?.bounds && grid.width && grid.height) this.terrainViewport.settled({
       bounds: grid.bounds, width: grid.width, height: grid.height, edges: false,
     });
+  }
+
+  private publishViewport(): void {
+    if (!this.active || this.map.getView().getAnimating() || this.map.getView().getInteracting()) return;
+    const viewport = this.viewport();
+    if (!viewport) return;
+    const key = JSON.stringify(viewport);
+    if (key === this.publishedViewport) return;
+    this.publishedViewport = key;
+    this.requestTerrain();
+    this.viewportChanged(false);
   }
 
   private async constrainZoom(signal: AbortSignal): Promise<void> {
