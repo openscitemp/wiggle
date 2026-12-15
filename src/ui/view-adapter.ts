@@ -17,12 +17,13 @@ export interface ViewCallbacks {
   select: (point: GeoPoint) => void;
   detailLimit: (view: "flat" | "globe", reached: boolean, resolution: number) => void;
   reportError: (view: UiState["view"], error: unknown) => void;
+  clearError?: (view: UiState["view"]) => void;
   refreshSources: () => void;
   viewportChanged: (view: "flat" | "globe", moving: boolean) => void;
 }
 
 export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
-  { select, detailLimit, reportError, refreshSources, viewportChanged }: ViewCallbacks,
+  { select, detailLimit, reportError, clearError, refreshSources, viewportChanged }: ViewCallbacks,
   factories: ViewFactories = createViewFactories()) {
   let disposed = false;
   const reportViewError = (view: UiState["view"], error: unknown): void => {
@@ -48,6 +49,7 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
     displayLoading: (loading, progress) => displayLoading(view, loading, progress),
     detailLimit: (reached, resolution) => { if (view !== "section") detailLimit(view, reached, resolution); },
     reportError: error => reportViewError(view, error),
+    clearError: () => { if (!disposed) clearError?.(view); },
     viewportChanged: moving => { if (view !== "section") viewportChanged(view, moving); },
   });
   const mounted: FieldRenderer[] = [];

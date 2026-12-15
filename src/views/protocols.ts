@@ -38,6 +38,7 @@ export interface RendererContext {
   displayLoading: (loading: boolean, progress?: DisplayProgress) => void;
   detailLimit: (reached: boolean, resolution: number) => void;
   reportError: (error: unknown) => void;
+  clearError: () => void;
   refreshSources: () => void;
   viewportChanged: (moving: boolean) => void;
 }

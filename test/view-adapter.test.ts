@@ -36,6 +36,18 @@ function harness() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+test("healthy renderer recovery uses a separate callback and disposed mounts cannot clear newer errors", () => {
+  const h = harness();
+  const clearError = vi.fn();
+  const views = mountViews(h.surfaces, h.terrain, { ...h.callbacks, clearError }, h.factories);
+  h.contexts[0].clearError();
+  assert.deepEqual(clearError.mock.calls, [["flat"]]);
+  assert.equal(vi.mocked(h.callbacks.reportError).mock.calls.length, 0);
+  views.dispose();
+  h.contexts[0].clearError();
+  assert.equal(clearError.mock.calls.length, 1);
+});
+
 test("registered factories receive the same model and route water, projections, navigation and shared layers", () => {
   const h = harness();
   const views = mountViews(h.surfaces, h.terrain, h.callbacks, h.factories);

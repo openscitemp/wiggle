@@ -100,7 +100,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
     return inspection?.reading ?? data.overviewReading(point);
   }
   function setViewError(view: ViewName, error: unknown): void {
-    if (views) status.setState(state => ({ errors: { ...state.errors, [view]: error === undefined ? undefined : message(error) } }));
+    if (views) status.setState(state => ({ errors: { ...state.errors, [view]: message(error) } }));
   }
   function syncProfile(view: ViewName): void {
     if (view !== "section") {
@@ -139,6 +139,7 @@ export function createTerrainController(data: TerrainData, ui: UiStore, queries:
           if (views) status.setState(state => ({ limits: { ...state.limits, [view]: { reached, resolution } } }));
         },
         reportError: setViewError,
+        clearError: view => { if (views) status.setState(state => ({ errors: { ...state.errors, [view]: undefined } })); },
         refreshSources,
         viewportChanged: (view, moving) => {
           if (views && ui.getState().view === view) status.setState({ viewport: moving ? undefined : views.viewport(view) });

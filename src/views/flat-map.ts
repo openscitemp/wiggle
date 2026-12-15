@@ -118,6 +118,7 @@ export class FlatMapView {
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
     private readonly displayLoading: (loading: boolean, progress?: DisplayProgress) => void = () => undefined,
     appearance: TerrainAppearanceProvider["flat"] = defaultTerrainAppearance.flat,
+    private readonly clearError: () => void = () => undefined,
   ) {
     const { width, height } = terrain.info;
     const styles = appearance(METERS_PER_DEGREE);
@@ -155,7 +156,7 @@ export class FlatMapView {
         this.publishSettledViewport();
       }
       if (state.phase === "error") this.reportError(state.error);
-      if (state.phase === "ready" || state.phase === "idle") this.reportError(undefined);
+      if (state.phase === "ready" || state.phase === "idle") this.clearError();
       this.setLoading(state.phase === "moving" || state.phase === "loading" || state.phase === "rendering",
         state.phase === "loading" ? { ready: state.percentage, total: 100 } : undefined);
     }, 150, signal => this.constrainZoom(signal));

@@ -61,6 +61,7 @@ export class GlobeView {
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
     private readonly displayLoading: (loading: boolean) => void = () => undefined,
     private readonly createAppearance: TerrainAppearanceProvider["globe"] = defaultTerrainAppearance.globe,
+    private readonly clearError: () => void = () => undefined,
   ) {
     this.minimumZoomResolution = terrain.overview.arcSeconds;
   }
@@ -519,6 +520,7 @@ export class GlobeView {
         scene.requestRender();
       }
       this.detailLimit(distance <= this.minimumZoomDistance * 1.01, match.resolutionArcSeconds);
+      this.clearError();
     } catch (error) {
       if (this.requests.isCurrent(request)) this.reportError(error);
     } finally {
