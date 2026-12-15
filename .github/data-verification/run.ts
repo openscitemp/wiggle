@@ -6,7 +6,7 @@ import { probeCurl } from "./curl.ts";
 import { verify } from "./verify.ts";
 
 const root = new URL("../../", import.meta.url);
-const source = await readFile(new URL("source-catalog.json", root));
+const source = await readFile(new URL("datasources/source-catalog.json", root));
 const catalog = parseCatalog(source.toString("utf8"));
 const sourceSha256 = createHash("sha256").update(source).digest("hex");
 const checks = catalogChecks(catalog);

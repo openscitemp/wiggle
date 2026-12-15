@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/deploy.yml
+      - .github/workflows/data.yml
       - .github/data-verification/**
       - datasources/**
       - package-lock.json
