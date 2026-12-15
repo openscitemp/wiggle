@@ -9,6 +9,8 @@
   },
   "devDependencies": {
     "d3-geo": "3.1.1",
+    "d3-selection": "3.0.0",
+    "d3-zoom": "3.0.0",
     "esbuild": "0.27.4",
     "playwright": "1.59.1",
     "three": "0.187.0"

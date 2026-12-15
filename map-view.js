@@ -1,9 +1,9 @@
 import {
-  geoEquirectangular, geoEqualEarth, Mesh, OrthographicCamera, PlaneGeometry,
-  Scene, Vector3, WebGLRenderer,
-} from "./vendor/rendering.min.js";
+  geoEquirectangular, geoEqualEarth, Mesh, OrthographicCamera, PlaneGeometry, pointer,
+  Scene, selectElement, Vector3, WebGLRenderer, zoom, zoomIdentity,
+} from "./vendor/rendering.min.js?v=2";
 import { ATLANTIC, wrapLongitude } from "./terrain.js";
-import { createTerrainMaterial, GLOBE_HEIGHT_SCALE } from "./terrain-material.js";
+import { createTerrainMaterial, GLOBE_HEIGHT_SCALE } from "./terrain-material.js?v=2";
 
 const RAD = Math.PI / 180;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -47,36 +47,41 @@ export class MapView {
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
     this.mode = "flat";
-    this.reset();
-    this.setProjection("equirectangular");
 
-    overlay.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
-      overlay.setPointerCapture(event.pointerId);
-      this.drag = { x: event.clientX, y: event.clientY, moved: false };
+    const viewport = window.visualViewport;
+    const browserZoomed = () => (viewport?.scale ?? 1) > 1.01;
+    const updateTouchAction = () => {
+      // A magnified page needs browser gestures to get back to normal size.
+      overlay.style.touchAction = browserZoomed() ? "auto" : "none";
+    };
+    viewport?.addEventListener("resize", updateTouchAction);
+    updateTouchAction();
+
+    const gestures = zoom().scaleExtent([1, 8]).clickDistance(3);
+    const defaultFilter = gestures.filter();
+    gestures.filter((event) => !browserZoomed() && defaultFilter(event));
+    let previous = zoomIdentity;
+    gestures.on("zoom", ({ transform }) => {
+      if (transform === previous) return;
+      const ratio = transform.k / previous.k;
+      // Convert D3's screen-space transform to the active camera's relative pan.
+      const dx = transform.x - ratio * previous.x + (ratio - 1) * overlay.clientWidth / 2;
+      const dy = transform.y - ratio * previous.y + (ratio - 1) * overlay.clientHeight / 2;
+      previous = transform;
+      this[this.mode].zoom = transform.k;
+      if (this.mode === "flat" && transform.k === 1) this.flat.x = this.flat.y = 0;
+      this.pan(dx, dy);
     });
-    overlay.addEventListener("pointermove", (event) => {
-      if (!event.isPrimary || !this.drag) return;
-      const dx = event.clientX - this.drag.x;
-      const dy = event.clientY - this.drag.y;
-      if (this.drag.moved || Math.hypot(dx, dy) > 3) {
-        this.drag = { x: event.clientX, y: event.clientY, moved: true };
-        this.pan(dx, dy);
-      }
+    const controls = selectElement(overlay).call(gestures);
+    this.zoom = (factor) => controls.call(gestures.scaleBy, factor);
+    this.syncZoom = () => {
+      previous = zoomIdentity.scale(this[this.mode].zoom);
+      controls.call(gestures.transform, previous);
+    };
+    overlay.addEventListener("click", (event) => {
+      const point = this.locationAt(...pointer(event, overlay));
+      if (point) this.select(point);
     });
-    overlay.addEventListener("pointerup", (event) => {
-      if (!event.isPrimary || !this.drag) return;
-      if (!this.drag.moved) {
-        const point = this.locationAt(event.offsetX, event.offsetY);
-        if (point) this.select(point);
-      }
-      this.drag = null;
-    });
-    overlay.addEventListener("lostpointercapture", () => { this.drag = null; });
-    overlay.addEventListener("wheel", (event) => {
-      event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.16 : 1 / 1.16);
-    }, { passive: false });
     overlay.addEventListener("keydown", (event) => {
       const movement = {
         ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30],
@@ -85,18 +90,14 @@ export class MapView {
       event.preventDefault();
       this.pan(...movement);
     });
+    this.reset();
+    this.setProjection("equirectangular");
   }
 
   reset() {
     this.flat = { x: 0, y: 0, zoom: 1 };
     this.globe = { longitude: -32, latitude: 19, zoom: 1 };
-    this.redraw();
-  }
-
-  zoom(factor) {
-    const view = this[this.mode];
-    view.zoom = clamp(view.zoom * factor, 1, 8);
-    if (this.mode === "flat" && this.flat.zoom === 1) this.flat.x = this.flat.y = 0;
+    this.syncZoom();
     this.redraw();
   }
 
@@ -140,7 +141,7 @@ export class MapView {
       this.globe.longitude = wrapLongitude(this.globe.longitude - dx * scale);
       this.globe.latitude = clamp(this.globe.latitude + dy * scale, -89.9, 89.9);
     } else if (this.flat.zoom > 1) {
-      const scale = (this.camera.top - this.camera.bottom) / this.height;
+      const scale = 2 * this.fitHeight / (this.height * this.flat.zoom);
       this.flat.x = clamp(this.flat.x - dx * scale, -0.99, 0.99);
       this.flat.y = clamp(this.flat.y + dy * scale, -0.49, 0.49);
     }
@@ -162,7 +163,10 @@ export class MapView {
       this.overlay.height = Math.round(height * deviceScale);
       this.canvas.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
     }
-    this.mode = mode;
+    if (mode !== this.mode) {
+      this.mode = mode;
+      this.syncZoom();
+    }
     this.waterLevel = waterLevel;
     const spherical = mode === "globe";
     this.mesh.geometry = spherical ? this.sphereGrid : this.flatGeometry;
@@ -170,10 +174,10 @@ export class MapView {
     this.material.uniforms.waterLevel.value = waterLevel;
 
     const aspect = width / height;
-    const fitHeight = spherical
+    this.fitHeight = spherical
       ? Math.max(1.14, 1.14 / aspect)
       : Math.max(this.flatHeight + 0.06, 1.07 / aspect);
-    const halfHeight = fitHeight / this[mode].zoom;
+    const halfHeight = this.fitHeight / this[mode].zoom;
     this.camera.left = -halfHeight * aspect;
     this.camera.right = halfHeight * aspect;
     this.camera.bottom = -halfHeight;

@@ -1,4 +1,4 @@
-import { MapView } from "./map-view.js";
+import { MapView } from "./map-view.js?v=2";
 import { SectionView } from "./section-view.js";
 import { ATLANTIC, Terrain } from "./terrain.js";
 

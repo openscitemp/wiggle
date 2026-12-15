@@ -213,17 +213,33 @@ try {
     }
     await gesture("touchEnd", 0);
   }
-  await pinch(30, 95);
-  await touch.waitForFunction(() => visualViewport.scale > 1.2, null, { timeout: 5000 });
-  await pinch(95, 25);
-  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
-
   async function inspectAtProbe() {
     await touch.touchscreen.tap(245, 422);
     await settled(touch);
     return touch.locator("#coordinates").textContent();
   }
+  for (const mode of ["Flat map", "Globe"]) {
+    await chooseView(touch, mode);
+    const beforePinch = await inspectAtProbe();
+    await pinch(30, 95);
+    await settled(touch);
+    assert.equal(await touch.locator("#coordinates").textContent(), beforePinch, "pinching does not select a point");
+    assert.notEqual(await inspectAtProbe(), beforePinch, `pinching zooms the ${mode}`);
+    assert.equal(await touch.evaluate(() => visualViewport.scale), 1);
+    await pinch(95, 25);
+    if (mode === "Flat map") assert.equal(await inspectAtProbe(), beforePinch, "pinch returns to the full world");
+  }
+
+  await chooseView(touch, "Flat map");
   const fitted = await inspectAtProbe();
+  await input.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.8 });
+  await touch.waitForFunction(
+    () => visualViewport.scale > 1.2 && document.querySelector("#map-overlay").style.touchAction === "auto",
+  );
+  await pinch(95, 25);
+  await touch.waitForFunction(() => Math.abs(visualViewport.scale - 1) < 0.01, null, { timeout: 5000 });
+  assert.equal(await inspectAtProbe(), fitted, "recovering page zoom leaves the map at the same scale");
+
   await touch.getByRole("button", { name: "Zoom in", exact: true }).tap();
   assert.notEqual(await inspectAtProbe(), fitted);
   await touch.getByRole("button", { name: "Fit map to view", exact: true }).tap();
@@ -238,7 +254,7 @@ try {
   const viewTools = await touch.locator(".view-tools").boundingBox();
   assert.ok(brand.x + brand.width <= viewTools.x, "the 16px projection selector fits on narrow phones");
   await touch.close();
-  console.log("Touch pinch can zoom the page back out, and Fit restores the map zoom.");
+  console.log("Pinch zooms the map and globe, and a magnified page can still pinch back out.");
 
   await page.setViewportSize({ width: 1360, height: 920 });
   let replacement = fixture({ longitude: -60, eastWestRadius: 8, northSouthRadius: 8 });

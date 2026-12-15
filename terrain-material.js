@@ -1,6 +1,6 @@
 import {
   DataTexture, FloatType, GLSL3, RedFormat, ShaderMaterial, Vector2,
-} from "./vendor/rendering.min.js";
+} from "./vendor/rendering.min.js?v=2";
 import { EARTH_RADIUS_M } from "./terrain.js";
 
 // Map and globe use the same cell-centred grid and interpolation as Terrain.elevationAt().

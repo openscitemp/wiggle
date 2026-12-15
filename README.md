@@ -31,4 +31,4 @@ To rebuild the grid from the GeoTIFF listed in the manifest, install Rasterio an
 python3 tools/prepare-terrain.py ETOPO_2022_v1_60s_N90W180_surface.tif
 ```
 
-The site ships a fixed local build of Three.js and D3 Geo so it can load from a static host in one origin. Rebuild that bundle with `npm run vendor` after installing the pinned development dependencies. Third-party licenses are in [vendor](vendor/).
+The site ships a fixed local build of Three.js, D3 Geo, and D3 Zoom so it can load from a static host in one origin. Rebuild that bundle with `npm run vendor` after installing the pinned development dependencies. Third-party licenses are in [vendor](vendor/).
