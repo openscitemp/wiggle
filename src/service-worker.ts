@@ -33,7 +33,8 @@ scope.addEventListener("fetch", event => {
 function requiresRevalidation(request: Request): boolean {
   const url = new URL(request.url);
   return url.origin === location.origin
-    && (request.mode === "navigate" || url.pathname.endsWith("/manifests/terrain.json"));
+    && (request.mode === "navigate" || url.pathname.endsWith("/data.js")
+      || (url.pathname.includes("/manifests/") && url.pathname.endsWith(".json")));
 }
 
 async function networkFirst(request: Request): Promise<Response> {
