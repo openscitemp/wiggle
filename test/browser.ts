@@ -531,8 +531,7 @@ async function terrainControls(): Promise<void> {
 async function checkAppShell(): Promise<void> {
   const buildLabel = page.locator("#status-bar .status-commit");
   const menu = page.locator("#widget-menu");
-  if (browserMode === "shell") await chooseView(page, "Globe");
-  await chooseView(page, "Flat map");
+  if (browserMode !== "shell") await chooseView(page, "Flat map");
   await chooseView(page, "Globe");
 
   await page.goBack();
@@ -560,36 +559,38 @@ async function checkAppShell(): Promise<void> {
   await page.getByRole("button", { name: "Collapse widgets" }).waitFor();
   await page.getByRole("spinbutton", { name: "Water level in metres" }).waitFor();
 
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const documentsBeforeReload = documentRequests;
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   await page.locator("#globe-surface canvas").first().waitFor();
   assert.equal(await page.getByRole("button", { name: "Globe", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
+  assert.ok(documentRequests > documentsBeforeReload, "Online navigation did not revalidate the application entry point.");
   assert.deepEqual(await page.evaluate(async () => {
     const first: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
     const second: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
     return [first, second];
   }), [1, 2], "Observation requests must bypass the service worker's persistent cache.");
-  // Globe restoration has been checked. Cache recovery can use the flat view.
-  await chooseView(page, "Flat map");
-  await page.reload();
-  await page.locator("#flat-map").waitFor();
+  // The installed worker has already cached the application root.
+  const cachedEntry = new URL(".", page.url());
   expectedOfflineFailure = true;
   await page.context().setOffline(true);
-  await page.reload();
+  await page.goto(cachedEntry.href);
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   await page.locator("#error").waitFor({ state: "visible" });
   await page.context().setOffline(false);
   expectedOfflineFailure = false;
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  await page.locator("#flat-map").waitFor();
 
+  await page.evaluate(async () => { await caches.open("wiggle-shell-check"); });
   const navigation = page.waitForEvent("framenavigated");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await menu.getByRole("button", { name: "Clear app cache" }).click();
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => caches.has("wiggle-shell-check")), false, "Clearing the app cache must delete existing Wiggle caches.");
   assert.deepEqual(errors, []);
 }
 
