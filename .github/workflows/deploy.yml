@@ -1,4 +1,4 @@
-name: Data accessibility
+name: Data Verification
 
 on:
   push:
@@ -10,17 +10,6 @@ on:
       - verify-catalog.ts
       - package.json
       - package-lock.json
-  pull_request:
-    paths:
-      - .github/workflows/deploy.yml
-      - access-probe.ts
-      - check-data-access.ts
-      - verify-catalog.ts
-      - package.json
-      - package-lock.json
-  schedule:
-    - cron: '17 * * * *'
-  workflow_dispatch:
 
 permissions:
   contents: read
