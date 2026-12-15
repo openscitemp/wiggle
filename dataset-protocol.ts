@@ -10,5 +10,5 @@ export type DecodeResult =
   | { readonly kind: "error"; readonly id: number; readonly message: string };
 
 export function supportsResource(resource: Resource): boolean {
-  return resource.kind === "file" && resource.formats.some(format => format === "geojson" || format === "geotiff");
+  return resource.kind === "file" && resource.formats.some(format => ["geojson", "geotiff", "netcdf"].includes(format));
 }

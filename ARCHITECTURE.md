@@ -7,14 +7,14 @@ The root page registers and mounts an empty visualization element. Its shadow DO
 | Module | Responsibilities |
 | --- | --- |
 | `catalog.ts`, `transport.ts` | Validate the checked-in catalog. Resolve model inputs by stable dataset ID. Read anonymous resources with byte limits and verify exact explicit ranges. |
-| `data.ts`, `dataset-*.ts`, `worker-driver.ts` | Select an installed dataset adapter. Decode COG and GeoTIFF through the established GeoTIFF library and parse GeoJSON feature collections. Transfer numeric raster buffers out of a bounded, cancellable worker. |
+| `data.ts`, `dataset-*.ts`, `worker-driver.ts` | Select an installed dataset adapter. Decode COG and GeoTIFF through the established GeoTIFF library and parse GeoJSON feature collections. Fieldglass decodes and warps NetCDF slices in WebAssembly. Transfer numeric raster buffers out of a bounded, cancellable worker. |
 | `scenario.ts` | Sequence model kernels with explicit dated forcing, contiguous intervals, cancellation, reset, and disposal. |
 | `layer-tree.ts`, `scene.ts` | Own layer hierarchy, inherited visibility, surface membership, ordering, and opacity. Resolve a bounded number of layer reads concurrently. Discard superseded frames and retain diagnostics for individual layers. |
 | `visualization.ts`, `map-renderer.ts` | Own the viewport, layout changes, and renderer lifecycle. Provide an optional OpenLayers map adapter for raster and feature overlays. Raster updates reuse the existing WebGL layer. |
 | `main.ts`, `service-worker.ts` | Load the empty element. Retire old application-only cache registrations at their existing Pages URL. |
 | `access-probe.ts`, `check-data-access.ts` | Verify the active catalog through curl with Chromium fallback. See `DATA.md`. |
 
-Model kernels are installable through `ScenarioSession`. The PDD and SNOW-17 source kernels, reference fixtures and supporting model code remain in Git at `2371134`. This build exposes their catalog definitions and runtime interface. The catalog includes formats beyond the current GeoTIFF and GeoJSON drivers. Consumers can install additional drivers and supply globe or section renderers through the same ports.
+Model kernels are installable through `ScenarioSession`. The PDD and SNOW-17 source kernels, reference fixtures and supporting model code remain in Git at `2371134`. This build exposes their catalog definitions and runtime interface. The catalog includes formats beyond the current GeoTIFF, NetCDF and GeoJSON drivers. Consumers can install additional drivers and supply globe or section renderers through the same ports.
 
 ## Inventory from the v1 checkpoint
 
@@ -31,6 +31,6 @@ The v1 source tree and test fixtures remain accessible through Git. The v2 modul
 
 ## Verification
 
-Run `npm test` to type-check and build the static Pages release. Chromium loads the built site from the project-relative base, verifies that the container makes no data requests on startup, reads a ranged TIFF through the worker, mounts the OpenLayers renderer, resizes the viewport, and checks that switching surfaces releases the renderer.
+Run `npm test` to type-check and build the static Pages release. Chromium loads the built site from the project-relative base, verifies that the container makes no data requests on startup, reads a ranged TIFF and a selected NetCDF time slice through the worker, mounts the OpenLayers renderer, resizes the viewport, and checks that switching surfaces releases the renderer.
 
-Astra's benchmark at `2bd3005` captures frame percentiles and verifies ongoing field updates. The corresponding architectural choice is to transfer raster buffers and reuse the GPU layer across frames. The integration test exercises those runtime boundaries. Sustained animation latency needs a separate timed benchmark on a representative renderer workload.
+Astra's benchmark at `2bd3005` captures frame percentiles and verifies ongoing field updates. The corresponding architectural choice is to transfer raster buffers and reuse the GPU layer across frames. The integration test exercises those runtime boundaries. Set `WIGGLE_ANIMATION_MS=60000` for a sustained 128 by 128 raster fixture. The check reports p95 and p99 frame intervals, long tasks and frame updates. It validates updates in both halves and applies Astra’s 35 ms p95 budget for a 60-second run. The fixture measures the local map rendering path. A comparison with v1 would require the same workload and browser setup.

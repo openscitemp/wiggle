@@ -70,6 +70,8 @@ export const directDriver: DatasetDriver = {
   read(resource, selection, signal) {
     signal.throwIfAborted();
     if (!supportsResource(resource)) throw new TypeError("Unsupported dataset resource.");
-    return resource.formats.includes("geotiff") ? readRaster(resource, selection, signal) : readFeatures(resource, selection, signal);
+    if (resource.formats.includes("geotiff")) return readRaster(resource, selection, signal);
+    if (resource.formats.includes("geojson")) return readFeatures(resource, selection, signal);
+    return import("./netcdf-driver.ts").then(({ readNetcdf }) => readNetcdf(resource, selection, signal));
   },
 };

@@ -104,6 +104,11 @@ void test("built Pages container stays empty until connected and reads a real TI
     return route.fulfill({ status: 206, body: Buffer.from(image).subarray(first, last + 1), contentType: "image/tiff",
       headers: { ...headers, "Content-Range": `bytes ${first}-${last}/${image.byteLength}` } });
   });
+  // A CDF-1 fixture has two time steps, each a constant 2 by 2 geographic field.
+  const netcdf = Buffer.from("Q0RGAQAAAAAAAAAKAAAAAwAAAAR0aW1lAAAAAgAAAANsYXQAAAAAAgAAAANsb24AAAAAAgAAAAAAAAAAAAAACwAAAAQAAAAEdGltZQAAAAEAAAAAAAAADAAAAAIAAAAEYXhpcwAAAAIAAAABVAAAAAAAAAV1bml0cwAAAAAAAAIAAAAVZGF5cyBzaW5jZSAyMDAwLTAxLTAxAAAAAAAABQAAAAgAAAGgAAAAA2xhdAAAAAABAAAAAQAAAAwAAAACAAAABGF4aXMAAAACAAAAAVkAAAAAAAAFdW5pdHMAAAAAAAACAAAADWRlZ3JlZXNfbm9ydGgAAAAAAAAFAAAACAAAAagAAAADbG9uAAAAAAEAAAACAAAADAAAAAIAAAAEYXhpcwAAAAIAAAABWAAAAAAAAAV1bml0cwAAAAAAAAIAAAAMZGVncmVlc19lYXN0AAAABQAAAAgAAAGwAAAABGhlYXQAAAADAAAAAAAAAAEAAAACAAAADAAAAAEAAAAFdW5pdHMAAAAAAAACAAAAAUMAAAAAAAAFAAAAIAAAAbgAAAAAP4AAAEJIAABCTAAAAAAAAD+AAABAAAAAQAAAAEAAAABAAAAAQMAAAEDAAABAwAAAQMAAAA==", "base64");
+  await context.route("https://data.example.test/heat.nc", route => route.fulfill({
+    body: netcdf, headers: { "Access-Control-Allow-Origin": "*" },
+  }));
   const page = await context.newPage();
   const requests: string[] = [];
   page.on("request", request => requests.push(new URL(request.url()).pathname));
@@ -130,9 +135,15 @@ void test("built Pages container stays empty until connected and reads a real TI
         kind: "file", url: "https://data.example.test/test.tiff", provider: "fixture",
         references: [], formats: ["geotiff"],
       }],
+    }, {
+      kind: "dataset", id: "heat", name: "Heat", categories: [["test"]], resources: [{
+        kind: "file", url: "https://data.example.test/heat.nc", provider: "fixture",
+        references: [], formats: ["netcdf"],
+      }],
     }] });
     const worker = createWorkerDriver();
     const runtime = new DataRuntime(catalog, [worker]);
+    container.addEventListener("fixture-done", () => { runtime.close(); worker.close(); }, { once: true });
     const frame = new Promise<Visualization.Frame>(resolve => {
       container.layerTree = new LayerTree([{ kind: "layer", id: "fixture",
         source: { kind: "dataset", id: "fixture", variable: "height" } }]);
@@ -147,25 +158,81 @@ void test("built Pages container stays empty until connected and reads a real TI
         }],
       ]));
     });
-    try {
-      const result = (await frame).layers[0];
-      if (result.status !== "ready") throw result.error;
-      if (result.data.kind !== "grid") throw Error("Expected the raster worker to return a grid.");
-      return { values: [...result.data.values], mask: [...result.data.mask], source: result.data.provenance[0].id };
-    } finally { runtime.close(); worker.close(); }
+    const result = (await frame).layers[0];
+    if (result.status !== "ready") throw result.error;
+    if (result.data.kind !== "grid") throw Error("Expected the raster worker to return a grid.");
+    const heat = await runtime.read("heat", {
+      variable: "heat", bounds: [-0.5, 49.5, 1.5, 51.5], shape: [2, 2], coordinates: { time: 1 },
+    }, new AbortController().signal);
+    if (heat.kind !== "grid") throw Error("Expected a warped NetCDF grid.");
+    return { values: [...result.data.values], mask: [...result.data.mask], source: result.data.provenance[0].id,
+      heat: [...heat.values], units: heat.units };
   });
   assert.ok(ranged > 0, "The fixture was opened through HTTP byte ranges.");
-  assert.deepEqual(output, { values: [1, 2, 3, 4], mask: [1, 1, 1, 1], source: "fixture" });
+  assert.deepEqual(output, { values: [1, 2, 3, 4], mask: [1, 1, 1, 1], source: "fixture", heat: [6, 6, 6, 6], units: "C" });
   await root.locator("[data-surface=map] canvas").first().waitFor({ state: "attached" });
+  const duration = Number(process.env.WIGGLE_ANIMATION_MS ?? 0);
+  if (duration > 0) {
+    const report = await page.evaluate(async ({ duration }) => {
+      const visUrl = "./visualization.js";
+      const mapUrl = "./map-renderer.js";
+      const { LayerTree }: typeof Visualization = await import(visUrl);
+      const { createMapRenderer }: typeof MapRenderer = await import(mapUrl);
+      const element = document.querySelector("wiggle-visualization") as Visualization.VisualizationContainer;
+      const frames: number[] = [];
+      const updates: number[] = [];
+      const longTasks: number[] = [];
+      const observer = new PerformanceObserver(entries => {
+        for (const entry of entries.getEntries()) longTasks.push(entry.duration);
+      });
+      observer.observe({ entryTypes: ["longtask"] });
+      const clock = performance.now();
+      let last = clock;
+      element.connect(async (_layer, selection) => {
+        const phase = Number(selection.coordinates?.time ?? 0);
+        const values = Float32Array.from({ length: 128 * 128 }, (_, index) => Math.sin(index / 256 + phase));
+        return { kind: "grid", crs: "EPSG:4326", bounds: [-180, -90, 180, 90],
+          shape: [128, 128], values, mask: new Uint8Array(values.length).fill(1), provenance: [] };
+      }, new Map([["map", target => {
+        target.style.cssText = "width:320px;height:180px";
+        const renderer = createMapRenderer(target);
+        return { present(frame) { renderer.present(frame); updates.push(performance.now() - clock); },
+          dispose() { renderer.dispose(); target.removeAttribute("style"); } };
+      }]]));
+      element.layerTree = new LayerTree([{ kind: "layer", id: "animated",
+        source: { kind: "dataset", id: "test", variable: "temperature" } }]);
+      await new Promise<void>(resolve => {
+        const tick = (now: DOMHighResTimeStamp) => {
+          frames.push(now - last);
+          last = now;
+          if (now - clock >= duration) resolve();
+          else {
+            if (updates.length < Math.floor((now - clock) / 125)) element.setViewport({ coordinates: { time: now / 125 } });
+            requestAnimationFrame(tick);
+          }
+        };
+        requestAnimationFrame(tick);
+      });
+      observer.disconnect();
+      const sorted = [...frames].sort((a, b) => a - b);
+      return { p95: sorted[Math.ceil(sorted.length * 0.95) - 1], p99: sorted[Math.ceil(sorted.length * 0.99) - 1],
+        frames: frames.length, updates: updates.length, longTasks: longTasks.length,
+        firstHalf: updates.some(value => value < duration / 2), secondHalf: updates.some(value => value >= duration / 2) };
+    }, { duration });
+    console.log(JSON.stringify({ duration, chromium: browser.version(), ...report }));
+    assert.ok(report.firstHalf && report.secondHalf, "Expected field updates in both halves of the animation run.");
+    if (duration >= 60_000) assert.ok(report.p95 <= 35, "Expected a p95 frame interval within Astra's 35 ms budget.");
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.querySelector("wiggle-visualization")?.shadowRoot?.querySelector("main")
     ?.getAttribute("data-layout") === "compact");
-  assert.equal(await root.locator("[data-surface=map][data-attached=yes]").count(), 1);
+  if (!duration) assert.equal(await root.locator("[data-surface=map][data-attached=yes]").count(), 1);
   assert.deepEqual(await viewport.locator("[data-surface]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-surface"))),
     ["map", "globe", "section"]);
   await page.evaluate(() => {
     const node = document.querySelector("wiggle-visualization") as Visualization.VisualizationContainer;
     node.surface = "globe";
+    node.dispatchEvent(new Event("fixture-done"));
   });
   assert.equal(await root.locator("[data-surface=map] canvas").count(), 0);
 });
