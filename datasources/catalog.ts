@@ -57,12 +57,6 @@ export async function readSubjectCatalogs() {
   return catalogs;
 }
 
-export async function readSourceCatalog(): Promise<Buffer> {
-  const catalogs = await readSubjectCatalogs();
-  const entries = catalogs.flatMap(({ catalog }) => catalog.entries);
-  return Buffer.from(formatCatalog(entries));
-}
-
 export function formatCatalog(entries: readonly Entry[]): string {
   return '{"version":2,"entries":[\n' + entries.map(entry => JSON.stringify(entry)).join(",\n") + "\n]}\n";
 }
