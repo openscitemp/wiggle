@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { chromium, type Page } from "playwright";
 import { build } from "vite";
 import type { visualizationCheck } from "./visualization-fixture.ts";
 
 declare global { interface Window { visualizationCheck: typeof visualizationCheck } }
 
+const mode = process.env.WIGGLE_VISUALIZATION_MODE ?? "all";
+if (mode !== "all" && mode !== "map-section" && mode !== "globe") throw new Error("Invalid visualization test mode.");
+const views: readonly ("flat" | "globe" | "section")[] = mode === "globe" ? ["globe"]
+  : mode === "map-section" ? ["flat", "section"] : ["flat", "globe", "section"];
+
 const root = new URL("..", import.meta.url).pathname;
+const cesiumRoot = resolve(root, "node_modules/cesium/Build/Cesium");
 const compiled = await build({ configFile: false, root, base: "./", logLevel: "warn", build: {
   write: false, target: "es2022", rollupOptions: { input: resolve(root, "test/visualization-fixture.ts") },
 } });
@@ -34,8 +40,10 @@ const server = createServer((request, response) => {
   const type = mime[path.split(".").at(-1) ?? ""] ?? "application/octet-stream";
   const file = files.get(path);
   if (file !== undefined) { response.writeHead(200, { "content-type": type }).end(file); return; }
-  if (!path.startsWith("vendor/cesium/") || path.includes("..")) { response.writeHead(404).end(); return; }
-  void readFile(resolve(root, "dist", path)).then(bytes => response.writeHead(200, { "content-type": type }).end(bytes))
+  const prefix = "vendor/cesium/";
+  const asset = resolve(cesiumRoot, path.slice(prefix.length));
+  if (!path.startsWith(prefix) || !asset.startsWith(cesiumRoot + sep)) { response.writeHead(404).end(); return; }
+  void readFile(asset).then(bytes => response.writeHead(200, { "content-type": type }).end(bytes))
     .catch(() => response.writeHead(404).end());
 });
 await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
@@ -75,7 +83,8 @@ try {
   const screenshots = new Map<string, Buffer>();
   for (const alternate of [false, true]) {
     await page.evaluate(alternate => window.visualizationCheck.mount(alternate), alternate);
-    for (const view of ["flat", "globe", "section"] as const) {
+    if (mode === "globe") await page.evaluate(() => window.visualizationCheck.show("flat"));
+    for (const view of views) {
       await page.evaluate(view => window.visualizationCheck.show(view), view);
       const screenshot = await page.screenshot();
       if (view !== "section") {
@@ -125,14 +134,15 @@ try {
   assert.deepEqual(result.errors, []);
   assert.deepEqual(errors, []);
   assert.equal(result.counts.flat, 1);
-  assert.equal(result.counts.globe, 1);
-  assert.ok(result.counts.draw > 0 && result.counts.materialUpdates > 0);
+  assert.ok(result.counts.draw > 0);
+  assert.equal(result.counts.globe, views.includes("globe") ? 1 : 0);
+  assert.equal(result.counts.materialUpdates > 0, views.includes("globe"));
   assert.equal(result.counts.disposed, 2);
-  assert.equal(result.counts.materialDisposed, 1);
-  assert.equal(result.counts.selected, 2);
+  assert.equal(result.counts.materialDisposed, views.includes("globe") ? 1 : 0);
+  assert.equal(result.counts.selected, views.includes("section") ? 2 : 0);
   assert.equal(result.remainingMaps, 0);
   assert.equal(result.remainingGlobes, 0);
-  process.stdout.write("Production renderer/terrain appearance swaps passed for flat map, globe, and section.\n");
+  process.stdout.write(`Production renderer/terrain appearance swaps passed for ${views.join(", ")}.\n`);
 } finally {
   await browser.close();
   await new Promise<void>(resolveClose => server.close(() => resolveClose()));

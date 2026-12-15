@@ -34,6 +34,10 @@ jobs:
             build: true
             browser-mode: app
             command: node test/browser.ts
+          - suite: shell
+            build: true
+            browser-mode: shell
+            command: node test/browser.ts
           - suite: terrain
             build: true
             browser-mode: terrain
@@ -46,8 +50,11 @@ jobs:
             build: true
             browser-mode: animation
             command: node test/browser.ts
-          - suite: visualization
-            build: true
+          - suite: visualization-map-section
+            visualization-mode: map-section
+            command: node test/visualization-browser.ts
+          - suite: visualization-globe
+            visualization-mode: globe
             command: node test/visualization-browser.ts
           - suite: datasets
             build: true
@@ -99,6 +106,7 @@ jobs:
         run: ${{ matrix.command }}
         env:
           WIGGLE_BROWSER_MODE: ${{ matrix.browser-mode }}
+          WIGGLE_VISUALIZATION_MODE: ${{ matrix.visualization-mode }}
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-pages-artifact@v5
         if: matrix.suite == 'browser'
