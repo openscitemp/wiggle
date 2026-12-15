@@ -202,7 +202,7 @@ export class TerrainDataset extends TerrainGrid implements TerrainModel {
   }
 
   sampleGrid(grid: ElevationGridQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {
-    return sampleCoverageGrid(this, grid, signal, progress);
+    return sampleCoverageGrid(this, grid, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]), progress);
   }
 
   async sample(query: ElevationQuery, signal?: AbortSignal, progress?: ProgressReporter): Promise<ElevationFrame> {

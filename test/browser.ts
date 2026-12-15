@@ -581,6 +581,9 @@ async function runBrowserChecks(): Promise<void> {
   await chooseView(page, "Flat map");
   assert.equal(await page.locator("#error").isHidden(), true);
   assert.match(await page.locator("#field-status").innerText(), /Expected Zarr/u);
+  // Establish the partial-window precondition independently of earlier navigation and scenario checks.
+  await page.getByRole("button", { name: "Zoom in", exact: true }).press("Enter");
+  await settled(page);
   await page.locator("#field-url").fill(`http://127.0.0.1:${address.port}/wiggle/test.zarr/`);
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/interpolation-aware window/u).waitFor();

@@ -129,10 +129,12 @@ export class FlatMapView {
       loader: () => terrain.heights,
     });
     this.relief = new WebGLTileLayer({
+      cacheSize: 2,
       source: overview,
       style: styles.overview,
     });
     this.detail = new WebGLTileLayer({
+      cacheSize: 2,
       visible: false,
       style: styles.detail,
     });
@@ -313,6 +315,7 @@ export class FlatMapView {
       const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
       const span = max - min || 1;
       const raster = new WebGLTileLayer({
+        cacheSize: 2,
         opacity: layer.style?.opacity ?? 0.72,
         source,
         style: { variables: { fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max },
