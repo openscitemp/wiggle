@@ -1,14 +1,23 @@
 {
-  "name": "wiggle-data",
+  "name": "wiggle",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "tsc",
-    "test:data-access": "node check-data-access.ts"
+    "test:data-access": "node check-data-access.ts",
+    "build": "vite build",
+    "test": "npm run check && npm run build && node --test *.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "playwright": "^1.66.0",
-    "typescript": "^6.0.3"
-  }
+    "typescript": "^6.0.3",
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "@fieldglass/wasm": "^0.6.2",
+    "geotiff": "^3.1.0-beta.0",
+    "ol": "^10.11.0"
+  },
+  "version": "2.0.0"
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { kinds, limits, origin, payloadError, probeCurl, type Probe } from "./access-probe.ts";
+import { kinds, limits, origin, payloadError, probeCurl, transientProbeError, type Probe } from "./access-probe.ts";
 import { probeKey, resourceProbes, verifiedEntries, type CandidateEntry } from "./verify-catalog.ts";
 
 const probePage = origin + "/wiggle/__data_access__/";
@@ -63,8 +63,7 @@ if (fallback.length) {
     await page.route(probePage, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto(probePage);
 
-    await visit(fallback, async ({ check, curlError }) => {
-      const { url, kind, labels } = check;
+    async function inBrowser({ url, kind }: Probe): Promise<string | undefined> {
       const reply = await page.evaluate(async ({ url, kind, limit }) => {
         try {
           const response = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20_000),
@@ -89,9 +88,19 @@ if (fallback.length) {
           return { error: String(error) };
         }
       }, { url, kind, limit: limits[kind] });
-      const error = reply.error ?? (kind === "json" && reply.bytes.length > limits.json
+      return reply.error ?? (kind === "json" && reply.bytes.length > limits.json
         ? "Provider JSON exceeded 1 MiB"
         : payloadError(kind, reply.status, reply.contentType, Uint8Array.from(reply.bytes)));
+    }
+
+    await visit(fallback, async ({ check, curlError }) => {
+      const { url, labels } = check;
+      let error = await inBrowser(check);
+      for (const delay of [1250, 4000]) {
+        if (!error || !transientProbeError(error)) break;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        error = await inBrowser(check);
+      }
       if (error) failures.push(`${[...labels].join(", ")} — ${url} — curl: ${curlError} — Chromium: ${error}`);
       else successes.add(probeKey(check));
     });

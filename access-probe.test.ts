@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { payloadError, responseHead } from "./access-probe.ts";
+import { payloadError, responseHead, transientProbeError } from "./access-probe.ts";
 
 void test("curl probe uses final response headers and preserves the first data bytes", () => {
   const response = Buffer.from([
@@ -24,4 +24,13 @@ void test("payload checks reject HTML, provider errors, and misleading range res
   assert.equal(payloadError("range", 206, "", tiff), undefined);
   assert.match(payloadError("range", 200, "", tiff) ?? "", /HTTP 200/u);
   assert.match(payloadError("range", 206, "", Buffer.concat([tiff, Buffer.from([0])])) ?? "", /Expected 16 bytes/u);
+});
+
+void test("verification retries transport and transient HTTP failures only", () => {
+  for (const message of ["HTTP 429", "HTTP 502", "TypeError: Failed to fetch", "TimeoutError: signal timed out"]) {
+    assert.equal(transientProbeError(message), true);
+  }
+  for (const message of ["HTTP 404", "Expected data, received HTML", "Missing TIFF header"]) {
+    assert.equal(transientProbeError(message), false);
+  }
 });

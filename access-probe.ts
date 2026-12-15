@@ -9,6 +9,10 @@ export const limits: Readonly<Record<ProbeKind, number>> = {
   file: 512, directory: 64 * 1024, json: 1024 * 1024, range: 16, tiff: 16,
 };
 
+export function transientProbeError(error: string): boolean {
+  return /(?:failed to fetch|timeout|timed out|connection|http (?:408|425|429|500|502|503|504)\b)/iu.test(error);
+}
+
 export function payloadError(kind: ProbeKind, status: number, contentType: string, body: Uint8Array): string | undefined {
   if (status < 200 || status >= 300 || kind === "range" && status !== 206) return "HTTP " + status;
   if (!body.length) return "Empty response";
