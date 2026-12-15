@@ -2,7 +2,7 @@ import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import type { GeoPoint } from "../domain/geo.ts";
 import { createViewFactories } from "../views/providers.ts";
-import type { FieldRenderer, RendererContext, ViewFactories } from "../views/protocols.ts";
+import type { DisplayProgress, FieldRenderer, RendererContext, ViewFactories } from "../views/protocols.ts";
 import { beginDisplayWork } from "./loading.ts";
 import { activeWaterLevel, landmarks, type UiState } from "./ui-url.ts";
 
@@ -34,14 +34,18 @@ export function mountViews(surfaces: ViewSurfaces, terrain: TerrainModel,
     displayWork?.finish();
     displayWork = undefined;
   };
-  const displayLoading = (view: UiState["view"], loading: boolean): void => {
+  const displayLoading = (view: UiState["view"], loading: boolean, progress?: DisplayProgress): void => {
     if (view !== latest?.state.view) return;
-    if (loading) displayWork ??= beginDisplayWork();
-    else finishDrawing();
+    if (!loading) {
+      finishDrawing();
+      return;
+    }
+    displayWork ??= beginDisplayWork();
+    displayWork.coverage(progress?.ready ?? 0, progress?.total ?? 0);
   };
   const context = (view: UiState["view"]): RendererContext => ({
     terrain, landmarks, select, refreshSources,
-    displayLoading: loading => displayLoading(view, loading),
+    displayLoading: (loading, progress) => displayLoading(view, loading, progress),
     detailLimit: (reached, resolution) => { if (view !== "section") detailLimit(view, reached, resolution); },
     reportError: error => reportViewError(view, error),
     viewportChanged: moving => { if (view !== "section") viewportChanged(view, moving); },

@@ -1,4 +1,5 @@
 import Feature from "ol/Feature.js";
+import DataTile from "ol/DataTile.js";
 import OlMap from "ol/Map.js";
 import View from "ol/View.js";
 import type { Extent } from "ol/extent.js";
@@ -21,6 +22,7 @@ import { ATLANTIC, WORLD, type Bounds, type GeoPoint } from "../domain/geo.ts";
 import type { TerrainModel } from "../data/protocols.ts";
 import { advectVector, vectorAt } from "../fields/coordinates.ts";
 import type { FieldLayer, FieldViewport } from "../fields/protocols.ts";
+import type { DisplayProgress } from "./protocols.ts";
 import { defaultTerrainAppearance, type TerrainAppearanceProvider } from "./terrain-appearance.ts";
 
 const GEOGRAPHIC = "EPSG:4326";
@@ -56,7 +58,94 @@ interface VectorParticle {
   longitude: number;
 }
 
-class DetailTileSource extends DataTileSource {
+const supersededTile = new DOMException("A finer view replaced this tile.", "AbortError");
+
+class DetailTileSource extends DataTileSource<DataTile> {
+  private readonly tiles = new Map<string, WeakRef<DataTile>>();
+  private readonly reads = new Map<string, { zoom: number; controller: AbortController }>();
+  private quiet?: PromiseWithResolvers<void>;
+  private quietTimer?: ReturnType<typeof setTimeout>;
+
+  override getTile(...args: Parameters<DataTileSource<DataTile>["getTile"]>): DataTile | null {
+    const tile = super.getTile(...args);
+    if (tile) {
+      this.tiles.set(tile.getKey(), new WeakRef(tile));
+      if (this.tiles.size > 2048) {
+        const oldest = this.tiles.keys().next().value;
+        if (oldest !== undefined) this.tiles.delete(oldest);
+      }
+    }
+    return tile;
+  }
+
+  moving(): void {
+    this.quiet ??= Promise.withResolvers<void>();
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => this.settled(), 250);
+  }
+
+  settled(): void {
+    clearTimeout(this.quietTimer);
+    this.quiet?.resolve();
+    this.quiet = undefined;
+  }
+
+  private async waitForView(signal: AbortSignal): Promise<void> {
+    while (this.quiet) {
+      signal.throwIfAborted();
+      const aborted = Promise.withResolvers<never>();
+      const abort = (): void => aborted.reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await Promise.race([this.quiet.promise, aborted.promise]);
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
+    }
+    signal.throwIfAborted();
+  }
+
+  async read<Value>(zoom: number, x: number, y: number, signal: AbortSignal,
+    fetchTile: (signal: AbortSignal) => Promise<Value>): Promise<Value> {
+    const key = `${this.getKey()}/${zoom},${x},${y}`;
+    const controller = new AbortController();
+    const read = { zoom, controller };
+    this.reads.set(key, read);
+    const lifetime = AbortSignal.any([signal, controller.signal]);
+    try {
+      await this.waitForView(lifetime);
+      return await fetchTile(lifetime);
+    } finally {
+      if (this.reads.get(key) === read) this.reads.delete(key);
+    }
+  }
+
+  progress(wanted: Record<string, boolean>, native: boolean): DisplayProgress | undefined {
+    let ready = 0;
+    let total = 0;
+    let finest = -1;
+    for (const key of Object.keys(wanted)) {
+      const tile = this.tiles.get(key)?.deref();
+      if (!tile) continue;
+      const [zoom] = tile.getTileCoord();
+      if (zoom < finest) continue;
+      if (zoom > finest) {
+        finest = zoom;
+        ready = 0;
+        total = 0;
+      }
+      const state: unknown = tile.getState();
+      if (state === TileState.LOADED || state === TileState.EMPTY) ready++;
+      total++;
+    }
+    if (native) {
+      for (const [key, { zoom, controller }] of this.reads) {
+        if (zoom < finest && !wanted[key]) controller.abort(supersededTile);
+      }
+    }
+    return total > 0 ? { ready, total } : undefined;
+  }
+
   invalidate(): void {
     this.setKey(String(this.getRevision() + 1));
   }
@@ -65,6 +154,7 @@ class DetailTileSource extends DataTileSource {
 export class FlatMapView {
   private active = false;
   private loading = false;
+  private progress?: DisplayProgress;
   private readonly annotations: VectorSource;
   private readonly detail: WebGLTileLayer;
   private readonly detailSource: DetailTileSource;
@@ -93,7 +183,7 @@ export class FlatMapView {
     private readonly reportError: (error: unknown) => void,
     private readonly refreshSources: () => void,
     private readonly viewportChanged: (moving: boolean) => void = () => undefined,
-    private readonly displayLoading: (loading: boolean) => void = () => undefined,
+    private readonly displayLoading: (loading: boolean, progress?: DisplayProgress) => void = () => undefined,
     appearance: TerrainAppearanceProvider["flat"] = defaultTerrainAppearance.flat,
   ) {
     const { width, height } = terrain.info;
@@ -128,16 +218,19 @@ export class FlatMapView {
         const [west, south, east, north] = tileGrid.getTileCoordExtent([zoom, x, y]) as Bounds;
         const step = tileGrid.getResolution(zoom);
         if (step === undefined) throw new Error("The terrain tile zoom is unsupported.");
-        // A tile can stay visible after a zoom. Its disposal signal owns the read.
-        const frame = await terrain.sampleGrid({
+        const frame = await this.detailSource.read(zoom, x, y, options.signal, signal => terrain.sampleGrid({
           bounds: [west - step, south - step, east + step, north + step],
           width: TILE_SIZE + 2, height: TILE_SIZE + 2, edges: false,
-        }, options.signal);
+        }, signal));
         return frame.values;
       },
     });
-    // An exhausted read leaves the overview visible rather than a perpetually incomplete tile.
-    detailSource.on("tileloaderror", ({ tile }) => tile.setState(TileState.EMPTY));
+    detailSource.on("tileloaderror", ({ tile }) => {
+      if (tile instanceof DataTile && tile.getError() === supersededTile) {
+        // Let the queue release this slot on ERROR before allowing a later view to requeue it.
+        queueMicrotask(() => { if (tile.getState() === TileState.ERROR) tile.setState(TileState.IDLE); });
+      } else tile.setState(TileState.EMPTY);
+    });
     this.detail = new WebGLTileLayer({
       source: detailSource,
       visible: false,
@@ -204,12 +297,14 @@ export class FlatMapView {
     this.map.on("postrender", event => {
       if (!event.frameState) return;
       const { layerStatesArray, wantedTiles } = event.frameState;
-      this.setLoading(layerStatesArray.some(({ layer }) => {
+      const progress = this.detailSource.progress(wantedTiles[getUid(this.detailSource)] ?? {}, this.projection === GEOGRAPHIC);
+      const loading = layerStatesArray.some(({ layer }) => {
         if (!(layer instanceof WebGLTileLayer)) return false;
         const source = layer.getRenderSource();
         if (!source || layer.getRenderer()?.renderComplete !== false) return false;
         return Object.hasOwn(wantedTiles, getUid(source));
-      }));
+      });
+      this.setLoading(loading, progress);
     });
     this.map.on("postrender", event => {
       if (!event.frameState || !layerContainer) return;
@@ -251,7 +346,7 @@ export class FlatMapView {
     const metersPerUnit = selectedProjection.getMetersPerUnit();
     if (metersPerUnit === undefined) throw new Error(`${projection} has no unit conversion.`);
     this.detail.updateStyleVariables({ metersPerUnit });
-    this.map.setView(new View({
+    const view = new View({
       projection,
       center: [0, 0],
       zoom: 0,
@@ -259,7 +354,9 @@ export class FlatMapView {
       enableRotation: false,
       extent,
       constrainOnlyCenter: true,
-    }));
+    });
+    view.on("change:resolution", () => { if (this.active) this.detailSource.moving(); });
+    this.map.setView(view);
     this.reset();
   }
 
@@ -402,15 +499,19 @@ export class FlatMapView {
 
   setActive(active: boolean): void {
     this.active = active;
-    if (active) this.displayLoading(this.loading);
+    if (active) this.displayLoading(this.loading, this.progress);
     if (active) this.requests.settled(() => { void this.constrainZoom(); this.viewportChanged(false); });
-    else this.requests.moving();
+    else {
+      this.requests.moving();
+      this.detailSource.settled();
+    }
   }
 
-  private setLoading(loading: boolean): void {
-    if (this.loading === loading) return;
+  private setLoading(loading: boolean, progress?: DisplayProgress): void {
+    if (this.loading === loading && this.progress?.ready === progress?.ready && this.progress?.total === progress?.total) return;
     this.loading = loading;
-    if (this.active) this.displayLoading(loading);
+    this.progress = progress;
+    if (this.active) this.displayLoading(loading, progress);
   }
 
   draw(waterLevel: number | undefined, selection: GeoPoint): void {

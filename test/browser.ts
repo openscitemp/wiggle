@@ -254,24 +254,32 @@ const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
 await page.addInitScript(() => {
   const post = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")?.value as typeof Worker.prototype.postMessage;
   let hold = false;
-  let tile: { worker: Worker; id: number } | undefined;
+  let tile: { worker: Worker; id: number; bounds: string; cancelled: boolean } | undefined;
   window.addEventListener("test-hold-detail", () => { hold = true; });
   Worker.prototype.postMessage = function (this: Worker, request: WorkerRequest, transfer?: Transferable[] | StructuredSerializeOptions): void {
     if (request.operation === "cancel" && this === tile?.worker && request.id === tile.id) {
+      tile.cancelled = true;
       document.documentElement.dataset.testDetail = "cancelled";
+      this.dispatchEvent(new MessageEvent("message", {
+        data: { id: request.id, ok: false, error: { code: "cancelled", message: "Fixture read cancelled." } },
+      }));
+      return;
     }
     if (hold && request.operation === "sampleGrid" && request.arguments[0].width === 130) {
       hold = false;
-      tile = { worker: this, id: request.id };
+      tile = { worker: this, id: request.id, bounds: JSON.stringify(request.arguments[0].bounds), cancelled: false };
       document.documentElement.dataset.testDetail = "waiting";
+      return;
+    }
+    if (request.operation === "sampleGrid" && this === tile?.worker && tile.cancelled
+      && JSON.stringify(request.arguments[0].bounds) === tile.bounds) {
+      tile = undefined;
       const receive = ({ data }: MessageEvent<WorkerResponse>): void => {
         if (data.id !== request.id || "progress" in data) return;
         document.documentElement.dataset.testDetail = data.ok ? "loaded" : "failed";
         this.removeEventListener("message", receive);
       };
       this.addEventListener("message", receive);
-      window.addEventListener("test-release-detail", () => { Reflect.apply(post, this, [request, transfer]); }, { once: true });
-      return;
     }
     Reflect.apply(post, this, [request, transfer]);
   };
@@ -329,17 +337,25 @@ try {
   const testDetail = page.locator("html");
   for (let step = 0; step < 15 && await testDetail.getAttribute("data-test-detail") === null; step++) {
     await zoomIn.click();
-    await settled(page);
+    await page.waitForTimeout(300);
   }
   await loading.waitFor({ state: "visible" });
   assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
-  await zoomIn.click();
-  await settled(page);
-  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
-  await page.getByRole("button", { name: "Fit map to view", exact: true }).click();
+  await page.waitForFunction(() => {
+    const progress = document.querySelector<HTMLProgressElement>("#loading-progress");
+    return progress?.hasAttribute("value") && progress.value > 0 && progress.value < 100;
+  });
+  const zoomOut = page.getByRole("button", { name: "Zoom out", exact: true });
+  for (let step = 0; step < 4; step++) {
+    await zoomIn.click();
+    await settled(page);
+  }
+  await page.locator('html[data-test-detail="cancelled"]').waitFor();
   await loading.waitFor({ state: "hidden" });
-  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
-  await page.evaluate(() => window.dispatchEvent(new Event("test-release-detail")));
+  for (let step = 0; step < 4; step++) {
+    await zoomOut.click();
+    await settled(page);
+  }
   await page.locator('html[data-test-detail="loaded"]').waitFor();
   await loading.waitFor({ state: "hidden" });
   for (let index = 0; index < 30; index++) {

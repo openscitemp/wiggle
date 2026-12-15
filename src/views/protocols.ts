@@ -26,11 +26,16 @@ export interface SectionRenderer extends FieldRenderer {
   setSamples(longitudes: Float64Array, heights: Float32Array): void;
 }
 
+export interface DisplayProgress {
+  ready: number;
+  total: number;
+}
+
 export interface RendererContext {
   terrain: TerrainModel;
   landmarks: GeoPoint[];
   select: (point: GeoPoint) => void;
-  displayLoading: (loading: boolean) => void;
+  displayLoading: (loading: boolean, progress?: DisplayProgress) => void;
   detailLimit: (reached: boolean, resolution: number) => void;
   reportError: (error: unknown) => void;
   refreshSources: () => void;

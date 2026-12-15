@@ -5,7 +5,8 @@ export interface LoadingStatus {
 
 export type LoadingEvent =
   | { id: number; type: "begin" | "finish" }
-  | { id: number; type: "progress"; percentage: number };
+  | { id: number; type: "progress"; percentage: number }
+  | { id: number; type: "coverage"; ready: number; total: number };
 
 export function observeDisplayWork(publish: (status: LoadingStatus) => void) {
   const pending = new Map<number, number | undefined>();
@@ -26,9 +27,12 @@ export function observeDisplayWork(publish: (status: LoadingStatus) => void) {
         if (!current.visible) timer = setTimeout(() => update(true), 180);
       }
       pending.set(event.id, undefined);
-    } else if (event.type === "progress") {
-      const { id, percentage } = event;
-      if (!pending.has(id) || !Number.isFinite(percentage) || percentage <= 0 || percentage >= 100) return;
+    } else if (event.type === "progress" || event.type === "coverage") {
+      const { id } = event;
+      const percentage = event.type === "coverage" && event.total > 0
+        ? Math.floor(100 * event.ready / event.total)
+        : event.type === "progress" ? event.percentage : undefined;
+      if (!pending.has(id) || (percentage !== undefined && (!Number.isFinite(percentage) || percentage < 0 || percentage >= 100))) return;
       pending.set(id, percentage);
     } else {
       if (!pending.delete(event.id)) return;

@@ -20,6 +20,9 @@ export function beginDisplayWork() {
     report(percentage: number): void {
       send({ id, type: "progress", percentage });
     },
+    coverage(ready: number, total: number): void {
+      send({ id, type: "coverage", ready, total });
+    },
     finish(this: void): void {
       send({ id, type: "finish" });
     },

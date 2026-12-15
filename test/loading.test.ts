@@ -24,6 +24,10 @@ void test("brief display work stays quiet and pending display work shows only me
   vi.advanceTimersByTime(100);
   receive({ id: 3, type: "begin" });
   assert.deepEqual(state, { visible: true, percentage: undefined });
+  receive({ id: 3, type: "coverage", ready: 0, total: 4 });
+  assert.equal(state.percentage, 0);
+  receive({ id: 3, type: "coverage", ready: 3, total: 4 });
+  assert.equal(state.percentage, 75);
   receive({ id: 3, type: "finish" });
   vi.advanceTimersByTime(500);
   assert.equal(state.visible, false);
