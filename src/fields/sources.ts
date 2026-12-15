@@ -24,7 +24,8 @@ export async function readBoundedResponse(
     return bytes;
   }
   const reader = response.body.getReader();
-  const buffer = Number.isSafeInteger(declared) && declared >= 0 && !response.headers.has("content-encoding")
+  // CORS can hide Content-Encoding while Content-Length still describes compressed bytes.
+  const buffer = response.type !== "cors" && Number.isSafeInteger(declared) && declared >= 0 && !response.headers.has("content-encoding")
     ? new Uint8Array(declared) : undefined;
   const chunks: Uint8Array[] = [];
   let length = 0;

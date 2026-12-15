@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "test": "npm run check && npm run lint && vitest run --dir test",
     "test:browser": "npm run build && node test/browser.ts && node test/visualization-browser.ts",
-    "test:sources": "tsx scripts/check-sources.ts"
+    "test:sources": "tsx scripts/check-sources.ts",
+    "test:catalog": "tsx scripts/check-source-catalog.ts"
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
