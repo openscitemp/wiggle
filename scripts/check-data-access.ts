@@ -16,7 +16,7 @@ const readJson = async (path: string): Promise<unknown> => JSON.parse(await read
 
 interface Check {
   url: string;
-  kind: "file" | "directory" | "json" | "range";
+  kind: "file" | "directory" | "json" | "range" | "tiff";
 }
 
 const checks = new Map<string, Check & { labels: Set<string> }>();
@@ -74,7 +74,7 @@ try {
     const [x, y] = source.probe;
     const assets = await clients(source.client, new URL(probePage)).assetsFor({ bounds: [x, y, x, y] });
     assert.ok(assets.length, "No probe asset");
-    for (const asset of assets) add(source.name, asset.href, source.adapter.wholeFile ? "file" : "range");
+    for (const asset of assets) add(source.name, asset.href, source.adapter.wholeFile ? "tiff" : "range");
   }));
   const failures = discovery.flatMap((result, index) => result.status === "fulfilled" ? [] : [
     `${[terrain.overview, ...terrain.sources][index].name} discovery: ${String(result.reason)}`,
@@ -86,7 +86,17 @@ try {
     }
   }
   add("NASA POWER climatology metadata", POWER_CLIMATOLOGY.catalogUrl, "json");
-  add("NASA POWER climatology service", POWER_CLIMATOLOGY.serviceUrl + "?f=json", "json");
+  add("NASA POWER climatology dimensions", POWER_CLIMATOLOGY.serviceUrl + "/multidimensionalInfo?f=json", "json");
+  for (const variableName of ["T2M", "PRECTOTCORR_SUM"]) {
+    const sample = new URL(POWER_CLIMATOLOGY.serviceUrl + "/exportImage");
+    sample.search = new URLSearchParams({
+      bbox: "0,50,1,51", bboxSR: "4326", imageSR: "4326", size: "1,1", adjustAspectRatio: "false",
+      f: "image", format: "tiff", pixelType: "F32",
+      mosaicRule: JSON.stringify({ multidimensionalDefinition: [{ variableName, dimensionName: "month", values: [1], isSlice: true }] }),
+      renderingRule: JSON.stringify({ rasterFunction: "None" }),
+    }).toString();
+    add(`NASA POWER climatology ${variableName}`, sample.href, "tiff");
+  }
 
   const pending = [...checks.values()];
   let cursor = 0;
@@ -121,6 +131,11 @@ try {
               body += decoder.decode();
             } finally { await reader.cancel(); }
             if (!length) return "Empty response";
+            if (kind === "tiff" || kind === "range") {
+              if (kind === "range" && length !== 16) return "Expected 16 bytes from the range request";
+              return ["II*\0", "II+\0", "MM\0*", "MM\0+"].some(header => body.startsWith(header))
+                ? undefined : "Missing TIFF header";
+            }
             if (kind === "directory") {
               return /<(?:title|h1)>\s*Index of\b/iu.test(body) && /<a\s[^>]*href=/iu.test(body)
                 ? undefined : "Expected a public directory listing";
