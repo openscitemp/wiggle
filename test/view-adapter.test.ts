@@ -111,3 +111,27 @@ test("a failing provider releases renderers mounted before it", () => {
   assert.equal(h.flat.dispose.mock.calls.length, 1);
   assert.equal(h.globe.dispose.mock.calls.length, 0);
 });
+
+test.each(["flat", "globe"] as const)("disposed %s focus rejection cannot report into a new mount", async view => {
+  const h = harness();
+  const pending = Promise.withResolvers<void>();
+  const previous = mountViews(h.surfaces, h.terrain, h.callbacks, {
+    ...h.factories, [view]: () => ({ ...h.flat, focus: () => pending.promise }),
+  });
+  const state = readUiState("");
+  previous.update(state, 125);
+  previous.focus(state.point);
+  previous.dispose();
+  const liveError = new Error("Live focus failed");
+  const current = mountViews(h.surfaces, h.terrain, h.callbacks, {
+    ...h.factories, [view]: () => ({ ...h.flat, focus: () => Promise.reject(liveError) }),
+  });
+  current.update(state, 125);
+  pending.reject(new Error("Old focus disposed"));
+  await Promise.resolve();
+  assert.deepEqual(vi.mocked(h.callbacks.reportError).mock.calls, []);
+  current.focus(state.point);
+  await Promise.resolve();
+  assert.deepEqual(vi.mocked(h.callbacks.reportError).mock.calls, [[view, liveError]]);
+  current.dispose();
+});
