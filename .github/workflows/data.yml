@@ -43,10 +43,7 @@ jobs:
       - run: npm run test:data-verification
       - run: npm run test:data-access
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && hashFiles('verified-catalog.json') != '' && hashFiles('verification-report.json') != '' }}
         with:
-          name: verified-catalog
+          name: catalog
           if-no-files-found: error
-          path: |
-            verified-catalog.json
-            verification-report.json
+          path: dist/catalog.json

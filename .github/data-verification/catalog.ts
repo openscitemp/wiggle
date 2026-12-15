@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
 import { limits, type Probe } from "./probe.ts";
 
 type Resource = {
@@ -59,6 +61,39 @@ export function parseCatalog(source: string): Catalog {
     }
   }
   return catalog as unknown as Catalog;
+}
+
+export async function loadCatalog(directory: URL): Promise<Catalog & { sourceSha256: string }> {
+  const files = (await readdir(directory, { withFileTypes: true }))
+    .filter(file => file.isFile() && file.name.endsWith(".json"))
+    .map(file => file.name)
+    .sort();
+  assert(files.length, `No catalog JSON files in ${directory.pathname}`);
+
+  const entries: Entry[] = [];
+  const owners = new Map<string, string>();
+  const sources: { name: string; sha256: string }[] = [];
+  for (const name of files) {
+    const source = await readFile(new URL(encodeURIComponent(name), directory));
+    let catalog: Catalog;
+    try {
+      catalog = parseCatalog(source.toString("utf8"));
+    } catch (cause) {
+      throw new Error(`Invalid catalog file ${name}`, { cause });
+    }
+    for (const entry of catalog.entries) {
+      const owner = owners.get(entry.id);
+      assert(!owner, `Duplicate catalog ID ${entry.id} in ${owner} and ${name}`);
+      owners.set(entry.id, name);
+      entries.push(entry);
+    }
+    sources.push({ name, sha256: createHash("sha256").update(source).digest("hex") });
+  }
+
+  const sourceSha256 = sources.length === 1
+    ? sources[0].sha256
+    : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+  return { version: 2, sourceSha256, entries };
 }
 
 function resourceProbes({ kind, url, probes }: Resource): readonly Probe[] {
