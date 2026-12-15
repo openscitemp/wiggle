@@ -13,6 +13,9 @@ concurrency:
 
 jobs:
   verify:
+    concurrency:
+      group: wiggle-data-access
+      cancel-in-progress: false
     outputs:
       revision: ${{ steps.source.outputs.revision }}
     runs-on: ubuntu-latest
