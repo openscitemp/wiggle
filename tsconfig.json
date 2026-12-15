@@ -1,11 +1,7 @@
 {
   "compilerOptions": {
-    "allowImportingTsExtensions": true,
-    "jsx": "react-jsx",
     "lib": ["ES2024", "DOM"],
-    "module": "ESNext",
-    "moduleDetection": "force",
-    "moduleResolution": "Bundler",
+    "module": "NodeNext",
     "noEmit": true,
     "skipLibCheck": true,
     "strict": true,
@@ -13,5 +9,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["eslint.config.ts", "src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "scripts/**/*.ts", "vite*.config.ts"]
+  "include": ["*.ts"]
 }
