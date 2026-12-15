@@ -255,7 +255,7 @@ async function chooseView(page: Page, name: string): Promise<void> {
   assert.equal(await button.getAttribute("aria-pressed"), "true");
 }
 
-async function scenarioControls(page: Page): Promise<void> {
+async function installScenarioFixtures(page: Page) {
   const context = page.context();
   const climateMonths: number[] = [];
   const climateRasters = new Map<string, Buffer>();
@@ -303,18 +303,27 @@ async function scenarioControls(page: Page): Promise<void> {
     }
     await route.fulfill({ body: raster, contentType: "image/tiff", headers: { "access-control-allow-origin": "*" } });
   });
+  await page.getByRole("form", { name: "Seasonal land snow", exact: true }).getByLabel(/^Target month/u).fill("1");
+  return { climateMonths, releaseClimate };
+}
+
+async function scenarioCommitWithClosePending(page: Page, form: Locator): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
+  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
+  await form.getByRole("status", { name: "Scenario status", exact: true }).getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+}
+
+async function scenarioControls(page: Page): Promise<void> {
+  const { climateMonths, releaseClimate } = await installScenarioFixtures(page);
   const form = page.getByRole("form", { name: "Seasonal land snow", exact: true });
   const status = form.getByRole("status", { name: "Scenario status", exact: true });
-  await form.getByLabel(/^Target month/u).fill("1");
   await form.getByRole("button", { name: "Run scenario", exact: true }).click();
   // Keep initialization pending until Playwright can click Cancel, even with local fixtures.
   try { await form.getByRole("button", { name: "Cancel run", exact: true }).click(); }
   finally { releaseClimate.resolve(); }
   await status.getByText("Stopped before the first committed step.", { exact: true }).waitFor();
-  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
-  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
-  await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
-  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+  await scenarioCommitWithClosePending(page, form);
   await form.getByRole("button", { name: "Cancel run", exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("test-release-scenario-close")));
   await status.getByText(/^Stopped · committed through/u).waitFor();
@@ -344,10 +353,12 @@ async function scenarioControls(page: Page): Promise<void> {
   await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
   await status.getByText("Scenario reset.", { exact: true }).waitFor();
   assert.equal(await form.getByLabel("Scenario output").count(), 0);
-  await page.evaluate(() => window.dispatchEvent(new Event("test-hold-scenario-close")));
-  await form.getByRole("button", { name: "Run scenario", exact: true }).click();
-  await status.getByText(/^Committed through/u).waitFor({ timeout: 60_000 });
-  await page.waitForFunction(() => document.documentElement.dataset.testScenarioClose === "waiting");
+}
+
+async function resetScenarioWhileClosing(page: Page): Promise<void> {
+  const form = page.getByRole("form", { name: "Seasonal land snow", exact: true });
+  const status = form.getByRole("status", { name: "Scenario status", exact: true });
+  await scenarioCommitWithClosePending(page, form);
   await form.getByRole("button", { name: "Reset scenario", exact: true }).click();
   await status.getByText("Scenario reset.", { exact: true }).waitFor();
   await form.getByRole("button", { name: "Cancel run", exact: true }).click();
@@ -365,8 +376,7 @@ const address = server.address() as AddressInfo;
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH
   ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
   : undefined);
-const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
-await page.addInitScript(() => {
+function interceptFixtureRequests(): void {
   const post = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")?.value as typeof Worker.prototype.postMessage;
   let hold = false;
   let holdScenarioClose = false;
@@ -408,17 +418,33 @@ await page.addInitScript(() => {
     }
     Reflect.apply(post, this, [request, transfer]);
   };
-});
+}
 const errors: string[] = [];
 let expectedOfflineFailure = false;
-page.on("pageerror", error => errors.push(error.message));
-page.on("requestfailed", request => {
-  const failure = request.failure()?.errorText;
-  if (!expectedOfflineFailure && failure !== "net::ERR_ABORTED") errors.push(`${request.method()} ${request.url()} ${failure ?? "failed"}`);
-});
-page.on("console", message => {
-  if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
-});
+async function createTestPage(): Promise<Page> {
+  const testPage = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
+  await testPage.addInitScript(interceptFixtureRequests);
+  testPage.on("pageerror", error => errors.push(error.message));
+  testPage.on("requestfailed", request => {
+    const failure = request.failure()?.errorText;
+    if (!expectedOfflineFailure && failure !== "net::ERR_ABORTED") errors.push(`${request.method()} ${request.url()} ${failure ?? "failed"}`);
+  });
+  testPage.on("console", message => {
+    if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
+  });
+  return testPage;
+}
+const page = await createTestPage();
+
+async function checkResetInSeparatePage(url: URL): Promise<void> {
+  const resetPage = await createTestPage();
+  try {
+    await resetPage.goto(url.href);
+    const { releaseClimate } = await installScenarioFixtures(resetPage);
+    releaseClimate.resolve();
+    await resetScenarioWhileClosing(resetPage);
+  } finally { await resetPage.close(); }
+}
 
 async function zoomBurst(button: Locator, count: number): Promise<void> {
   await button.evaluate((element, steps) => {
@@ -594,7 +620,7 @@ async function runBrowserChecks(): Promise<void> {
   }
   if (["all", "functional", "scenarios"].includes(browserMode)) await scenarioWorker(page);
   if (browserMode === "scenarios") {
-    await scenarioControls(page);
+    await Promise.all([scenarioControls(page), checkResetInSeparatePage(url)]);
     assert.deepEqual(errors, []);
     return;
   }
@@ -616,6 +642,7 @@ async function runBrowserChecks(): Promise<void> {
     await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
     await page.keyboard.press("Escape");
     await scenarioControls(page);
+    await resetScenarioWhileClosing(page);
   }
   await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
