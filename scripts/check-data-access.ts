@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { parseDatasetIndex, parseDatasets } from "../src/data/dataset-manifest.ts";
 import { parseManifest } from "../src/data/manifest.ts";
+import { parseObservationManifest } from "../src/data/observations.ts";
+import { parseSourceCatalog } from "../src/data/source-catalog.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
 import { POWER_CLIMATOLOGY } from "../src/data/scientific-catalog.ts";
 import { scenarioProfiles } from "../src/scenarios/profiles.ts";
@@ -9,7 +12,7 @@ import { scenarioProfiles } from "../src/scenarios/profiles.ts";
 const origin = "https://openscitemp.github.io";
 const probePage = origin + "/wiggle/__data_access__/";
 const manifests = new URL("../manifests/", import.meta.url);
-const readJson = async (path: string) => JSON.parse(await readFile(new URL(path, manifests), "utf8"));
+const readJson = async (path: string): Promise<unknown> => JSON.parse(await readFile(new URL(path, manifests), "utf8"));
 
 interface Check {
   url: string;
@@ -25,15 +28,15 @@ function add(label: string, url: string, kind: Check["kind"]): void {
   else checks.set(key, { url, kind, labels: new Set([label]) });
 }
 
-const datasets = await readJson("datasets/index.json");
+const datasets = parseDatasetIndex(await readJson("datasets/index.json"));
 const catalogIds = new Set<string>();
 for (const category of datasets.categories) {
-  const { datasets: entries } = await readJson("datasets/" + category.url);
+  const entries = parseDatasets(await readJson("datasets/" + category.url));
   assert.equal(entries.length, category.dataset_count, category.id);
   for (const dataset of entries) {
     assert.ok(!catalogIds.has(dataset.id), "Duplicate dataset " + dataset.id);
     catalogIds.add(dataset.id);
-    const downloads = dataset.source_locations.flatMap((source: { downloads: Check[] }) => source.downloads);
+    const downloads = dataset.source_locations.flatMap(source => source.downloads);
     assert.ok(downloads.length, "No public endpoint for " + dataset.id);
     for (const asset of downloads) {
       assert.ok(asset.kind === "file" || asset.kind === "directory", dataset.id);
@@ -42,10 +45,10 @@ for (const category of datasets.categories) {
   }
 }
 assert.equal(catalogIds.size, datasets.dataset_count);
-for (const path of ["observations.json", "sources.json"]) {
-  const { sources } = await readJson(path);
-  assert.ok(sources.length, path);
-  for (const source of sources) add(source.id, source.url, "file");
+const observations = parseObservationManifest(await readJson("observations.json"));
+const sources = parseSourceCatalog(await readJson("sources.json"));
+for (const source of [...observations.sources, ...sources.sources]) {
+  add(source.id, source.url, "file");
 }
 
 const terrain = parseManifest(await readJson("terrain.json"));
@@ -62,7 +65,7 @@ try {
     const result = await page.evaluate(async (url) => {
       const response = await fetch(url, { signal: AbortSignal.timeout(25_000), credentials: "omit", cache: "no-store" });
       return { status: response.status, body: await response.text() };
-    }, String(input));
+    }, input instanceof Request ? input.url : input.toString());
     signal?.throwIfAborted();
     return new Response(result.body, { status: result.status });
   };
@@ -122,7 +125,11 @@ try {
               return /<(?:title|h1)>\s*Index of\b/iu.test(body) && /<a\s[^>]*href=/iu.test(body)
                 ? undefined : "Expected a public directory listing";
             }
-            if (kind === "json") return JSON.parse(body).error ? "Provider returned an error document" : undefined;
+            if (kind === "json") {
+              const metadata: unknown = JSON.parse(body);
+              return !metadata || typeof metadata !== "object" || "error" in metadata
+                ? "Expected provider metadata" : undefined;
+            }
             if (/^\s*<(?:!doctype html|html\b)/iu.test(body) || response.headers.get("content-type")?.includes("text/html")) {
               return "Expected data, received HTML";
             }
