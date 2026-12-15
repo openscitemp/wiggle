@@ -27,6 +27,8 @@ void test("architecture lint allows contracts and rejects decoder-to-renderer co
     + "export type Forbidden = Snow17;\n", controls)).some(message => message.includes("shared field batches")));
   assert.ok((await violations('import type { PddSnow } from "../scenarios/pdd.ts";\n'
     + "export type Forbidden = PddSnow;\n", controls)).some(message => message.includes("shared field batches")));
+  assert.ok((await violations('import type { ImageServiceDataset } from "../fields/image-service.ts";\n'
+    + "export type Forbidden = ImageServiceDataset;\n", controls)).some(message => message.includes("shared field batches")));
 
   const decoder = "test/architecture-fixtures/src/fields/fieldglass.ts";
   assert.deepEqual(await violations(`import type { FieldDataset } from "../../../../src/fields/protocols.ts";\n`

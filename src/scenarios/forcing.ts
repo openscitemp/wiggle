@@ -1,16 +1,22 @@
-import { FieldError, type FieldMetadata, type FieldSelection, type OpenFieldResult, type ScalarTile,
+import { FieldError, type FieldMetadata, type FieldSelection, type FieldSource, type OpenFieldResult, type ScalarTile,
   type ScientificFieldService } from "../fields/protocols.ts";
 import { scenarioInterval, utcHour } from "./calendar.ts";
 import type { ScenarioDefinition, ScenarioForcingMetadata, ScenarioInput, ScenarioStep } from "./protocols.ts";
 
 export function inputProvenance(input: ScenarioInput): FieldMetadata["provenance"] {
-  return "field" in input ? input.field.metadata.provenance : input.forcing.frames.map(frame => ({
-    id: frame.source.url, label: frame.source.url, url: frame.source.url,
+  if ("field" in input) return input.field.metadata.provenance;
+  return [...new Map(input.forcing.frames.map(frame => [sourceKey(frame.source), frame.source])).values()].map(source => ({
+    id: sourceKey(source), label: source.kind === "url" ? source.url : source.id,
+    url: source.kind === "url" ? source.url : undefined,
   }));
 }
 
+function sourceKey(source?: Exclude<FieldSource, { kind: "file" }>): string {
+  return source === undefined ? "" : source.kind === "url" ? source.url : `provider:${source.id}`;
+}
+
 export class ScenarioForcingProvider {
-  private owned?: { url: string; field: OpenFieldResult };
+  private owned?: { key: string; field: OpenFieldResult };
 
   constructor(private readonly fields: ScientificFieldService, private readonly definition: ScenarioDefinition) {
     if (Object.keys(definition.inputs).length > 16) throw new FieldError("size-limit", "A scenario supports at most 16 forcing inputs.");
@@ -24,6 +30,12 @@ export class ScenarioForcingProvider {
         throw new FieldError("size-limit", "A forcing series requires 1 to 512 explicit frames.");
       }
       for (const frame of forcing.frames) {
+        if (frame.source.kind === "provider") {
+          if (typeof frame.source.id !== "string" || !/^[a-zA-Z0-9._-]{1,128}$/u.test(frame.source.id)) {
+            throw new FieldError("invalid-request", "A forcing frame needs a valid registered provider identifier.");
+          }
+          continue;
+        }
         let url: URL;
         try { url = new URL(frame.source.url); }
         catch { throw new FieldError("invalid-request", "A forcing frame needs a public HTTP(S) source URL."); }
@@ -71,8 +83,8 @@ export class ScenarioForcingProvider {
         temporal: { calendar: forcing.calendar, kind: forcing.kind, start, end,
           ...(forcing.kind === "climatology" ? { period: forcing.period } : {}) } };
     });
-    // Keep reads for the same file together while retaining at most one owned source handle.
-    resolved.sort((first, second) => (first.source?.url ?? "").localeCompare(second.source?.url ?? ""));
+    // Keep reads for the same dataset together while retaining at most one owned source handle.
+    resolved.sort((first, second) => sourceKey(first.source).localeCompare(sourceKey(second.source)));
     const inputs: Record<string, ScalarTile> = {};
     const metadata: Record<string, ScenarioForcingMetadata> = {};
     try {
@@ -80,10 +92,10 @@ export class ScenarioForcingProvider {
         signal.throwIfAborted();
         let field = item.field;
         if (!field && item.source) {
-          if (this.owned?.url !== item.source.url) {
+          if (this.owned?.key !== sourceKey(item.source)) {
             await this.close();
             field = await this.fields.open(item.source, signal);
-            this.owned = { url: item.source.url, field };
+            this.owned = { key: sourceKey(item.source), field };
             signal.throwIfAborted();
           } else field = this.owned.field;
         }

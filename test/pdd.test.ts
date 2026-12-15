@@ -33,7 +33,7 @@ function value(outputs: Awaited<ReturnType<PddSnow["advance"]>>["outputs"], id: 
 }
 const signal = new AbortController().signal;
 
-void test("monthly PDD matches independent PyPDD routines for 108 calendar intervals and conserves water", async () => {
+void test("monthly PDD matches independent PyPDD routines for 120 calendar intervals and conserves water", async () => {
   for (const fixture of reference.cases) {
     const config = { ...definition(), parameters: fixture.parameters };
     const model = new PddSnow(new WebAssembly.Instance(compiled), config);
@@ -81,6 +81,20 @@ void test("monthly PDD integrates rates using real calendar days, including leap
     assert.equal(result.date, `${year}-03-01T00:00:00Z`);
     model.close();
   }
+});
+
+void test("surface geopotential uses explicit gravity conversion, never a units override", async () => {
+  const config = definition();
+  const outputs: number[] = [];
+  for (const units of ["m", "m2 s-2", "m+2 s-2"]) {
+    const model = new PddSnow(new WebAssembly.Instance(compiled), config);
+    const input = forcing(config, -1, 80, 1500, units === "m" ? 500 : 500 * 9.80665);
+    input.reference_elevation.units = units;
+    const result = await model.advance(input, { date: "2026-01-01T00:00:00Z", months: 1 }, signal);
+    outputs.push(value(result.outputs, "swe"));
+    model.close();
+  }
+  assert.ok(outputs.every(amount => Math.abs(amount - outputs[0]) < 0.0001));
 });
 
 void test("PDD masks, reset, invalid inputs and cancelled steps preserve the committed state", async () => {

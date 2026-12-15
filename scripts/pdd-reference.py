@@ -28,6 +28,7 @@ for name, temp, elevation, reference_elevation, sigma, year in [
         ("mountain", temperatures, 2500, 500, 3.5, 2026),
         ("below_reference", temperatures, -100, 500, 3.5, 2026),
         ("zero_variability", temperatures, 500, 500, 0, 2026),
+        ("published_sigma5", temperatures, 500, 500, 5, 2026),
         ("leap_year", temperatures, 500, 500, 3.5, 2024),
         ("extremes", [-90, -60, -30, -10, -1, 0, 1, 2, 10, 60, -5, 5], 0, 0, 0.1, 2026)]:
     p = dict(parameters, temperature_stddev=sigma)

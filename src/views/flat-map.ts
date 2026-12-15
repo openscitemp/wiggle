@@ -176,7 +176,7 @@ export class FlatMapView {
     this.setProjection("equirectangular");
     this.map.on("change:size", () => {
       const resolution = this.map.getView().getResolution();
-      if (resolution !== undefined && resolution >= this.fitResolution) this.reset();
+      if (resolution !== undefined && (!Number.isFinite(this.fitResolution) || resolution >= this.fitResolution)) this.reset();
     });
     this.map.on("movestart", () => {
       this.requests.moving();
@@ -269,6 +269,7 @@ export class FlatMapView {
     const priorBatch = previous?.batch;
     const raster = this.fieldRasters.get(layer.id);
     const continuingScalar = batch?.kind === "scalar" && priorBatch?.kind === "scalar" && raster !== undefined
+      && layer.style?.colors === previous?.style?.colors && layer.style?.interpolation === previous?.style?.interpolation
       && batch.width === priorBatch.width && batch.height === priorBatch.height
       && batch.bounds.every((coordinate, index) => coordinate === priorBatch.bounds[index]);
     if (!batch) {
@@ -277,9 +278,10 @@ export class FlatMapView {
     } else {
       this.fields.set(layer.id, layer);
       if (continuingScalar) {
-        const span = batch.max - batch.min || 1;
+        const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
+        const span = max - min || 1;
         raster.setOpacity(layer.style?.opacity ?? 0.72);
-        raster.updateStyleVariables({ fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max });
+        raster.updateStyleVariables({ fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max });
         raster.getSource()?.clear();
       } else {
         this.removeFieldArtifacts(layer.id);
@@ -298,23 +300,32 @@ export class FlatMapView {
       const source = new DataTileSource({
         projection: GEOGRAPHIC,
         tileSize: [batch.width, batch.height],
-        bandCount: 1,
+        bandCount: 2,
         interpolate: layer.style?.interpolation !== "nearest",
         wrapX: false,
         tileGrid: new TileGrid({ extent: batch.bounds, resolutions: [(batch.bounds[2] - batch.bounds[0]) / batch.width],
           tileSize: [batch.width, batch.width * (batch.bounds[3] - batch.bounds[1]) / (batch.bounds[2] - batch.bounds[0])] }),
         loader: () => {
           const current = this.fields.get(layer.id)?.batch;
-          return current?.kind === "scalar" ? current.values : batch.values;
+          const tile = current?.kind === "scalar" ? current : batch;
+          const data = new Float32Array(tile.values.length * 2);
+          for (let index = 0; index < tile.values.length; index++) {
+            if (tile.mask[index] !== 1 || !Number.isFinite(tile.values[index])) continue;
+            data[index * 2] = tile.values[index];
+            data[index * 2 + 1] = 1;
+          }
+          return data;
         },
       });
-      const span = batch.max - batch.min || 1;
+      const [min, max] = layer.style?.colorRange ?? [batch.min, batch.max];
+      const span = max - min || 1;
       const raster = new WebGLTileLayer({
         opacity: layer.style?.opacity ?? 0.72,
         source,
-        style: { variables: { fieldMin: batch.min, fieldMid: batch.min + span * 0.5, fieldMax: batch.max },
-          color: ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], colors[0],
-            ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]] },
+        style: { variables: { fieldMin: min, fieldMid: min + span * 0.5, fieldMax: max },
+          color: ["case", ["==", ["band", 2], 1],
+            ["interpolate", ["linear"], ["band", 1], ["var", "fieldMin"], colors[0],
+              ["var", "fieldMid"], colors[1], ["var", "fieldMax"], colors[2]], "#00000000"] },
       });
       this.fieldRasters.set(layer.id, raster);
       this.map.addLayer(raster);

@@ -24,7 +24,7 @@ export type ScenarioStep = StepSelection & ({ hours: number; months?: never } | 
 
 interface ForcingFrame {
   selection: FieldSelection;
-  source: Extract<FieldSource, { kind: "url" }>;
+  source: Exclude<FieldSource, { kind: "file" }>;
 }
 
 export type ScenarioForcing = { calendar: "gregorian" } & (

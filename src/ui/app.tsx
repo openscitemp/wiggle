@@ -195,7 +195,7 @@ function WidgetDock({ data, store, controller }: { data: TerrainData; store: UiS
   }, [compact, empty]);
   const contents: Record<WidgetName, ReactNode> = {
     water: <WaterControls store={store} bounds={data.bounds} />,
-    field: <ScientificLayers service={data.fields} controller={controller} view={state.view} />,
+    field: <ScientificLayers service={data.fields} scenarios={data.scenarios} controller={controller} view={state.view} />,
     inspect: <Inspector data={data} store={store} controller={controller} />,
     projection: <>
       <label htmlFor="projection" className="sr-only">Flat map projection</label>

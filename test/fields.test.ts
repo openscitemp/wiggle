@@ -277,6 +277,16 @@ void test("generic scalar layers can be inspected without source-specific branch
   assert.equal(scalarAt(tile, 11, 0), undefined);
 });
 
+void test("native inspection of a periodic model raster agrees at both representations of the date line", () => {
+  const tile: ScalarTile = { bounds: [-180, -90, 180, 90], generation: 1, kind: "scalar", width: 4, height: 2,
+    values: Float32Array.of(1, 2, 3, 4, 5, 6, 7, 8), mask: new Uint8Array(8).fill(1), min: 1, max: 8,
+    topology: rasterTopology([-180, -90, 180, 90], 4, 2) };
+  assert.equal(scalarAt(tile, -180, 45), 1);
+  assert.equal(scalarAt(tile, 180, 45), 1);
+  assert.equal(scalarAt(tile, 180, -90), 5);
+  assert.equal(scalarAt(tile, -180, -90), 5);
+});
+
 void test("viewport reads preserve display detail, split the date line and bound allocations", () => {
   const [request] = viewportRequests({ bounds: [[-10, 30, 10, 40]], height: 900, width: 1600 });
   assert.deepEqual(request, { bounds: [-10, 30, 10, 40], height: 900, width: 1600 });

@@ -7,6 +7,9 @@ import { beginDisplayWork } from "./loading.ts";
 import { axisText, fieldRequest, nativeSize, openLayer, sharedScalarRange, sliceAxes, type FieldControls } from "./scientific-layer.ts";
 import type { TerrainController } from "./terrain-controller.ts";
 import type { ViewName } from "./ui-url.ts";
+import type { ScenarioService } from "../scenarios/protocols.ts";
+import { scenarioProfiles } from "../scenarios/profiles.ts";
+import { ScenarioControls } from "./scenario-controls.tsx";
 
 interface Props {
   controller: TerrainController;
@@ -180,9 +183,10 @@ function Layer({ id, ...props }: Props & { id: string }) {
   </div>;
 }
 
-export function ScientificLayers(props: Props) {
+export function ScientificLayers({ scenarios, ...props }: Props & { scenarios: ScenarioService }) {
   const [count, setCount] = useState(1);
   return <>
+    {scenarioProfiles.map(profile => <ScenarioControls key={profile.id} {...props} fields={props.service} profile={profile} scenarios={scenarios} />)}
     {["field", "field-2", "field-3"].slice(0, count).map(id => <Layer {...props} key={id} id={id} />)}
     {count < 3 && <Button onClick={() => setCount(count + 1)}>Add layer</Button>}
   </>;

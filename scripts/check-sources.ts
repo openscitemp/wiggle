@@ -6,10 +6,13 @@ import type { RasterSourceDefinition } from "../src/data/protocols.ts";
 import { createRasterAdapter } from "../src/data/geotiff-adapter.ts";
 import { createSourceClientFactory } from "../src/data/source-clients.ts";
 import { openField } from "../src/fields/open.ts";
-import { MAX_LOCAL_FILE_BYTES } from "../src/fields/protocols.ts";
+import { MAX_LOCAL_FILE_BYTES, type FieldProbe } from "../src/fields/protocols.ts";
 import { WORLD } from "../src/domain/geo.ts";
+import { openPowerClimatology } from "../src/fields/power-climatology.ts";
+import { scenarioProfiles } from "../src/scenarios/profiles.ts";
 
 const ORIGIN = "https://openscitemp.github.io";
+const nativeFetch = fetch;
 const manifest = parseManifest(JSON.parse(await readFile(
   new URL("../manifests/terrain.json", import.meta.url),
   "utf8",
@@ -23,7 +26,7 @@ function assertCors(response: Response, label: string): void {
 const corsFetch: typeof fetch = async (input, init) => {
   const headers = new Headers(init?.headers);
   headers.set("origin", ORIGIN);
-  const response = await fetch(input, { ...init, headers });
+  const response = await nativeFetch(input, { ...init, headers });
   assert.ok(response.ok, `${response.url} returned HTTP ${response.status}.`);
   assertCors(response, response.url);
   return response;
@@ -58,6 +61,49 @@ async function probe(source: RasterSourceDefinition): Promise<void> {
   assert.ok(Number.isFinite(values[0]), `${source.name} returned no elevation at its probe.`);
 }
 
+async function probeScenarioInputs(): Promise<void> {
+  globalThis.fetch = corsFetch;
+  const signal = AbortSignal.timeout(90_000);
+  try {
+    const climate = await openPowerClimatology(signal);
+    try {
+      const temperatures: number[] = [];
+      for (const month of [0, 6]) {
+        const request = { variableId: "T2M", indices: { month } };
+        const native = await climate.probe({ ...request, longitude: 0.5, latitude: 50.5 }, signal);
+        const tile = await climate.read({ ...request, bounds: [0, 50, 1, 51], width: 1, height: 1, resampling: "nearest" }, 1, signal);
+        assert.ok(tile.kind === "scalar" && tile.units === "C" && tile.mask[0] === 1 && native.value !== null);
+        assert.ok(Math.abs(tile.values[0] - native.value) < 0.00001, "NASA native inspection and the requested cell center must agree.");
+        temperatures.push(tile.values[0]);
+      }
+      assert.ok(temperatures[0] < temperatures[1], "Expected a warmer July than January at the northern control point.");
+      const rain = await climate.read({ variableId: "PRECTOTCORR_SUM", indices: { month: 0 }, bounds: [0, 50, 1, 51], width: 1, height: 1 }, 1, signal);
+      assert.ok(rain.kind === "scalar" && rain.units === "mm" && rain.mask[0] === 1 && rain.values[0] >= 0);
+    } finally { climate.close(); }
+    const source = scenarioProfiles[0].sources.constants;
+    assert.ok(source.kind === "url");
+    const constants = await openField(source, signal);
+    try {
+      for (const name of ["PHIS", "FRLAND"]) {
+        const variable = constants.metadata.variables.find(variable => variable.name === name);
+        assert.ok(variable);
+        const native = await constants.probe?.({ longitude: 8, latitude: 46.5, variableId: variable.id }, signal);
+        assert.ok(native?.value !== null && native?.value !== undefined && Number.isFinite(native.value));
+        if (name === "FRLAND") assert.ok(variable.units === "1" && native.value >= 0 && native.value <= 1);
+        else assert.ok(variable.units === "m+2 s-2" || variable.units === "m2 s-2");
+      }
+      const land = constants.metadata.variables.find(variable => variable.name === "FRLAND");
+      const ice = constants.metadata.variables.find(variable => variable.name === "FRLANDIC");
+      assert.ok(land && ice);
+      for (const [longitude, latitude] of [[-40, 75], [0, -80]]) {
+        const ground: FieldProbe | undefined = await constants.probe?.({ longitude, latitude, variableId: land.id }, signal);
+        const glacier: FieldProbe | undefined = await constants.probe?.({ longitude, latitude, variableId: ice.id }, signal);
+        assert.ok(ground?.value === 0 && glacier?.value === 1, "Permanent land ice must be excluded from the land-snow domain.");
+      }
+    } finally { constants.close(); }
+  } finally { globalThis.fetch = nativeFetch; }
+}
+
 async function probeScientificRaster(): Promise<void> {
   const url = "https://www.ncei.noaa.gov/data/oceans/woa/WOA18/DATA/nitrate/netcdf/all/1.00/woa18_all_n01_01.nc";
   const signal = AbortSignal.timeout(60_000);
@@ -79,4 +125,5 @@ async function probeScientificRaster(): Promise<void> {
 
 await Promise.all([manifest.overview, ...manifest.sources].map(probe));
 await probeScientificRaster();
-console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources and an 89 MB scientific NetCDF source.`);
+await probeScenarioInputs();
+console.log(`Verified browser access and raster decoding for ${manifest.sources.length + 1} terrain sources, an 89 MB scientific NetCDF, NASA climate slices, and MERRA-2 geophysical fields.`);

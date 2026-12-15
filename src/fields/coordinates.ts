@@ -69,7 +69,9 @@ export function scalarAt(tile: ScalarTile, longitude: number, latitude: number):
   if (longitude < tile.bounds[0] || longitude > tile.bounds[2] || latitude < tile.bounds[1] || latitude > tile.bounds[3]) return undefined;
   const [x, y] = regularCell(tile.topology, longitude, latitude);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
-  const column = Math.min(tile.width - 1, Math.max(0, Math.round(x)));
+  const periodic = tile.topology.crs === "EPSG:4326" && Math.abs(Math.abs(tile.topology.affine[2] * tile.width) - 360) < 1e-7;
+  const column = periodic ? ((Math.round(x) % tile.width) + tile.width) % tile.width
+    : Math.min(tile.width - 1, Math.max(0, Math.round(x)));
   const row = Math.min(tile.height - 1, Math.max(0, Math.round(y)));
   const index = row * tile.width + column;
   const value = tile.values[index];

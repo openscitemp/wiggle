@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { build } from "vite";
 import type { visualizationCheck } from "./visualization-fixture.ts";
 
@@ -42,6 +42,21 @@ await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveLi
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } : undefined);
+
+async function centre(page: Page): Promise<number[]> {
+  const screenshot = await page.screenshot();
+  return page.evaluate(async png => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 400;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(320, 200, 1, 1).data];
+  }, screenshot.toString("base64"));
+}
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   const errors: string[] = [];
@@ -56,13 +71,29 @@ try {
     for (const view of ["flat", "globe", "section"] as const) {
       await page.evaluate(view => window.visualizationCheck.show(view), view);
       const screenshot = await page.screenshot();
+      if (view !== "section") {
+        const baseline = await centre(page);
+        for (const mode of ["transparent", "masked"] as const) {
+          await page.evaluate(mode => window.visualizationCheck.scalar(mode), mode);
+          assert.deepEqual(await centre(page), baseline, `${view} did not respect ${mode} scalar cells`);
+        }
+        await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
+        assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not apply the scalar colour range`);
+        await page.evaluate(() => window.visualizationCheck.scalar());
+        assert.deepEqual(await centre(page), baseline, `${view} scalar disposal changed terrain`);
+      }
       if (!alternate) screenshots.set(view, screenshot);
       else assert.notDeepEqual(screenshot, screenshots.get(view), `${view} did not apply its replacement terrain appearance`);
       if (view === "flat") {
         await page.evaluate(() => window.visualizationCheck.field(true));
         assert.notDeepEqual(await page.screenshot(), screenshot, "The replacement renderer did not render FieldLayer lines");
         await page.evaluate(() => window.visualizationCheck.field(false));
-        assert.deepEqual(await page.screenshot(), screenshot, "Removing a FieldLayer changed the terrain appearance");
+        const removed = await page.screenshot();
+        if (!removed.equals(screenshot)) {
+          await writeFile("/tmp/wiggle-viz-before-fields.png", screenshot);
+          await writeFile("/tmp/wiggle-viz-after-fields.png", removed);
+        }
+        assert.ok(removed.equals(screenshot), "Removing a FieldLayer changed the terrain appearance; screenshots in /tmp/wiggle-viz-{before,after}-fields.png");
       }
       if (view === "section") {
         await page.getByLabel("Section", { exact: true }).press("ArrowRight");
