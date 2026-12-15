@@ -37,13 +37,17 @@ async function show(view: ViewName): Promise<void> {
   surfaces.globe.surface.hidden = view !== "globe";
   surfaces.section.hidden = view !== "section";
   views?.update(state, 500);
-  let settledFrames = 0;
+  await waitForPaint(view, 20);
+}
+
+async function waitForPaint(view: ViewName, readyFrames: number): Promise<void> {
+  let settled = 0;
   for (let frame = 0; frame < 600; frame++) {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     if (errors.length > 0) throw new Error(errors.join("\n"));
-    if (!loading && (view === "section" || views?.viewport(view))) settledFrames++;
-    else settledFrames = 0;
-    if (settledFrames >= 20) return;
+    const canPaint = view === "section" || (!loading && views?.viewport(view) !== undefined);
+    settled = canPaint ? settled + 1 : 0;
+    if (settled >= readyFrames) return;
   }
   throw new Error(`Renderer did not settle: ${view}`);
 }
@@ -103,7 +107,7 @@ async function field(visible: boolean): Promise<void> {
 }
 
 const scalarColors = ["#ffffff00", "#ffffff", "#ffffff"] as const;
-async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wide"): Promise<void> {
+async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wide", expectUnchanged = false): Promise<void> {
   const values = Float32Array.of(1, 1, 1, 1000, 1, 1, 1, 0);
   if (mode === "zero") values.fill(0);
   views?.setField({ id: "scalar-overlay", batch: mode ? {
@@ -113,7 +117,9 @@ async function scalar(mode?: "transparent" | "ranged" | "masked" | "zero" | "wid
   } : undefined, style: { opacity: 1, interpolation: "nearest", colorRange: mode === "wide" ? [0, 4] : [0, 1],
     colors: mode === "transparent" ? ["#ffffff00", "#ffffff00", "#ffffff00"] : scalarColors } });
   if (values[3] !== (mode === "zero" ? 0 : 1000) || values[7] !== 0) throw new Error("Rendering mutated scientific values.");
-  await show(state.view);
+  views?.update(state, 500);
+  // An initially invisible layer must have time to paint before equal pixels can pass.
+  await waitForPaint(state.view, expectUnchanged ? 20 : 2);
 }
 
 function dispose() {

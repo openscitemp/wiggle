@@ -7,6 +7,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
+import { checkAnimation } from "./animation-benchmark.ts";
 import { atmosphereOceanFixture, pddForcingFixture, scenarioConstantsFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
 import { POWER_CLIMATOLOGY } from "../src/data/scientific-catalog.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
@@ -61,8 +62,13 @@ let documentRequests = 0;
 let observationRequests = 0;
 const missingMetadata = Promise.withResolvers<void>();
 const visibleFieldChunks = Promise.withResolvers<void>();
+const browserMode = process.env.WIGGLE_BROWSER_MODE ?? "all";
+if (!["all", "animation", "functional", "app", "terrain", "scenarios"].includes(browserMode)) {
+  throw new Error("Invalid browser test mode.");
+}
 const benchmarkDurationMs = Number(process.env.WIGGLE_BENCHMARK_DURATION_MS ?? 60_000);
 if (!Number.isFinite(benchmarkDurationMs) || benchmarkDurationMs < 1_000) throw new Error("Invalid browser benchmark duration.");
+if (browserMode === "animation" && benchmarkDurationMs < 60_000) throw new Error("The animation check requires at least 60 seconds.");
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -402,21 +408,7 @@ page.on("console", message => {
   if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
 });
 
-try {
-  await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
-  await page.waitForFunction(() => document.querySelector<HTMLProgressElement>("#loading-progress")?.hidden === true
-    && document.querySelector("#loading-percent")?.textContent === "Ready");
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: new URL("../", import.meta.url), encoding: "utf8",
-  }).trim();
-  const buildLabel = page.locator("#status-bar .status-commit");
-  assert.equal(await buildLabel.innerText(), commit.slice(0, 12));
-  assert.equal(await buildLabel.getAttribute("title"), `Commit ${commit}`);
-  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
-    [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
-  assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
-  await scenarioWorker(page);
-
+async function terrainControls(): Promise<void> {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
   const inspect = menu.getByRole("checkbox", { name: "Inspect a location", exact: true });
@@ -471,20 +463,63 @@ try {
   }
   await page.locator('html[data-test-detail="loaded"]').waitFor();
   await loading.waitFor({ state: "hidden" });
-  for (let index = 0; index < 30; index++) {
+  const detailLimit = page.locator("#detail-limit");
+  for (let index = 0; index < 30 && !await detailLimit.isVisible(); index++) {
     await zoomIn.click();
     await settled(page);
   }
-  const detailLimit = page.locator("#detail-limit");
   await detailLimit.waitFor({ state: "visible" });
   assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
   await page.getByRole("button", { name: "Zoom out" }).click();
   await detailLimit.waitFor({ state: "hidden" });
+}
 
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
-  await page.keyboard.press("Escape");
-  await scenarioControls(page);
+async function runBrowserChecks(): Promise<void> {
+  const url = new URL(`http://127.0.0.1:${address.port}/wiggle/`);
+  if (browserMode === "scenarios") {
+    url.searchParams.set("widgets", "inspect,water,field");
+    url.searchParams.set("water", "9000");
+  } else if (browserMode === "app") {
+    url.searchParams.set("widgets", "inspect,water,navigation,field");
+    url.searchParams.set("water", "8000");
+  }
+  await page.goto(url.href);
+  await page.waitForFunction(() => document.querySelector<HTMLProgressElement>("#loading-progress")?.hidden === true
+    && document.querySelector("#loading-percent")?.textContent === "Ready");
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: new URL("../", import.meta.url), encoding: "utf8",
+  }).trim();
+  const buildLabel = page.locator("#status-bar .status-commit");
+  assert.equal(await buildLabel.innerText(), commit.slice(0, 12));
+  assert.equal(await buildLabel.getAttribute("title"), `Commit ${commit}`);
+  assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
+    [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
+  assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
+  if (["all", "functional", "scenarios"].includes(browserMode)) await scenarioWorker(page);
+  if (browserMode === "scenarios") {
+    await scenarioControls(page);
+    assert.deepEqual(errors, []);
+    return;
+  }
+
+  const menu = page.locator("#widget-menu");
+  const loading = page.getByRole("progressbar", { name: "Loading data" });
+  if (browserMode === "app") {
+    // Narrow the view so the partial Zarr window is rejected before Fit map requests it in full.
+    const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+    for (let step = 0; step < 4; step++) await zoomIn.press("Enter");
+    await page.getByLabel("Location", { exact: true }).selectOption({ label: "Swiss Alps" });
+  } else {
+    await terrainControls();
+    if (browserMode === "terrain") {
+      assert.deepEqual(errors, []);
+      return;
+    }
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await menu.getByRole("checkbox", { name: "Scientific layer", exact: true }).check();
+    await page.keyboard.press("Escape");
+    await scenarioControls(page);
+  }
   await page.locator("#field-file").setInputFiles({ name: "atmosphere-ocean.nc", mimeType: "application/x-netcdf", buffer: atmosphereOceanFixture() });
   await page.getByRole("button", { name: "Open layer", exact: true }).click();
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
@@ -511,24 +546,10 @@ try {
   await page.getByLabel("Animate time", { exact: true }).check();
   await page.waitForFunction(initial => document.querySelector<HTMLInputElement>("#field-axes input[name=time]")?.value !== initial, firstTime);
   assert.notEqual(await timeControl.inputValue(), firstTime);
-  const animation = await page.evaluate(durationMs => new Promise<{ frames: number; p95Ms: number }>(resolveAnimation => {
-    const samples: number[] = [];
-    const started = performance.now();
-    let previous = started;
-    const frame = (now: number): void => {
-      samples.push(now - previous);
-      previous = now;
-      if (now - started < durationMs) requestAnimationFrame(frame);
-      else {
-        samples.sort((first, second) => first - second);
-        resolveAnimation({ frames: samples.length, p95Ms: samples[Math.ceil(samples.length * 0.95) - 1] ?? Number.NaN });
-      }
-    };
-    requestAnimationFrame(frame);
-  }), benchmarkDurationMs);
-  process.stdout.write(`${JSON.stringify({ benchmark: "animated-field-frame", durationSeconds: benchmarkDurationMs / 1_000, ...animation })}\n`);
-  if (benchmarkDurationMs >= 60_000) {
-    assert.ok(animation.p95Ms <= 35, `animated field p95 frame time was ${animation.p95Ms} ms (limit 35 ms)`);
+  if (browserMode === "all" || browserMode === "animation") await checkAnimation(page, benchmarkDurationMs);
+  if (browserMode === "animation") {
+    assert.deepEqual(errors, []);
+    return;
   }
   await page.getByLabel("Animate time", { exact: true }).uncheck();
   await timeControl.fill("1");
@@ -574,8 +595,12 @@ try {
   assert.equal(await page.locator("#field-vector").isHidden(), true);
   await page.locator("#field-variable").selectOption({ label: "air_temperature" });
   assert.equal(await page.locator('#field-axes input[name="pressure"]').count(), 1);
+  const firstZarrTime = await timeControl.inputValue();
   await page.getByLabel("Animate time", { exact: true }).check();
-  await page.waitForTimeout(900);
+  await page.waitForFunction(initial => {
+    const time = document.querySelector<HTMLInputElement>("#field-axes input[name=time]");
+    return time !== null && time.value !== initial;
+  }, firstZarrTime);
   await page.getByLabel("Animate time", { exact: true }).uncheck();
   await page.locator("#field-variable").selectOption({ label: "eastward_sea_water_velocity" });
   await page.locator("#field-status").getByText(/scalar/u).waitFor();
@@ -658,6 +683,10 @@ try {
   await navigation;
   await page.getByRole("progressbar", { name: "Loading data" }).waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
+}
+
+try {
+  await runBrowserChecks();
 } finally {
   visibleFieldChunks.resolve();
   await browser.close();

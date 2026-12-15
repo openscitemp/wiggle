@@ -138,19 +138,18 @@ try {
   })), expected);
   await page.evaluate(async () => {
     await navigator.serviceWorker.register("./loader-service-worker.js", { type: "module", scope: "./" });
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
-      await new Promise(done => navigator.serviceWorker.addEventListener("controllerchange", done, { once: true }));
-    }
   });
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   assert.deepEqual(await page.evaluate(() => new Promise((done, reject) => {
+    const controller = navigator.serviceWorker.controller;
+    if (!controller) throw new Error("Expected the data API page to have a controlling service worker.");
     const channel = new MessageChannel();
     channel.port1.onmessage = (event: MessageEvent<{ value?: unknown; error?: string }>) => {
       channel.port1.close();
       if (event.data.error) reject(new Error(event.data.error));
       else done(event.data.value);
     };
-    navigator.serviceWorker.controller?.postMessage(null, [channel.port2]);
+    controller.postMessage(null, [channel.port2]);
   })), expected);
   // Page requests now pass through the production service worker's fetch handler.
   assert.deepEqual(await page.evaluate(async () => {

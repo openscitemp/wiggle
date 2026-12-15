@@ -43,8 +43,7 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } : undefined);
 
-async function centre(page: Page): Promise<number[]> {
-  const screenshot = await page.screenshot();
+async function centre(page: Page, screenshot?: Buffer): Promise<number[]> {
   return page.evaluate(async png => {
     const image = new Image();
     image.src = `data:image/png;base64,${png}`;
@@ -55,8 +54,16 @@ async function centre(page: Page): Promise<number[]> {
     const context = canvas.getContext("2d")!;
     context.drawImage(image, 0, 0);
     return [...context.getImageData(320, 200, 1, 1).data];
-  }, screenshot.toString("base64"));
+  }, (screenshot ?? await page.screenshot()).toString("base64"));
 }
+
+async function expectCentre(page: Page, matches: (pixel: number[]) => boolean, message: string): Promise<void> {
+  const deadline = performance.now() + 3_000;
+  let pixel = await centre(page);
+  while (!matches(pixel) && performance.now() < deadline) pixel = await centre(page);
+  assert.ok(matches(pixel), `${message} (sampled RGBA ${pixel.join(", ")})`);
+}
+
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   const errors: string[] = [];
@@ -72,27 +79,29 @@ try {
       await page.evaluate(view => window.visualizationCheck.show(view), view);
       const screenshot = await page.screenshot();
       if (view !== "section") {
-        const baseline = await centre(page);
+        const baseline = await centre(page, screenshot);
+        const matchesBaseline = (pixel: number[]): boolean => pixel.every((channel, index) => channel === baseline[index]);
+        const white = (pixel: number[]): boolean => !matchesBaseline(pixel) && pixel.slice(0, 3).every(channel => channel > 220);
         for (const mode of ["transparent", "masked"] as const) {
-          await page.evaluate(mode => window.visualizationCheck.scalar(mode), mode);
+          await page.evaluate(mode => window.visualizationCheck.scalar(mode, true), mode);
           assert.deepEqual(await centre(page), baseline, `${view} did not respect ${mode} scalar cells`);
         }
         await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
-        assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not apply the scalar colour range`);
+        await expectCentre(page, white, `${view} did not apply the scalar colour range`);
         for (const mode of ["zero", "masked"] as const) {
           await page.evaluate(mode => window.visualizationCheck.scalar(mode), mode);
-          assert.deepEqual(await centre(page), baseline, `${view} reused stale scalar pixels after a ${mode} batch update`);
+          await expectCentre(page, matchesBaseline, `${view} reused stale scalar pixels after a ${mode} batch update`);
           await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
-          assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not replace the previous scalar batch`);
+          await expectCentre(page, white, `${view} did not replace the previous scalar batch`);
         }
         await page.evaluate(() => window.visualizationCheck.scalar("wide"));
-        const wide = await centre(page);
-        assert.notDeepEqual(wide, baseline, `${view} lost the field when changing its range`);
-        assert.ok(wide.slice(0, 3).some(channel => channel < 240), `${view} kept the old scalar range after replacing the source`);
+        // Value 1 in the wide range renders half-opaque white over the terrain.
+        await expectCentre(page, pixel => pixel.slice(0, 3).every((channel, index) =>
+          Math.abs(channel - (baseline[index] + 255) / 2) <= 3), `${view} did not render the expanded scalar range`);
         await page.evaluate(() => window.visualizationCheck.scalar("ranged"));
-        assert.ok((await centre(page)).slice(0, 3).every(channel => channel > 220), `${view} did not restore the scalar range`);
+        await expectCentre(page, white, `${view} did not restore the scalar range`);
         await page.evaluate(() => window.visualizationCheck.scalar());
-        assert.deepEqual(await centre(page), baseline, `${view} scalar disposal changed terrain`);
+        await expectCentre(page, matchesBaseline, `${view} scalar disposal changed terrain`);
       }
       if (!alternate) screenshots.set(view, screenshot);
       else assert.notDeepEqual(screenshot, screenshots.get(view), `${view} did not apply its replacement terrain appearance`);

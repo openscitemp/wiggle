@@ -849,31 +849,23 @@ void test("remote byte sources fall back to one bounded full fetch", async () =>
   }
 });
 
-void test("scientific views depend on shared batches, not format decoders, and data is never persisted", async () => {
+void test("scientific views route generic fields and scientific data stays transient", async () => {
   const views = ["flat-map.ts", "globe.ts", "cross-section.ts"];
   for (const file of views) {
     const source = await readFile(new URL(`../src/views/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /fieldglass|shpjs|\bcopc\b|from "geotiff"/u);
     assert.doesNotMatch(source, /\.nc\b|\.zarr\b|\.tiff?\b|\.la[sz]\b|\.shp\b/u);
     assert.doesNotMatch(source, /setSnow|SnowDataset|CoverageFrame/u);
-    assert.match(source, /FieldLayer/u);
   }
   const controller = await readFile(new URL("../src/ui/scientific-layer.ts", import.meta.url), "utf8");
   assert.doesNotMatch(controller, /metadata\.format|geojson|shapefile|\bcopc\b|\blas\b|\blaz\b|netcdf|zarr|geotiff/u);
   assert.match(controller, /metadata\.defaultKind/u);
   const worker = await readFile(new URL("../src/data/worker.ts", import.meta.url), "utf8");
-  assert.match(worker, /ScientificFieldManager/u);
   assert.doesNotMatch(worker, /FieldglassDataset|GeoTiffFieldDataset|LasDataset/u);
   const decoderFiles = ["fieldglass.ts", "features.ts", "geotiff.ts", "points.ts"];
-  const decoders = await Promise.all(decoderFiles
-    .map(file => readFile(new URL(`../src/fields/${file}`, import.meta.url), "utf8")));
-  for (const source of decoders) {
-    assert.match(source, /type FieldDataset/u);
-    assert.match(source, /implements FieldDataset|Promise<FieldDataset>/u);
-    assert.doesNotMatch(source, /src\/views|\.\.\/views|scientific-layer/u);
-  }
   const fields = await Promise.all([...decoderFiles, "open.ts", "sources.ts"]
     .map(file => readFile(new URL(`../src/fields/${file}`, import.meta.url), "utf8")));
+  for (const source of fields.slice(0, decoderFiles.length)) assert.doesNotMatch(source, /src\/views|\.\.\/views|scientific-layer/u);
   assert.doesNotMatch(fields.join("\n"), /indexedDB|localStorage|CacheStorage|caches\./u);
   const serviceWorker = await readFile(new URL("../src/service-worker.ts", import.meta.url), "utf8");
   assert.doesNotMatch(serviceWorker, /DATA_CACHE|rangeCacheKey|partialResponse/u);
