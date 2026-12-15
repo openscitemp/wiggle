@@ -32,13 +32,16 @@ export async function verify(
   let browser: Promise<Browser> | undefined;
 
   async function retry(stage: "curl" | "Chromium", probe: Prober, check: Check, counts: Attempts, reportPrefix?: (report: PrefixReport) => void): Promise<Failure | undefined> {
-    const hostname = new URL(check.url).hostname;
+    const { hostname, search } = new URL(check.url);
+    // Give query routes more time to complete retries while other probes are active.
+    const firstAttemptPriority = search ? 2 : 3;
     let readyAt = performance.now();
     for (let index = 0; ; index++) {
       const attempt = index + 1;
       let attemptStarted = 0;
       let budgetError: HostBudgetError | undefined;
-      const send: SendRequest = (operation, failureOf) => scheduler.run(hostname, readyAt, stage === "Chromium" ? 0 : index === 0 ? 2 : 1, async () => {
+      const priority = stage === "Chromium" ? 0 : index === 0 ? firstAttemptPriority : 1;
+      const send: SendRequest = (operation, failureOf) => scheduler.run(hostname, readyAt, priority, async () => {
         if (!attemptStarted) {
           attemptStarted = performance.now();
           counts.attempts++;

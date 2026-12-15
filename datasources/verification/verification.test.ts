@@ -183,6 +183,23 @@ test("Chromium fallback starts while an unrelated curl check is still running", 
   assert.equal((await running).successes.size, 2);
 });
 
+test("a queued query route starts before an ordinary first attempt on the same host", async t => {
+  const paths = ["/hold-1", "/hold-2", "/hold-3", "/hold-4", "/plain", "/query?format=json"];
+  const checks = paths.map(path => ({ ...stable, url: `https://example.test${path}`, datasets: new Set(["test"]) }));
+  const starts: string[] = [];
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  const running = verify(checks, simulate(async probe => {
+    const { pathname } = new URL(probe.url);
+    starts.push(pathname);
+    if (pathname.startsWith("/hold-")) await release.promise;
+  }), async () => { throw new Error("Unexpected browser launch"); });
+  assert.deepEqual(starts, paths.slice(0, 4));
+  release.resolve();
+  assert.equal((await running).successes.size, 6);
+  assert.deepEqual(starts.slice(4), ["/query", "/plain"]);
+});
+
 test("retry backoff frees a host slot for a new endpoint", async () => {
   const checks = Array.from({ length: 5 }, (_, index) => ({
     ...stable, url: `${stable.url}?index=${index}`, datasets: new Set(["stable"]),
