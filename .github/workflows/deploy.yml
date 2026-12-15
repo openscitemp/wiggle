@@ -16,6 +16,8 @@ jobs:
   verify:
     name: Verify (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     strategy:
       fail-fast: false
       matrix:
@@ -30,10 +32,7 @@ jobs:
           - suite: sources
             command: npm run test:sources
           # Cover the same browser checks as npm run test:browser.
-          - suite: data-runtime
-            build: build:data
-            command: node test/data-runtime.ts
-          - suite: zoom
+          - suite: release
             build: build
             command: node test/zoom-browser.ts
           - suite: browser
@@ -62,9 +61,6 @@ jobs:
           - suite: visualization-globe
             visualization-mode: globe
             command: node test/visualization-browser.ts
-          - suite: datasets
-            build: build:app
-            command: node test/datasets-browser.ts
     steps:
       - name: Check out the SHA-256 repository
         run: |
@@ -107,15 +103,21 @@ jobs:
           key: ${{ steps.models.outputs.cache-primary-key }}
       - name: Build the required production outputs
         if: matrix.build
+        id: production
         run: npm --ignore-scripts run ${{ matrix.build }}
       - name: Run ${{ matrix.suite }} checks
         run: ${{ matrix.command }}
         env:
           WIGGLE_BROWSER_MODE: ${{ matrix.browser-mode }}
           WIGGLE_VISUALIZATION_MODE: ${{ matrix.visualization-mode }}
-          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+      - name: Check headless data loading against the release
+        if: ${{ !cancelled() && matrix.suite == 'release' && steps.production.outcome == 'success' }}
+        run: node test/data-runtime.ts
+      - name: Check browser dataset loading against the release
+        if: ${{ !cancelled() && matrix.suite == 'release' && steps.production.outcome == 'success' }}
+        run: node test/datasets-browser.ts
       - uses: actions/upload-pages-artifact@v5
-        if: matrix.suite == 'zoom'
+        if: matrix.suite == 'release'
         with:
           path: dist
 
