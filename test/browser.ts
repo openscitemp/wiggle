@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
-import { chromium, type Page } from "playwright";
+import { chromium, type Locator, type Page } from "playwright";
 import { checkAnimation } from "./animation-benchmark.ts";
 import { atmosphereOceanFixture, pddForcingFixture, scenarioConstantsFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
 import { POWER_CLIMATOLOGY } from "../src/data/scientific-catalog.ts";
@@ -420,6 +420,13 @@ page.on("console", message => {
   if (message.type() === "error" && !expectedOfflineFailure) errors.push(`${message.text()} ${message.location().url}`);
 });
 
+async function zoomBurst(button: Locator, count: number): Promise<void> {
+  await button.evaluate((element, steps) => {
+    if (!(element instanceof HTMLButtonElement)) throw new Error("Expected a zoom button.");
+    for (let step = 0; step < steps; step++) element.click();
+  }, count);
+}
+
 async function terrainControls(): Promise<void> {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const menu = page.locator("#widget-menu");
@@ -451,13 +458,18 @@ async function terrainControls(): Promise<void> {
   const loading = page.getByRole("progressbar", { name: "Loading data" });
   await loading.waitFor({ state: "hidden" });
   await page.evaluate(() => window.dispatchEvent(new Event("test-hold-detail")));
-  const testDetail = page.locator("html");
-  for (let step = 0; step < 15 && await testDetail.getAttribute("data-test-detail") === null; step++) {
-    await zoomIn.click();
-    await page.waitForTimeout(300);
+  if (browserMode === "terrain") {
+    // The fixture needs a single detail read once the viewport settles.
+    await zoomBurst(zoomIn, 9);
+  } else {
+    const testDetail = page.locator("html");
+    for (let step = 0; step < 15 && await testDetail.getAttribute("data-test-detail") === null; step++) {
+      await zoomIn.click();
+      await page.waitForTimeout(300);
+    }
   }
+  await page.locator('html[data-test-detail="waiting"]').waitFor();
   await loading.waitFor({ state: "visible" });
-  assert.equal(await testDetail.getAttribute("data-test-detail"), "waiting");
   await page.waitForFunction(() => {
     const progress = document.querySelector<HTMLProgressElement>("#loading-progress");
     return progress?.hasAttribute("value") && progress.value > 0 && progress.value < 100;
@@ -476,9 +488,13 @@ async function terrainControls(): Promise<void> {
   await page.locator('html[data-test-detail="loaded"]').waitFor();
   await loading.waitFor({ state: "hidden" });
   const detailLimit = page.locator("#detail-limit");
-  for (let index = 0; index < 30 && !await detailLimit.isVisible(); index++) {
-    await zoomIn.click();
-    await settled(page);
+  if (browserMode === "terrain") {
+    await zoomBurst(zoomIn, 30);
+  } else {
+    for (let index = 0; index < 30 && !await detailLimit.isVisible(); index++) {
+      await zoomIn.click();
+      await settled(page);
+    }
   }
   await detailLimit.waitFor({ state: "visible" });
   assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
