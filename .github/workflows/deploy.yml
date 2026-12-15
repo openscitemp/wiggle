@@ -5,26 +5,25 @@ on:
     branches: [main]
     paths:
       - .github/workflows/deploy.yml
-      - access-probe.ts
-      - check-data-access.ts
-      - verify-catalog.ts
-      - package.json
-      - package-lock.json
+      - datasources
 
 permissions:
   contents: read
 
 jobs:
-  accessibility:
+  verification:
     name: Check public data access
     concurrency:
       group: wiggle-data-access
       queue: single
       cancel-in-progress: false
+
     runs-on: ubuntu-latest
+
     timeout-minutes: 20
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+
     steps:
       - name: Check out the SHA-256 repository
         run: |
@@ -38,9 +37,3 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run test:data-access
-      - uses: actions/upload-artifact@v7
-        with:
-          name: verified-catalog
-          path: |
-            verified-catalog.json
-            verification-report.json
