@@ -1,0 +1,1595 @@
+{
+  "fdsn": {
+    "source": "https://www.fdsn.org/ws/datacenters/1/query",
+    "records": [
+      {
+        "id": "AusPass",
+        "institution": "The Australian Passive Seismic Server at ANU",
+        "website": "https://auspass.edu.au",
+        "repositories": [
+          {
+            "name": "ARCHIVE",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://auspass.edu.au/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://auspass.edu.au/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://auspass.edu.au/fdsnws/availability/1/"
+              },
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://auspass.edu.au/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "BGR",
+        "institution": "BGR Data Centre",
+        "website": "https://www.bgr.bund.de",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://eida.bgr.de/fdsnws/event/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.bgr.de/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.bgr.de/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.bgr.de/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida.bgr.de/eidaws/wfcatalog/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "BGS",
+        "institution": "BGS Data Centre",
+        "website": "https://eida.bgs.ac.uk",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.bgs.ac.uk/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.bgs.ac.uk/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.bgs.ac.uk/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog-1",
+                "url": "https://eida.bgs.ac.uk/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida.bgs.ac.uk/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "CATAC",
+        "institution": "Central American Tsunami Advisory Center",
+        "website": "http://catac.ineter.gob.ni",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": []
+          }
+        ]
+      },
+      {
+        "id": "EarthScope",
+        "institution": "EarthScope Data Services",
+        "website": "https://www.earthscope.org/data/",
+        "repositories": [
+          {
+            "name": "PRIMARY",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://service.earthscope.org/fdsnws/dataselect/1"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://service.earthscope.org/fdsnws/station/1"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "http://service.earthscope.org/fdsnws/availability/1"
+              },
+              {
+                "name": "irisws-fedcatalog-1",
+                "url": "http://service.earthscope.org/irisws/fedcatalog/1/"
+              },
+              {
+                "name": "irisws-syngine-1",
+                "url": "http://service.earthscope.org/irisws/syngine/1/"
+              },
+              {
+                "name": "irisws-timeseriesplot-1",
+                "url": "http://service.earthscope.org/irisws/timeseriesplot/1/"
+              },
+              {
+                "name": "irisws-evalresp-1",
+                "url": "http://service.earthscope.org/irisws/evalresp/1/"
+              },
+              {
+                "name": "irisws-virtualnetwork-1",
+                "url": "http://service.earthscope.org/irisws/virtualnetwork/1/"
+              },
+              {
+                "name": "mustang-measurements-1",
+                "url": "https://service.earthscope.org/mustang/measurements/1/"
+              },
+              {
+                "name": "mustang-noise-psd-1",
+                "url": "https://service.earthscope.org/mustang/noise-psd/1/"
+              },
+              {
+                "name": "mustang-noise-pdf-1",
+                "url": "https://service.earthscope.org/mustang/noise-pdf/1/"
+              },
+              {
+                "name": "mustang-noise-spectrogram-1",
+                "url": "https://service.earthscope.org/mustang/noise-spectrogram/1/"
+              },
+              {
+                "name": "mustang-noise-pdf-browser-1",
+                "url": "https://service.earthscope.org/mustang/noise-pdf-browser/1/"
+              },
+              {
+                "name": "mustang-noise-mode-timeseries-1",
+                "url": "https://service.earthscope.org/mustang/noise-mode-timeseries/1/"
+              },
+              {
+                "name": "mustang-metrics-1",
+                "url": "https://service.earthscope.org/mustang/metrics/1/"
+              },
+              {
+                "name": "mustang-targets-1",
+                "url": "https://service.earthscope.org/mustang/targets/1/"
+              },
+              {
+                "name": "seedlink-4",
+                "url": "seedlink://rtserve.earthscope.org"
+              }
+            ]
+          },
+          {
+            "name": "PH5",
+            "services": [
+              {
+                "name": "ph5ws-dataselect-1",
+                "url": "http://service.iris.edu/ph5ws/dataselect/1"
+              },
+              {
+                "name": "ph5ws-station-1",
+                "url": "http://service.iris.edu/ph5ws/station/1"
+              },
+              {
+                "name": "ph5ws-availability-1",
+                "url": "http://service.iris.edu/ph5ws/availability/1"
+              },
+              {
+                "name": "ph5ws-event-1",
+                "url": "http://service.iris.edu/ph5ws/event/1"
+              },
+              {
+                "name": "ph5ws-resp-1",
+                "url": "http://service.iris.edu/irisws/resp/1/"
+              },
+              {
+                "name": "ph5ws-evalresp-1",
+                "url": "http://service.iris.edu/irisws/evalresp/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "EMSC",
+        "institution": "European-Mediterranean Seismological Centre",
+        "website": "https://www.emsc-csem.org/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://www.seismicportal.eu/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "EPOSFR",
+        "institution": "EPOS France Seismological Data Centre",
+        "website": "https://seismology.epos-france.fr",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://seisdata.epos-france.fr/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://seisdata.epos-france.fr/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://seisdata.epos-france.fr/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://seisdata.epos-france.fr/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "resifws-timeseriesplot-1",
+                "url": "https://seisdata.epos-france.fr/resifws/timeseriesplot/1/"
+              },
+              {
+                "name": "resifws-timeseries-1",
+                "url": "https://seisdata.epos-france.fr/resifws/timeseries/1/"
+              },
+              {
+                "name": "resifws-sacpz-1",
+                "url": "https://seisdata.epos-france.fr/resifws/sacpz/1/"
+              },
+              {
+                "name": "resifws-resp-1",
+                "url": "https://seisdata.epos-france.fr/resifws/resp/1/"
+              },
+              {
+                "name": "resifws-evalresp-1",
+                "url": "https://seisdata.epos-france.fr/resifws/evalresp/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://seisdata.epos-france.fr/eidaws/psd/1/"
+              }
+            ]
+          },
+          {
+            "name": "event",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://api.franceseisme.fr/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ETH",
+        "institution": "ETH Data Centre",
+        "website": "https://www.ethz.ch",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.ethz.ch/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.ethz.ch/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.ethz.ch/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida.ethz.ch/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida.ethz.ch/eidaws/psd/1/"
+              }
+            ]
+          },
+          {
+            "name": "event",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://eida.ethz.ch/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "GEOFON",
+        "institution": "GEOFON Program",
+        "website": "https://geofon.gfz.de/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://geofon.gfz.de/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://geofon.gfz.de/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://geofon.gfz.de/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://geofon.gfz.de/eidaws/wfcatalog/1/"
+              }
+            ]
+          },
+          {
+            "name": "event",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://geofon.gfz.de/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "GeoNet",
+        "institution": "New Zealand National Seismograph Network",
+        "website": "https://www.geonet.org.nz/",
+        "repositories": [
+          {
+            "name": "ARCHIVE",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://service.geonet.org.nz/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://service-nrt.geonet.org.nz/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://service.geonet.org.nz/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://service.geonet.org.nz/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "GEOSHAKE",
+        "institution": "GeoShake Data Center",
+        "website": "https://geoshake.org/open-data",
+        "repositories": [
+          {
+            "name": "PRIMARY",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://api.geoshake.org/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://api.geoshake.org/fdsnws/event/1/"
+              },
+              {
+                "name": "seedlink-4",
+                "url": "seedlink://seedlink.geoshake.org:18000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ICGC",
+        "institution": "ICGC Data Centre",
+        "website": "https://www.icgc.cat/en/terratremols",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://ws.icgc.cat/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://ws.icgc.cat/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://ws.icgc.cat/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://ws.icgc.cat/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd",
+                "url": "https://ws.icgc.cat/eidaws/psd/1/value"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "IESDMC",
+        "institution": "Institute of Earth Sciences, Academia Sinica, Taiwan",
+        "website": "http://batsws.earth.sinica.edu.tw/fdsnws/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://batsws.earth.sinica.edu.tw/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://batsws.earth.sinica.edu.tw/fdsnws/dataselect/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "IGN",
+        "institution": "IGN",
+        "website": "https://www.ign.es",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://fdsnws.sismologia.ign.es/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://fdsnws.sismologia.ign.es/fdsnws/station/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "INGV",
+        "institution": "INGV Data Centre",
+        "website": "https://www.eida.ingv.it",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://webservices.ingv.it/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://webservices.ingv.it/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://webservices.ingv.it/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://webservices.ingv.it/eidaws/wfcatalog/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "IPGP",
+        "institution": "IPGP Data Center",
+        "website": "http://datacenter.ipgp.fr",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://ws.ipgp.fr/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://ws.ipgp.fr/fdsnws/dataselect/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ISC",
+        "institution": "International Seismological Centre",
+        "website": "http://www.isc.ac.uk",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "http://www.isc.ac.uk/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "KAGSR",
+        "institution": "Kamchatka Regional Seismological Centre, Seismological Data Information System",
+        "website": "http://sdis.emsd.ru",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "http://sdis.emsd.ru/fdsnws/event/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://sdis.emsd.ru/fdsnws/station/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "KIT",
+        "institution": "Karlsruhe Institute of Technology - Seismological Data Center",
+        "website": "http://ws.gpi.kit.edu",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://ws.gpi.kit.edu/fdsnws/station/1"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://ws.gpi.kit.edu/fdsnws/dataselect/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "KOERI",
+        "institution": "KOERI Data Centre",
+        "website": "https://www.koeri.boun.edu.tr",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.koeri.boun.edu.tr/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.koeri.boun.edu.tr/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.koeri.boun.edu.tr/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida.koeri.boun.edu.tr/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida.koeri.boun.edu.tr/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "LMU",
+        "institution": "Ludwig Maximilians University Munich",
+        "website": "https://www.geophysik.uni-muenchen.de",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://erde.geophysik.uni-muenchen.de/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://erde.geophysik.uni-muenchen.de/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://erde.geophysik.uni-muenchen.de/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://erde.geophysik.uni-muenchen.de/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://erde.geophysik.uni-muenchen.de/fdsnws/event/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://erde.geophysik.uni-muenchen.de/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "NCEDC",
+        "institution": "Northern California Earthquake Data Center",
+        "website": "https://ncedc.org",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://service.ncedc.org/fdsnws/event/1"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://service.ncedc.org/fdsnws/station/1"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://service.ncedc.org/fdsnws/dataselect/1"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://service.ncedc.org/fdsnws/availability/1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "NIEP",
+        "institution": "NIEP Data Centre",
+        "website": "https://www.infp.ro",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida-sc3.infp.ro/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida-sc3.infp.ro/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida-sc3.infp.ro/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida-sc3.infp.ro/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida-sc3.infp.ro/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "NOA",
+        "institution": "NOA Data Center",
+        "website": "https://www.noa.gr",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.gein.noa.gr/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.gein.noa.gr/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.gein.noa.gr/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida.gein.noa.gr/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida.gein.noa.gr/eidaws/psd/1/"
+              }
+            ]
+          },
+          {
+            "name": "event",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://eida.gein.noa.gr/fdsnws/event/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "NRCAN",
+        "institution": "Canadian National Data Centre (CNDC)",
+        "website": "https://earthquakescanada.nrcan.gc.ca/stndon/CNDC/index-en.php",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://earthquakescanada.nrcan.gc.ca/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://earthquakescanada.nrcan.gc.ca/fdsnws/dataselect/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ODC",
+        "institution": "ORFEUS Data Centre",
+        "website": "https://www.orfeus-eu.org/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://www.orfeus-eu.org/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://www.orfeus-eu.org/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://www.orfeus-eu.org/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://www.orfeus-eu.org/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd",
+                "url": "https://www.orfeus-eu.org/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "OSDC",
+        "institution": "Ocean Seismic Data Management Center",
+        "website": "https://obslab.sustech.edu.cn/mda/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://osdc.obslab.cn/fdsnws/station/1/query"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://osdc.obslab.cn/fdsnws/dataselect/1/queryauth"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "RASPISHAKE",
+        "institution": "Raspberry Shake Seismic Network",
+        "website": "http://raspberryshake.org/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://data.raspberryshake.org/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://data.raspberryshake.org/fdsnws/dataselect/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "RSBR",
+        "institution": "Brazillian Seismographic Network Data Center",
+        "website": "http://rsbr.on.br/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://rsbr.iag.usp.br/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://rsbr.iag.usp.br/fdsnws/dataselect/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "SCEDC",
+        "institution": "Southern California Earthquake Data Center",
+        "website": "https://scedc.caltech.edu",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://service.scedc.caltech.edu/fdsnws/event/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://service.scedc.caltech.edu/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://service.scedc.caltech.edu/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://service.scedc.caltech.edu/fdsnws/availability/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "UIB-NORSAR",
+        "institution": "UIB-NORSAR EIDA node",
+        "website": "https://eida.geo.uib.no",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "https://eida.geo.uib.no/fdsnws/dataselect/1/"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "https://eida.geo.uib.no/fdsnws/station/1/"
+              },
+              {
+                "name": "fdsnws-availability-1",
+                "url": "https://eida.geo.uib.no/fdsnws/availability/1/"
+              },
+              {
+                "name": "eidaws-wfcatalog",
+                "url": "https://eida.geo.uib.no/eidaws/wfcatalog/1/"
+              },
+              {
+                "name": "eidaws-psd-1",
+                "url": "https://eida.geo.uib.no/eidaws/psd/1/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "USGS",
+        "institution": "USGS Earthquake Hazards Program",
+        "website": "https://earthquake.usgs.gov/",
+        "repositories": [
+          {
+            "name": "ComCat",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "https://earthquake.usgs.gov/fdsnws/event/1/"
+              },
+              {
+                "name": "realtime-feeds",
+                "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "USP",
+        "institution": "Centro de Sismologia da Universidade de São Paulo",
+        "website": "http://www.moho.iag.usp.br/",
+        "repositories": [
+          {
+            "name": "archive",
+            "services": [
+              {
+                "name": "fdsnws-event-1",
+                "url": "http://www.moho.iag.usp.br/fdsnws/event/1"
+              },
+              {
+                "name": "fdsnws-station-1",
+                "url": "http://seisrequest.iag.usp.br/fdsnws/station/1"
+              },
+              {
+                "name": "fdsnws-dataselect-1",
+                "url": "http://seisrequest.iag.usp.br/fdsnws/dataselect/1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "odisArch": {
+    "source": "https://catalogue.odis.org/odis-arch-records",
+    "records": [
+      {
+        "id": 4,
+        "name": "OceanExpert",
+        "website": "https://oceanexpert.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://oceanexpert.org/assets/sitemaps/sitemapIndex.xml"
+        }
+      },
+      {
+        "id": 29,
+        "name": "All data series - UK National Oceanographic Database",
+        "website": "https://www.bodc.ac.uk/data/bodc_database/nodb/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://api.linked-systems.uk/sitemap_pap_api.xml"
+        }
+      },
+      {
+        "id": 40,
+        "name": "Portal - Marine Environmental Data and Information Network",
+        "website": "https://portal.medin.org.uk/portal/start.php",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://portal.medin.org.uk/portal/sitemap.php"
+        }
+      },
+      {
+        "id": 283,
+        "name": "Aquadocs",
+        "website": "https://www.aquadocs.org",
+        "metadata": {
+          "type": "Sitegraph",
+          "url": "https://oih.aquadocs.org/aquadocs.json"
+        }
+      },
+      {
+        "id": 292,
+        "name": "Ocean Best Practices System (OBPS)",
+        "website": "https://www.oceanbestpractices.org/",
+        "metadata": {
+          "type": "Sitegraph",
+          "url": "https://oih.oceanbestpractices.org/obps.json"
+        }
+      },
+      {
+        "id": 343,
+        "name": "Ocean Biodiversity Information System",
+        "website": "https://obis.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://obis-sitemaps.s3.amazonaws.com/sitemap_datasets.xml"
+        }
+      },
+      {
+        "id": 351,
+        "name": "Marine Spatial Atlas for the Western Indian Ocean",
+        "website": "http://maspawio.net/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-maspawio/sitemap.xml"
+        }
+      },
+      {
+        "id": 364,
+        "name": "Catalogue - European Marine Observation and Data Network",
+        "website": "https://emodnet.ec.europa.eu/geonetwork/srv/eng/catalog.search#/search",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://emodnet.ec.europa.eu/geonetwork/srv/api/sitemap"
+        }
+      },
+      {
+        "id": 616,
+        "name": "Caribbean Marine Atlas",
+        "website": "https://www.caribbeanmarineatlas.net/home/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-caribbeanmarineatlas/sitemap.xml"
+        }
+      },
+      {
+        "id": 689,
+        "name": "Pacific Data Hub Data Catalogue - Pacific Community",
+        "website": "https://pacificdata.org/data/dataset",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://pacificdata.org/organization/sitemap.xml"
+        }
+      },
+      {
+        "id": 728,
+        "name": "INSTITUTIONAL VIDEOS - Hydrography and Navigation Directorate of Perú",
+        "website": "https://www.dhn.mil.pe/portal/videos-institucionales",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.dhn.mil.pe/portal/videos-institucionales"
+        }
+      },
+      {
+        "id": 893,
+        "name": "Deep Seabed and Ocean Database - International Seabed Authority",
+        "website": "https://data.isa.org.jm",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://data.isa.org.jm/static/oih/site_map_oih_deepdata.xml"
+        }
+      },
+      {
+        "id": 1098,
+        "name": "Oceanscape",
+        "website": "https://oceanscape.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://oceanscape.org/organisation-sitemap.xml"
+        }
+      },
+      {
+        "id": 1390,
+        "name": "Ocean Data and Information Network for Africa - Projects Portal",
+        "website": "https://ioc-africa.org/dbs/displayData.php",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://ioc-africa.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 1972,
+        "name": "Marine Training - European Marine Biological Resource Centre",
+        "website": "https://www.marinetraining.eu/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.marinetraining.eu/sitemap.xml"
+        }
+      },
+      {
+        "id": 3125,
+        "name": "African Coastal and Marine Atlas",
+        "website": "https://acma.africanmarineatlas.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-acma/sitemap.xml"
+        }
+      },
+      {
+        "id": 3246,
+        "name": "Indonesia NODC",
+        "website": "https://geonode.nodc.id/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://geonode.nodc.id/sitemap.xml"
+        }
+      },
+      {
+        "id": 3247,
+        "name": "Partnership for Observation of the Global Ocean",
+        "website": "https://pogo-ocean.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://pogo-ocean.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3263,
+        "name": "CIOOS Data Catalogue",
+        "website": "https://catalogue.cioos.ca/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://catalogue.cioos.ca/sitemap/sitemap-dataset_jsonld_schemaorg-1.xml"
+        }
+      },
+      {
+        "id": 3267,
+        "name": "Research Data Australia",
+        "website": "https://researchdata.edu.au",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://researchdata.edu.au/home/sitemap/?ds=384,393,16"
+        }
+      },
+      {
+        "id": 3270,
+        "name": "Marine Scotland Open Data",
+        "website": "https://data.marine.gov.scot",
+        "metadata": {
+          "type": "Sitegraph",
+          "url": "https://data.marine.gov.scot/data.json"
+        }
+      },
+      {
+        "id": 3271,
+        "name": "Royal Belgian Institute of Natural Sciences Metadata Portal",
+        "website": "https://metadata.naturalsciences.be",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://metadata.naturalsciences.be/geonetwork/srv/api/sitemap"
+        }
+      },
+      {
+        "id": 3274,
+        "name": "National Marine Data and Information Service",
+        "website": "http://222.186.3.18:8888/erddap/index.html",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "http://222.186.3.18:8888/erddap/sitemap.xml"
+        }
+      },
+      {
+        "id": 3275,
+        "name": "National Marine Data and Information Service",
+        "website": "http://222.186.3.18:8888/erddap/index.html",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "http://221.186.3.18:8888/erddap/sitemap.xml"
+        }
+      },
+      {
+        "id": 3276,
+        "name": "CCLME Eco-GIS Viewer",
+        "website": "https://www.ideo-cclme.ieo.es",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://ideo-cclme.ieo.es/odis/odis_sitemap.xml"
+        }
+      },
+      {
+        "id": 3277,
+        "name": "OpenASFA",
+        "website": "https://www.fao.org/fishery/en/openasfa",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.fao.org/fishery/sitemap.xml"
+        }
+      },
+      {
+        "id": 3287,
+        "name": "Biological and Chemical Oceanography Data Management Office",
+        "website": "https://www.bco-dmo.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.bco-dmo.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3288,
+        "name": "UNEP Data Catalogue",
+        "website": "https://data.unep.org/app",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://data.unep.org/oceans_sitemap2.xml"
+        }
+      },
+      {
+        "id": 3289,
+        "name": "ZMT DataPortal",
+        "website": "https://dataportal.leibniz-zmt.de/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://dataportal.leibniz-zmt.de/sitemap.xml"
+        }
+      },
+      {
+        "id": 3290,
+        "name": "WIO Symphony: a tool for cumulative impact assessment in the Western Indian Ocean",
+        "website": "https://symphony.nairobiconvention.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/WIOSymphony/wiosym/main/metadata/sitemap.xml"
+        }
+      },
+      {
+        "id": 3291,
+        "name": "CLIVAR and Carbon Hydrographic Data",
+        "website": "https://cchdo.ucsd.edu/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://cchdo.ucsd.edu/sitemap.xml"
+        }
+      },
+      {
+        "id": 3292,
+        "name": "The Rolling Deck to Repository",
+        "website": "https://www.rvdata.us/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://service.rvdata.us/api/sitemap/"
+        }
+      },
+      {
+        "id": 3293,
+        "name": "Pacific Environment Portal",
+        "website": "https://pacific-data.sprep.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-pedp/sitemap.xml"
+        }
+      },
+      {
+        "id": 3294,
+        "name": "Better Biomolecular Ocean Practices",
+        "website": "https://github.com/BeBOP-OBON",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/BeBOP-OBON/odis-interface/main/sitemap.xml"
+        }
+      },
+      {
+        "id": 3295,
+        "name": "NOAA NCEI Marine Microplastics Database",
+        "website": "https://marinemicroplastics-noaa.hub.arcgis.com/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.ncei.noaa.gov/sites/default/files/2024-04/microplastics-sitemap.xml"
+        }
+      },
+      {
+        "id": 3296,
+        "name": "ODINAFRICA portal for marine-related projects, research vessels, past and upcoming research cruises in the region, and other ocean observation platforms",
+        "website": "https://ioc-africa.org/dbs/displayData.php",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://ioc-africa.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3297,
+        "name": "Global Biodiversity Information Facility",
+        "website": "https://gbif.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://www.gbif.org/sitemap-dataset.xml"
+        }
+      },
+      {
+        "id": 3298,
+        "name": "CCLME Training Portal",
+        "website": "http://cclme.training.ieo.es",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "http://cclme.training.ieo.es/odis/sitemap.xml"
+        }
+      },
+      {
+        "id": 3299,
+        "name": "Ocean Data Platform",
+        "website": "https://app.hubocean.earth/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://app.hubocean.earth/sitemap.xml"
+        }
+      },
+      {
+        "id": 3300,
+        "name": "Earth System Science Data Portal - Ministry of Earth Sciences, Government of India",
+        "website": "https://incois.gov.in/essdp/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://incois.gov.in/essdp/xml/sitemap.xml"
+        }
+      },
+      {
+        "id": 3302,
+        "name": "Nova Scotia Geographic Catalogue (gCat)",
+        "website": "https://gcat-geonova.novascotia.ca/geonetwork/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://gcat-geonova.novascotia.ca/geonetwork/srv/api/sitemap"
+        }
+      },
+      {
+        "id": 3303,
+        "name": "Marine Information Management System: South Africa's oceans and coastal data archive",
+        "website": "https://data.ocean.gov.za/mims/catalog/?q=",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://data.ocean.gov.za/mims/catalog/sitemap.xml"
+        }
+      },
+      {
+        "id": 3304,
+        "name": "Argovis Argo collection",
+        "website": "https://argovis.colorado.edu/argoURLhelper",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://argovis.colorado.edu/argo_sitemap.xml"
+        }
+      },
+      {
+        "id": 3305,
+        "name": "MARCO-BOLO dataset catalogue",
+        "website": "https://lab.marcobolo-project.eu/csv-to-json-ld/schema-jsonld/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://lab.marcobolo-project.eu/csv-to-json-ld/sitemap.xml"
+        }
+      },
+      {
+        "id": 3306,
+        "name": "GOOS BioEco metadata portal",
+        "website": "https://bioeco.goosocean.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://github.com/iobis/eov-metadata-app-front-entries/blob/main/sitemap.xml"
+        }
+      },
+      {
+        "id": 3307,
+        "name": "GOOS OCG ERDDAP server",
+        "website": "https://osmc.noaa.gov/erddap/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://osmc.noaa.gov/erddap/sitemap.xml"
+        }
+      },
+      {
+        "id": 3308,
+        "name": "Integrated Ocean Observing System (IOOS®) Data Catalog",
+        "website": "https://data.ioos.us/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://data.ioos.us/sitemap.xml"
+        }
+      },
+      {
+        "id": 3310,
+        "name": "Space Physics Archive Search and Extract",
+        "website": "https://github.com/lechatpito/NASA-ODIS-Examples/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://github.com/lechatpito/NASA-ODIS-Examples/raw/main/sitemap.xml"
+        }
+      },
+      {
+        "id": 3312,
+        "name": "ARPHA Journals - Мarine content source journals",
+        "website": "https://arphahub.com/about/browse_journals/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://pensoft.net/marine-sitemap.xml"
+        }
+      },
+      {
+        "id": 3313,
+        "name": "Benguela Current Convention Spatial Data Portal",
+        "website": "https://geodata.benguelacc.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-benguelacc/sitemap.xml"
+        }
+      },
+      {
+        "id": 3314,
+        "name": "Monitoring of harmful phytoplankton",
+        "website": "http://www.instm.agrinet.tn/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-instm/sitemap-phytoplankton.xml"
+        }
+      },
+      {
+        "id": 3315,
+        "name": "Real-time monitoring of phytoplankton",
+        "website": "http://www.instm.agrinet.tn/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-instm/sitemap-realtime-phytoplankton.xml"
+        }
+      },
+      {
+        "id": 3316,
+        "name": "Tunisian FerryBox project",
+        "website": "http://www.instm.agrinet.tn/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/iodepo/odis-arch/master/collection/tempHosting/data-instm/sitemap-ferrybox.xml"
+        }
+      },
+      {
+        "id": 3318,
+        "name": "California Cooperative Oceanic Fisheries Investigations",
+        "website": "https://calcofi.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://calcofi.io/workflows/datasets/sitemap.xml"
+        }
+      },
+      {
+        "id": 3320,
+        "name": "Universal Plastic",
+        "website": "https://unesco.universalplastic.io/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://unesco.universalplastic.io/unesco/sitemap.xml"
+        }
+      },
+      {
+        "id": 3321,
+        "name": "European Directory of Marine Organisations",
+        "website": "https://edmo.seadatanet.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://edmo.seadatanet.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3322,
+        "name": "European Directory of Marine Environmental Research Projects",
+        "website": "https://edmerp.seadatanet.org",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://edmerp.seadatanet.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3323,
+        "name": "NOAA Fisheries Distribution Mapping and Analysis Portal",
+        "website": "https://apps-st.fisheries.noaa.gov/dismap/DisMAP.html",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://apps-st.fisheries.noaa.gov/dismap/DisMAP.html"
+        }
+      },
+      {
+        "id": 3324,
+        "name": "MBA Data Catalogue (CKAN)",
+        "website": "https://ckan.mba.ac.uk/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://ckan.mba.ac.uk/sitemap_index.xml"
+        }
+      },
+      {
+        "id": 3325,
+        "name": "Synthesis Product for Ocean Time Series",
+        "website": "https://www.bco-dmo.org/dataset/896862",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/NmdWork/SPOTS/refs/heads/main/sitemap.xml"
+        }
+      },
+      {
+        "id": 3326,
+        "name": "Portuguese National Oceanographic Data Centre",
+        "website": "https://data.nodc-portugal.pt/geonetwork/srv/por/catalog.search#/home",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://nodc-portugal.pt/odis/sitemap.xml"
+        }
+      },
+      {
+        "id": 3327,
+        "name": "EOV Metadata Submission Application",
+        "website": "https://eovmetadata.obis.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/BioEcoOcean/metadata-tracking-dev/refs/heads/main/sitemap.xml"
+        }
+      },
+      {
+        "id": 3328,
+        "name": "PTTEP Ocean Data Platform",
+        "website": "https://oceandata.pttep.com/unesco",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://oceandata.pttep.com/sitemap.xml"
+        }
+      },
+      {
+        "id": 3329,
+        "name": "UFZ Spatial Data Catalogue",
+        "website": "https://web.app.ufz.de/geonetwork/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://web.app.ufz.de/geonetwork/srv/api/sitemap"
+        }
+      },
+      {
+        "id": 3330,
+        "name": "Catalogue - NODC Spanish Institute of Oceanography (IEO-CSIC)",
+        "website": "https://nodc.ieo.es/geonetwork",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://nodc.ieo.es/geonetwork/srv/api/sitemap"
+        }
+      },
+      {
+        "id": 3333,
+        "name": "The OBIS Products Catalogue",
+        "website": "https://products.obis.org/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://products.obis.org/sitemap.xml"
+        }
+      },
+      {
+        "id": 3334,
+        "name": "BioEcoOcean Metadata Catalogue",
+        "website": "https://bioecoocean.github.io/data-prov/",
+        "metadata": {
+          "type": "Sitemap",
+          "url": "https://raw.githubusercontent.com/BioEcoOcean/data-prov/refs/heads/main/sitemap.xml"
+        }
+      }
+    ]
+  }
+}
