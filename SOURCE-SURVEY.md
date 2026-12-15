@@ -144,9 +144,11 @@ Each associate has an initial lead. Where a partner operates the archive, follow
 
 ## Registry snapshots
 
-On 2026-12-15 the [source registry snapshot](source-registries.json) recorded all 33/33 entries returned by the [FDSN data center registry](https://www.fdsn.org/ws/datacenters/1/query) and all 67/67 entries returned by the [ODIS-Arch records API](https://catalogue.odis.org/help). Each feed has 100% record coverage for that response. ODIS-Arch contains the sources that supply federation metadata through that feed. Wider IOC listings and institution-to-source attribution remain open. The snapshot preserves publisher URLs and service metadata, including protocols outside the HTTPS candidate catalog.
+On 2026-12-15 the [source registry snapshot](source-registries.json) recorded all 33/33 entries returned by the [FDSN data center registry](https://www.fdsn.org/ws/datacenters/1/query) and all 67/67 entries returned by the [ODIS-Arch records API](https://catalogue.odis.org/help). Each feed has 100% record coverage for that response. ODIS-Arch contains the sources that supply federation metadata through that feed. The snapshot preserves publisher URLs and service metadata, including protocols outside the HTTPS candidate catalog.
 
-Run `node survey-source-registries.ts` to refresh these two discovery feeds. It saves the source records for follow-up and leaves the catalog admission decision to GitHub Actions.
+The same snapshot captured 60/60 National Oceanographic Data Centre hosts and 49/49 Associate Data Unit hosts from UNESCO IOC's IODE directory, or 108 distinct institution records across 71 reported countries. The directory lists NOAA's Integrated Ocean Observing System, USGS and Woods Hole as associate data units, and the Flanders Marine Institute as a national-center host. Each row preserves the host's OceanExpert ID and profile for surveying its holdings. The institution's own source lists determine its data coverage. [IODE directory](https://iode.org/about/data-centers/) · [NOAA IOOS](https://oceanexpert.org/institute/12751) · [USGS](https://oceanexpert.org/institute/12976) · [WHOI](https://oceanexpert.org/institute/9783) · [VLIZ](https://oceanexpert.org/institute/6223)
+
+Run `node survey-source-registries.ts` to refresh the FDSN and ODIS-Arch feeds and the two IODE host rosters. It saves the records for follow-up and leaves the catalog admission decision to GitHub Actions.
 
 ### Candidate coverage in the catalog
 

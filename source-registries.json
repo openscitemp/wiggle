@@ -1591,5 +1591,672 @@
         }
       }
     ]
+  },
+  "iode": {
+    "directory": "https://iode.org/about/data-centers/",
+    "nodc": {
+      "source": "https://oceanexpert.org/api/v1/advancedSearch/search.json?action=advSearch&keywords%5B0%5D=%7C%7CNODC%7C%7C&limit=100&type%5B0%5D=institutions&filter%5B0%5D=Activities+contains&sortby=country",
+      "records": [
+        {
+          "id": 4889,
+          "institution": "Israel Oceanographic & Limnological Research",
+          "country": "Israel",
+          "profile": "https://oceanexpert.org/institute/4889"
+        },
+        {
+          "id": 4958,
+          "institution": "All-Russian Research Institute Hydrometeorological Information - World Data Center, Obninsk",
+          "country": "Russian Federation",
+          "profile": "https://oceanexpert.org/institute/4958"
+        },
+        {
+          "id": 5042,
+          "institution": "Australian Ocean Data Network",
+          "country": "Australia",
+          "profile": "https://oceanexpert.org/institute/5042"
+        },
+        {
+          "id": 5177,
+          "institution": "Bundesamt fuer Seeschifffahrt und Hydrographie (Federal Maritime and Hydrographic Agency)",
+          "country": "Germany",
+          "profile": "https://oceanexpert.org/institute/5177"
+        },
+        {
+          "id": 5242,
+          "institution": "National Oceanography Centre Liverpool, Proudman Oceanographic Laboratory Research",
+          "country": "United Kingdom of Great Britain and Northern Ireland",
+          "profile": "https://oceanexpert.org/institute/5242"
+        },
+        {
+          "id": 5591,
+          "institution": "Benin Oceanographic and Fisheries Research Centre",
+          "country": "Benin",
+          "profile": "https://oceanexpert.org/institute/5591"
+        },
+        {
+          "id": 5934,
+          "institution": "Navy of Peru, Directorate of Hydrography and Navigation",
+          "country": "Peru",
+          "profile": "https://oceanexpert.org/institute/5934"
+        },
+        {
+          "id": 5942,
+          "institution": "Dirección General Marítima Colombia",
+          "country": "Colombia",
+          "profile": "https://oceanexpert.org/institute/5942"
+        },
+        {
+          "id": 6223,
+          "institution": "Flanders Marine Institute",
+          "country": "Belgium",
+          "profile": "https://oceanexpert.org/institute/6223"
+        },
+        {
+          "id": 6509,
+          "institution": "French Institute for the Exploitation of the Sea, Ifremer, Centre de Bretagne",
+          "country": "France",
+          "profile": "https://oceanexpert.org/institute/6509"
+        },
+        {
+          "id": 6622,
+          "institution": "Fisheries and Marine Sciences Institute",
+          "country": "Madagascar",
+          "profile": "https://oceanexpert.org/institute/6622"
+        },
+        {
+          "id": 6631,
+          "institution": "National Institute of Science and Technology of the Sea, Salambo",
+          "country": "Tunisia",
+          "profile": "https://oceanexpert.org/institute/6631"
+        },
+        {
+          "id": 6717,
+          "institution": "Institute of Marine Research",
+          "country": "Norway",
+          "profile": "https://oceanexpert.org/institute/6717"
+        },
+        {
+          "id": 6731,
+          "institution": "University of Dar es Salaam, Institute of Marine Sciences",
+          "country": "United Republic of Tanzania",
+          "profile": "https://oceanexpert.org/institute/6731"
+        },
+        {
+          "id": 6748,
+          "institution": "Bulgarian Academy of Sciences, Institute of Oceanology",
+          "country": "Bulgaria",
+          "profile": "https://oceanexpert.org/institute/6748"
+        },
+        {
+          "id": 6811,
+          "institution": "Instituto Español de Oceanografía",
+          "country": "Spain",
+          "profile": "https://oceanexpert.org/institute/6811"
+        },
+        {
+          "id": 6941,
+          "institution": "National Institute of Oceanography and Experimental Geophysics",
+          "country": "Italy",
+          "profile": "https://oceanexpert.org/institute/6941"
+        },
+        {
+          "id": 7028,
+          "institution": "Korea  Oceanographic Data Center",
+          "country": "Republic of Korea",
+          "profile": "https://oceanexpert.org/institute/7028"
+        },
+        {
+          "id": 7138,
+          "institution": "Royal Belgian Institute of Natural Sciences, Operational Directorate Natural Environment, Belgian Marine Data Centre",
+          "country": "Belgium",
+          "profile": "https://oceanexpert.org/institute/7138"
+        },
+        {
+          "id": 7171,
+          "institution": "Institute of Oceanology Polish Academy of Sciences",
+          "country": "Poland",
+          "profile": "https://oceanexpert.org/institute/7171"
+        },
+        {
+          "id": 7201,
+          "institution": "Marine Institute Headquarters, Galway",
+          "country": "Ireland",
+          "profile": "https://oceanexpert.org/institute/7201"
+        },
+        {
+          "id": 7269,
+          "institution": "Marine Environmental Data Section, Oceans Science Branch, Fisheries and Oceans Canada",
+          "country": "Canada",
+          "profile": "https://oceanexpert.org/institute/7269"
+        },
+        {
+          "id": 7341,
+          "institution": "Ministry of Scientific Research and Innovation, Institute of Agricultural Research for Development. Specialized Research Centre on Marine Ecosystem (CERECOMA)",
+          "country": "Cameroon",
+          "profile": "https://oceanexpert.org/institute/7341"
+        },
+        {
+          "id": 7492,
+          "institution": "National Institute of Biology, Marine Biology Station, Piran",
+          "country": "Slovenia",
+          "profile": "https://oceanexpert.org/institute/7492"
+        },
+        {
+          "id": 7527,
+          "institution": "National Marine Data and Information Service",
+          "country": "China",
+          "profile": "https://oceanexpert.org/institute/7527"
+        },
+        {
+          "id": 7656,
+          "institution": "Royal Netherlands Institute for Sea Research",
+          "country": "Netherlands (Kingdom of the)",
+          "profile": "https://oceanexpert.org/institute/7656"
+        },
+        {
+          "id": 7679,
+          "institution": "Nigerian Institute for Oceanography and Marine Research",
+          "country": "Nigeria",
+          "profile": "https://oceanexpert.org/institute/7679"
+        },
+        {
+          "id": 8113,
+          "institution": "National Institute for Marine Research and Development “Grigore Antipa”",
+          "country": "Romania",
+          "profile": "https://oceanexpert.org/institute/8113"
+        },
+        {
+          "id": 8297,
+          "institution": "Servicio Hidrográfico y Oceanográfico de la Armada",
+          "country": "Chile",
+          "profile": "https://oceanexpert.org/institute/8297"
+        },
+        {
+          "id": 8300,
+          "institution": "Seychelles Fishing Authority",
+          "country": "Seychelles",
+          "profile": "https://oceanexpert.org/institute/8300"
+        },
+        {
+          "id": 8303,
+          "institution": "Turkish Naval Forces,  Office of Navigation, Hydrography and Oceanography",
+          "country": "Türkiye",
+          "profile": "https://oceanexpert.org/institute/8303"
+        },
+        {
+          "id": 8493,
+          "institution": "Swedish Meteorological and Hydrological Institute, Norrköping",
+          "country": "Sweden",
+          "profile": "https://oceanexpert.org/institute/8493"
+        },
+        {
+          "id": 9824,
+          "institution": "Institute of Oceanography and  Fisheries Croatia",
+          "country": "Croatia",
+          "profile": "https://oceanexpert.org/institute/9824"
+        },
+        {
+          "id": 9868,
+          "institution": "Naval Hydrography Service",
+          "country": "Argentina",
+          "profile": "https://oceanexpert.org/institute/9868"
+        },
+        {
+          "id": 10049,
+          "institution": "Mauritanian Institute of Oceanographic Research and Fisheries. (IMROP)",
+          "country": "Mauritania",
+          "profile": "https://oceanexpert.org/institute/10049"
+        },
+        {
+          "id": 10189,
+          "institution": "Indian National Centre for Ocean Information Services",
+          "country": "India",
+          "profile": "https://oceanexpert.org/institute/10189"
+        },
+        {
+          "id": 10324,
+          "institution": "Hellenic Centre for Marine Research (HCMR), Hellenic National Oceanographic Data Centre (HNODC)",
+          "country": "Greece",
+          "profile": "https://oceanexpert.org/institute/10324"
+        },
+        {
+          "id": 10357,
+          "institution": "National Center for Oceanic Research Abidjan",
+          "country": "Côte d'Ivoire",
+          "profile": "https://oceanexpert.org/institute/10357"
+        },
+        {
+          "id": 10429,
+          "institution": "National Institute of Oceanography and Fisheries, Alexandria",
+          "country": "Egypt",
+          "profile": "https://oceanexpert.org/institute/10429"
+        },
+        {
+          "id": 10730,
+          "institution": "Brazilian Navy Hydrographic Center,  Directorate of Hydrography and Navigation",
+          "country": "Brazil",
+          "profile": "https://oceanexpert.org/institute/10730"
+        },
+        {
+          "id": 10739,
+          "institution": "National Institute of Oceanography, Karachi",
+          "country": "Pakistan",
+          "profile": "https://oceanexpert.org/institute/10739"
+        },
+        {
+          "id": 10981,
+          "institution": "Badan Pengkajian dan Penerapan Teknologi, Agency for the Assessment & Application of Technology",
+          "country": "Indonesia",
+          "profile": "https://oceanexpert.org/institute/10981"
+        },
+        {
+          "id": 11036,
+          "institution": "Japan Oceanographic Data Center",
+          "country": "Japan",
+          "profile": "https://oceanexpert.org/institute/11036"
+        },
+        {
+          "id": 11345,
+          "institution": "Ministry of Science, Technology and Innovation, National Oceanography Directorate",
+          "country": "Malaysia",
+          "profile": "https://oceanexpert.org/institute/11345"
+        },
+        {
+          "id": 11578,
+          "institution": "Kenya Marine and Fisheries Research Institute",
+          "country": "Kenya",
+          "profile": "https://oceanexpert.org/institute/11578"
+        },
+        {
+          "id": 11858,
+          "institution": "Ukrainian Scientific Centre of Ecology of the Sea",
+          "country": "Ukraine",
+          "profile": "https://oceanexpert.org/institute/11858"
+        },
+        {
+          "id": 12067,
+          "institution": "Oceanography Centre, University of Cyprus",
+          "country": "Cyprus",
+          "profile": "https://oceanexpert.org/institute/12067"
+        },
+        {
+          "id": 12501,
+          "institution": "Instituto Hidrográfico Lisboa",
+          "country": "Portugal",
+          "profile": "https://oceanexpert.org/institute/12501"
+        },
+        {
+          "id": 12837,
+          "institution": "Universidad Autonoma de Baja California, Instituto de Investigaciones Oceanologicas (UABC)",
+          "country": "Mexico",
+          "profile": "https://oceanexpert.org/institute/12837"
+        },
+        {
+          "id": 13565,
+          "institution": "Oceanographic Research Center of Dakar Thiaroye",
+          "country": "Senegal",
+          "profile": "https://oceanexpert.org/institute/13565"
+        },
+        {
+          "id": 14198,
+          "institution": "Marine Pollution Control and Monitoring Center",
+          "country": "Democratic Republic of the Congo",
+          "profile": "https://oceanexpert.org/institute/14198"
+        },
+        {
+          "id": 14776,
+          "institution": "National Institute for Hydrography and Navigation",
+          "country": "Mozambique",
+          "profile": "https://oceanexpert.org/institute/14776"
+        },
+        {
+          "id": 14932,
+          "institution": "Instituto Português do Mar e da Atmosfera, I. P.",
+          "country": "Portugal",
+          "profile": "https://oceanexpert.org/institute/14932"
+        },
+        {
+          "id": 16487,
+          "institution": "Fisheries Scientific Survey Division , Ghana Oceanographic Data Centre",
+          "country": "Ghana",
+          "profile": "https://oceanexpert.org/institute/16487"
+        },
+        {
+          "id": 17811,
+          "institution": "Scientific Research Center of Conakry Rogbane",
+          "country": "Guinea",
+          "profile": "https://oceanexpert.org/institute/17811"
+        },
+        {
+          "id": 18000,
+          "institution": "Ministry of Energy, Republic State Enterprise \"Kazhydromet\"",
+          "country": "Kazakhstan",
+          "profile": "https://oceanexpert.org/institute/18000"
+        },
+        {
+          "id": 18086,
+          "institution": "Iranian National Center for Ocean Data",
+          "country": "Iran (Islamic Republic of)",
+          "profile": "https://oceanexpert.org/institute/18086"
+        },
+        {
+          "id": 19208,
+          "institution": "Department for Continental Shelf, Maritime Zones Administration and Exploration",
+          "country": "Mauritius",
+          "profile": "https://oceanexpert.org/institute/19208"
+        },
+        {
+          "id": 21608,
+          "institution": "Oceanographic and Antarctic Institute of the Ecuadorian Navy",
+          "country": "Ecuador",
+          "profile": "https://oceanexpert.org/institute/21608"
+        },
+        {
+          "id": 25275,
+          "institution": "National Oceanographic and Marine Data and Information Center of Panama",
+          "country": "Panama",
+          "profile": "https://oceanexpert.org/institute/25275"
+        }
+      ]
+    },
+    "adu": {
+      "source": "https://oceanexpert.org/api/v1/advancedSearch/search.json?action=advSearch&keywords%5B0%5D=%7C%7CADU%7C%7C&limit=100&type%5B0%5D=all",
+      "records": [
+        {
+          "id": 5550,
+          "institution": "Coastal Zone Management Unit",
+          "country": "Barbados",
+          "profile": "https://oceanexpert.org/institute/5550"
+        },
+        {
+          "id": 5976,
+          "institution": "Duke University, Nicholas School of the Environment",
+          "country": "United States of America",
+          "profile": "https://oceanexpert.org/institute/5976"
+        },
+        {
+          "id": 6271,
+          "institution": "Senckenberg Gesellschaft für Naturforschung",
+          "country": "Germany",
+          "profile": "https://oceanexpert.org/institute/6271"
+        },
+        {
+          "id": 6715,
+          "institution": "Hellenic Centre for Marine Research,  Crete",
+          "country": "Greece",
+          "profile": "https://oceanexpert.org/institute/6715"
+        },
+        {
+          "id": 6795,
+          "institution": "Instituto de Investigaciones Marinas y Costeras José Benito Vives de Andreis",
+          "country": "Colombia",
+          "profile": "https://oceanexpert.org/institute/6795"
+        },
+        {
+          "id": 7168,
+          "institution": "The Marine Biological Association of the United Kingdom",
+          "country": "United Kingdom of Great Britain and Northern Ireland",
+          "profile": "https://oceanexpert.org/institute/7168"
+        },
+        {
+          "id": 8887,
+          "institution": "Simon Bolivar University",
+          "country": "Venezuela (Bolivarian Republic of)",
+          "profile": "https://oceanexpert.org/institute/8887"
+        },
+        {
+          "id": 9783,
+          "institution": "Woods Hole Oceanographic Institution",
+          "country": "United States of America",
+          "profile": "https://oceanexpert.org/institute/9783"
+        },
+        {
+          "id": 10573,
+          "institution": "International Council for the Exploration of the Sea",
+          "country": "Denmark",
+          "profile": "https://oceanexpert.org/institute/10573"
+        },
+        {
+          "id": 11252,
+          "institution": "Institute of Oceanography and Environment",
+          "country": "Malaysia",
+          "profile": "https://oceanexpert.org/institute/11252"
+        },
+        {
+          "id": 11420,
+          "institution": "Centre for Marine Living Resources & Ecology, Ministry of Earth Sciences, Government of India",
+          "country": "India",
+          "profile": "https://oceanexpert.org/institute/11420"
+        },
+        {
+          "id": 11577,
+          "institution": "National Fisheries Institute Ecuador",
+          "country": "Ecuador",
+          "profile": "https://oceanexpert.org/institute/11577"
+        },
+        {
+          "id": 11723,
+          "institution": "Permanent Commission for the South Pacific",
+          "country": "Ecuador",
+          "profile": "https://oceanexpert.org/institute/11723"
+        },
+        {
+          "id": 11791,
+          "institution": "Bjerknes Centre for Climate Research",
+          "country": "Norway",
+          "profile": "https://oceanexpert.org/institute/11791"
+        },
+        {
+          "id": 11797,
+          "institution": "Japan Agency for Marine-Earth Science and Technology, Yokosuka",
+          "country": "Japan",
+          "profile": "https://oceanexpert.org/institute/11797"
+        },
+        {
+          "id": 11800,
+          "institution": "Tulane University",
+          "country": "United States of America",
+          "profile": "https://oceanexpert.org/institute/11800"
+        },
+        {
+          "id": 11858,
+          "institution": "Ukrainian Scientific Centre of Ecology of the Sea",
+          "country": "Ukraine",
+          "profile": "https://oceanexpert.org/institute/11858"
+        },
+        {
+          "id": 12158,
+          "institution": "Global Biodiversity Information Facility",
+          "country": "Denmark",
+          "profile": "https://oceanexpert.org/institute/12158"
+        },
+        {
+          "id": 12751,
+          "institution": "NOAA - National Ocean Service - Integrated Ocean Observing System",
+          "country": "United States of America",
+          "profile": "https://oceanexpert.org/institute/12751"
+        },
+        {
+          "id": 12976,
+          "institution": "U.S. Geological Survey HQ",
+          "country": "United States of America",
+          "profile": "https://oceanexpert.org/institute/12976"
+        },
+        {
+          "id": 13169,
+          "institution": "International Seabed Authority",
+          "country": "Jamaica",
+          "profile": "https://oceanexpert.org/institute/13169"
+        },
+        {
+          "id": 13360,
+          "institution": "Ivane Javakhishvili Tbilisi State University",
+          "country": "Georgia",
+          "profile": "https://oceanexpert.org/institute/13360"
+        },
+        {
+          "id": 13485,
+          "institution": "Marine Science Centre, Basrah University",
+          "country": "Iraq",
+          "profile": "https://oceanexpert.org/institute/13485"
+        },
+        {
+          "id": 13810,
+          "institution": "Department of Forestry, Fisheries and the Environment",
+          "country": "South Africa",
+          "profile": "https://oceanexpert.org/institute/13810"
+        },
+        {
+          "id": 15476,
+          "institution": "University of Oslo",
+          "country": "Norway",
+          "profile": "https://oceanexpert.org/institute/15476"
+        },
+        {
+          "id": 15961,
+          "institution": "ASEAN Centre for Biodiversity",
+          "country": "Philippines",
+          "profile": "https://oceanexpert.org/institute/15961"
+        },
+        {
+          "id": 17014,
+          "institution": "CSIRO Oceans and Atmosphere Information and Data Centre, Hobart",
+          "country": "Australia",
+          "profile": "https://oceanexpert.org/institute/17014"
+        },
+        {
+          "id": 17362,
+          "institution": "Kuwait Institute for Scientific Research (KISR)",
+          "country": "Kuwait",
+          "profile": "https://oceanexpert.org/institute/17362"
+        },
+        {
+          "id": 17441,
+          "institution": "The National Institute of Statistics and Geography",
+          "country": "Mexico",
+          "profile": "https://oceanexpert.org/institute/17441"
+        },
+        {
+          "id": 17768,
+          "institution": "Conservation of Arctic Flora and Fauna.",
+          "country": "Iceland",
+          "profile": "https://oceanexpert.org/institute/17768"
+        },
+        {
+          "id": 18212,
+          "institution": "Center for the Study of Marine Systems, National Patagonian Center",
+          "country": "Argentina",
+          "profile": "https://oceanexpert.org/institute/18212"
+        },
+        {
+          "id": 18356,
+          "institution": "National Natural Parks of Colombia",
+          "country": "Colombia",
+          "profile": "https://oceanexpert.org/institute/18356"
+        },
+        {
+          "id": 18704,
+          "institution": "Ocean Tracking Network",
+          "country": "Canada",
+          "profile": "https://oceanexpert.org/institute/18704"
+        },
+        {
+          "id": 18799,
+          "institution": "Trinity College Dublin, Centre for Environmental Humanities",
+          "country": "Ireland",
+          "profile": "https://oceanexpert.org/institute/18799"
+        },
+        {
+          "id": 19097,
+          "institution": "Quantitative Aquatics",
+          "country": "Philippines",
+          "profile": "https://oceanexpert.org/institute/19097"
+        },
+        {
+          "id": 19262,
+          "institution": "Tecnology University of Panama",
+          "country": "Panama",
+          "profile": "https://oceanexpert.org/institute/19262"
+        },
+        {
+          "id": 19724,
+          "institution": "Marine Environmental Data and Information Network",
+          "country": "United Kingdom of Great Britain and Northern Ireland",
+          "profile": "https://oceanexpert.org/institute/19724"
+        },
+        {
+          "id": 19829,
+          "institution": "Japan Agency for Marine-Earth Science and Technology (JAMSTEC), Global Oceanographic Data Center (GODAC)",
+          "country": "Japan",
+          "profile": "https://oceanexpert.org/institute/19829"
+        },
+        {
+          "id": 20738,
+          "institution": "Centre for Environment, Fisheries and Aquaculture Science",
+          "country": "United Kingdom of Great Britain and Northern Ireland",
+          "profile": "https://oceanexpert.org/institute/20738"
+        },
+        {
+          "id": 20989,
+          "institution": "HELCOM - Baltic Marine Environment Protection Commission",
+          "country": "Finland",
+          "profile": "https://oceanexpert.org/institute/20989"
+        },
+        {
+          "id": 21369,
+          "institution": "OSPAR Commission",
+          "country": "United Kingdom of Great Britain and Northern Ireland",
+          "profile": "https://oceanexpert.org/institute/21369"
+        },
+        {
+          "id": 22926,
+          "institution": "Research Center for Oceanography-National Research and Innovation Agency (BRIN) Indonesia",
+          "country": "Indonesia",
+          "profile": "https://oceanexpert.org/institute/22926"
+        },
+        {
+          "id": 22970,
+          "institution": "Kelp Blue",
+          "country": "Namibia",
+          "profile": "https://oceanexpert.org/institute/22970"
+        },
+        {
+          "id": 23140,
+          "institution": "University of British Columbia, Beaty Biodiversity Museum",
+          "country": "Canada",
+          "profile": "https://oceanexpert.org/institute/23140"
+        },
+        {
+          "id": 23521,
+          "institution": "Ministerio de Ambiente y Energía",
+          "country": "Ecuador",
+          "profile": "https://oceanexpert.org/institute/23521"
+        },
+        {
+          "id": 23686,
+          "institution": "National Marine Biodiversity Institute of Korea",
+          "country": "Republic of Korea",
+          "profile": "https://oceanexpert.org/institute/23686"
+        },
+        {
+          "id": 24946,
+          "institution": "National Education and Research Network",
+          "country": "Brazil",
+          "profile": "https://oceanexpert.org/institute/24946"
+        },
+        {
+          "id": 25303,
+          "institution": "Canadian Integrated Ocean Observing System",
+          "country": "Canada",
+          "profile": "https://oceanexpert.org/institute/25303"
+        },
+        {
+          "id": 27722,
+          "institution": "Ecology and Geochemistry Laboratory",
+          "country": "Panama",
+          "profile": "https://oceanexpert.org/institute/27722"
+        }
+      ]
+    }
   }
 }
