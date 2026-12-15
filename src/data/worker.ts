@@ -6,12 +6,13 @@ import { ScientificFieldManager } from "../fields/open.ts";
 import { FieldError, fieldBatchTransfer } from "../fields/protocols.ts";
 import { ScenarioManager } from "../scenarios/service.ts";
 import { openSnow17 } from "../scenarios/snow17.ts";
+import { openPddSnow } from "../scenarios/pdd.ts";
 
 const scope = self as DedicatedWorkerGlobalScope;
 const pending = new Map<number, AbortController>();
 let terrain: TerrainDataset | undefined;
 const fields = new ScientificFieldManager();
-const scenarios = new ScenarioManager(fields, { snow17: openSnow17 });
+const scenarios = new ScenarioManager(fields, { snow17: openSnow17, "pdd-snow": openPddSnow });
 
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;

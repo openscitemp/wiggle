@@ -6,14 +6,14 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeArrayBuffer } from "geotiff";
 import { chromium, type Page } from "playwright";
-import { atmosphereOceanFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
+import { atmosphereOceanFixture, pddForcingFixture, scenarioForcingFixture } from "./scientific-fixtures.ts";
 import { zarrObjects } from "./zarr-fixture.ts";
 import reference from "./snow17-reference.json" with { type: "json" };
 import type { WorkerOperations, WorkerRequest, WorkerResponse } from "../src/data/worker-protocol.ts";
 
 const root = resolve(fileURLToPath(new URL("../dist/", import.meta.url)));
 const forcingFiles = new Map([["/wiggle/forcing-first.nc", scenarioForcingFixture([10, 90])],
-  ["/wiggle/forcing-second.nc", scenarioForcingFixture([80, 20])]]);
+  ["/wiggle/forcing-second.nc", scenarioForcingFixture([80, 20])], ["/wiggle/forcing-climate.nc", pddForcingFixture()]]);
 const terrain = Buffer.from(writeArrayBuffer(Float32Array.of(-4_000, -500, 500, 4_000, -3_000, -250, 250, 3_000), {
   width: 4,
   height: 2,
@@ -187,8 +187,31 @@ async function scenarioWorker(page: Page): Promise<void> {
       const borrowed = await request("probeField", [field.fieldId, { latitude: 50, longitude: 0,
         variableId: field.metadata.variables.find(variable => variable.name === "elevation")?.id }]);
       await request("closeField", [field.fieldId]);
+      const climateUrl = new URL("../forcing-climate.nc", url).href;
+      const climate = await request("openField", [{ kind: "url", url: climateUrl }]);
+      const monthly = await request("openScenario", [{ model: "pdd-snow", grid: { bounds: [-0.5, 49.5, 1.5, 51.5], width: 2, height: 2 },
+        parameters: { melt_factor_snow: 3, temperature_stddev: 0, snow_temperature: 0, rain_temperature: 2, lapse_rate: 6.5 },
+        inputs: Object.fromEntries(climate.metadata.variables.map(variable => [variable.name,
+          ["temperature", "precipitation"].includes(variable.name) ? { forcing: { calendar: "gregorian", kind: "climatology",
+            period: [2001, 2025], frames: Array.from({ length: 12 }, (_, index) => ({ month: index + 1,
+              source: { kind: "url", url: climateUrl }, selection: { variableId: variable.id, indices: { time: index } } })) } }
+            : { field: climate, selection: { variableId: variable.id }, resampling: "nearest" }])) }]);
+      const seasonal = [];
+      for (let month = 1; month <= 7; month++) {
+        const frame = await request("advanceScenario", [monthly.scenarioId,
+          { date: `2026-${String(month).padStart(2, "0")}-01T00:00:00Z`, months: 1 }]);
+        if (frame.outputs.swe.kind !== "scalar") throw new Error("Expected monthly snow raster.");
+        seasonal.push({ date: frame.date, swe: frame.outputs.swe.values[0], valid: [...frame.outputs.swe.mask],
+          month: frame.forcing?.temperature.selection.indices?.time, period: frame.forcing?.temperature.period,
+          source: frame.forcing?.temperature.provenance[0]?.id });
+      }
+      await request("resetScenario", [monthly.scenarioId]);
+      const leap = await request("advanceScenario", [monthly.scenarioId, { date: "2024-02-01T00:00:00Z", months: 1 }]);
+      await request("closeScenario", [monthly.scenarioId]);
+      await request("closeField", [climate.fieldId]);
       const values = [first, second, reset, short].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null);
-      return { values, dates: [first.date, second.date, reset.date, short.date],
+      return { values, seasonal, leap: leap.outputs.swe.kind === "scalar" ? leap.outputs.swe.values[0] : null,
+        dates: [first.date, second.date, reset.date, short.date],
         managed: [managedFirst, managedSecond, managedReset].map(frame => frame.outputs.swe.kind === "scalar" ? frame.outputs.swe.values[0] : null),
         forcingSource: managedSecond.forcing?.precipitation.provenance[0]?.id,
         forcingTime: managedSecond.forcing?.precipitation.selection.indices?.time, borrowedValue: borrowed.value,
@@ -201,6 +224,12 @@ async function scenarioWorker(page: Page): Promise<void> {
   assert.ok(result.forcingSource?.endsWith("/wiggle/forcing-second.nc"));
   assert.equal(result.forcingTime, 1);
   assert.equal(result.borrowedValue, 0);
+  assert.deepEqual(result.seasonal.map(frame => frame.swe), [62, 118, 180, 0, 0, 0, 0]);
+  assert.deepEqual(result.seasonal.map(frame => frame.month), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(result.seasonal[0].period, [2001, 2025]);
+  assert.ok(result.seasonal.every(frame => frame.source?.endsWith("/wiggle/forcing-climate.nc") && frame.valid.filter(value => value === 1).length === 3));
+  assert.equal(result.seasonal[6].date, "2026-08-01T00:00:00Z");
+  assert.equal(result.leap, 58);
   assert.deepEqual(result.dates, ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-01T03:00:00Z"]);
   assert.equal(result.mask.filter(value => value === 1).length, 3);
   assert.ok(result.provenance > 0);

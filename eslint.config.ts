@@ -31,7 +31,7 @@ export default tseslint.config(
         })),
         patterns: [{
           group: ["**/fields/fieldglass.ts", "**/fields/features.ts", "**/fields/geotiff.ts",
-            "**/fields/open.ts", "**/fields/points.ts", "**/fields/geotiff-http.ts", "**/scenarios/service.ts", "**/scenarios/snow17.ts"],
+            "**/fields/open.ts", "**/fields/points.ts", "**/fields/geotiff-http.ts", "**/scenarios/service.ts", "**/scenarios/snow17.ts", "**/scenarios/pdd.ts"],
           message: "Views and UI consume shared field batches, never source decoders.",
         }],
       }],

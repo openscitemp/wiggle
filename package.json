@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "tsx scripts/build-snow17.ts",
-    "prebuild": "tsx scripts/build-snow17.ts",
-    "pretest": "tsx scripts/build-snow17.ts",
+    "predev": "tsx scripts/build-snow17.ts && tsx scripts/build-pdd.ts",
+    "prebuild": "tsx scripts/build-snow17.ts && tsx scripts/build-pdd.ts",
+    "pretest": "tsx scripts/build-snow17.ts && tsx scripts/build-pdd.ts",
     "benchmark:terrain": "tsx scripts/benchmark-terrain.ts",
     "benchmark:fields": "npm run build && node test/field-memory.ts",
     "build": "vite build",

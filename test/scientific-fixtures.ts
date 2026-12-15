@@ -5,6 +5,21 @@ interface Variable {
   values: readonly number[];
 }
 
+export function pddForcingFixture(): Buffer {
+  const temperatures = [-10, -5, 0, 5, 10, 15, 20, 15, 10, 5, 0, -5];
+  return netcdfFixture({ time: 12, lat: 2, lon: 2 }, [
+    { name: "time", dimensions: ["time"], attributes: { axis: "T", calendar: "gregorian", units: "days since 2026-01-01" },
+      values: temperatures.map((_, index) => (Date.UTC(2026, index, 1) - Date.UTC(2026, 0, 1)) / 86_400_000) },
+    { name: "lat", dimensions: ["lat"], attributes: { axis: "Y", units: "degrees_north" }, values: [50, 51] },
+    { name: "lon", dimensions: ["lon"], attributes: { axis: "X", units: "degrees_east" }, values: [0, 1] },
+    { name: "temperature", dimensions: ["time", "lat", "lon"], attributes: { units: "C" }, values: temperatures.flatMap(value => Array<number>(4).fill(value)) },
+    { name: "precipitation", dimensions: ["time", "lat", "lon"], attributes: { units: "mm/day" }, values: Array<number>(48).fill(2) },
+    { name: "elevation", dimensions: ["lat", "lon"], attributes: { units: "m" }, values: [0, 0, 0, 0] },
+    { name: "reference_elevation", dimensions: ["lat", "lon"], attributes: { units: "m" }, values: [0, 0, 0, 0] },
+    { name: "land_fraction", dimensions: ["lat", "lon"], attributes: { units: "1" }, values: [1, 0, 1, 1] },
+  ]);
+}
+
 export function scenarioForcingFixture(precipitation: number | readonly [number, number] = 10): Buffer {
   return netcdfFixture({ time: 2, lat: 2, lon: 2 }, [
     { name: "time", dimensions: ["time"], attributes: { axis: "T", units: "hours since 2026-01-01" }, values: [0, 24] },
