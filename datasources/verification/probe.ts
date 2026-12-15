@@ -4,18 +4,28 @@ export const limits = { file: 0, directory: 4_096, json: 0, range: 16, tiff: 16 
 
 export type ProbeKind = keyof typeof limits;
 export type Probe = { readonly url: string; readonly kind: ProbeKind };
-export type Failure = { readonly reason: string; readonly retryable?: boolean; readonly timedOut?: true };
+export type Failure = { readonly reason: string; readonly status?: number; readonly retryable?: boolean; readonly timedOut?: true; readonly retryAfterMs?: number };
 export type PrefixReport = { bytesConsumed: number; elapsedMs: number; reason?: string };
-export type Prober = (probe: Probe, deadlineMs: number, reportPrefix?: (report: PrefixReport) => void) => Promise<Failure | undefined>;
+export type SendRequest = <T>(operation: () => Promise<T>, failureOf: (result: T) => Failure | undefined) => Promise<T>;
+export type Prober = (probe: Probe, deadlineMs: number, send: SendRequest, reportPrefix?: (report: PrefixReport) => void) => Promise<Failure | undefined>;
 
 export function requestTimeout(deadlineMs: number): Failure {
   return { reason: `Request timed out after ${deadlineMs} ms`, retryable: true, timedOut: true };
 }
 
-export function statusFailure(status: number): Failure | undefined {
+function retryAfterDelay(value: string): number | undefined {
+  if (/^\d+$/u.test(value)) return Math.min(Number(value) * 1000, Number.MAX_SAFE_INTEGER);
+  const gmt = /^(?:[a-z]{3}, \d{2} [a-z]{3} \d{4}|[a-z]+, \d{2}-[a-z]{3}-\d{2}) \d{2}:\d{2}:\d{2} GMT$/iu;
+  const asctime = /^[a-z]{3} [a-z]{3} (?:\d{2}| \d) \d{2}:\d{2}:\d{2} \d{4}$/iu;
+  const date = gmt.test(value) ? Date.parse(value) : asctime.test(value) ? Date.parse(`${value} GMT`) : NaN;
+  if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+}
+
+export function statusFailure(status: number, retryAfter?: string | null): Failure | undefined {
   if (status === 204 || status === 205) return { reason: `HTTP ${status} has no representation` };
   if (status >= 200 && status < 300) return;
-  return { reason: `HTTP ${status}`, retryable: [408, 425, 429, 500, 502, 503, 504].includes(status) };
+  const retryable = [408, 425, 429, 500, 502, 503, 504].includes(status);
+  return { reason: `HTTP ${status}`, status, retryable, retryAfterMs: retryable && retryAfter ? retryAfterDelay(retryAfter) : undefined };
 }
 
 export function checkMetadata(kind: ProbeKind, contentType: string, contentLength?: string | null): Failure | undefined {

@@ -9,7 +9,7 @@ export async function openChromium(): Promise<{ probe: Prober; close: () => Prom
     await page.route(bootstrap, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }), { times: 1 });
     await page.goto(bootstrap, { timeout: timeoutMs });
 
-    const probe: Prober = async ({ url, kind }, deadlineMs) => {
+    const probe: Prober = ({ url, kind }, deadlineMs, send) => send(async () => {
       const reply = await page.evaluate(async ({ url, timeout }) => {
         const signal = AbortSignal.timeout(timeout);
         try {
@@ -23,14 +23,15 @@ export async function openChromium(): Promise<{ probe: Prober; close: () => Prom
             status: response.status,
             contentType: response.headers.get("content-type") ?? "",
             contentLength: response.headers.get("content-length"),
+            retryAfter: response.headers.get("retry-after"),
           };
         } catch (error) {
           return { error: String(error), timedOut: signal.aborted };
         }
       }, { url, timeout: deadlineMs });
       if (reply.error !== undefined) return reply.timedOut ? requestTimeout(deadlineMs) : { reason: reply.error };
-      return statusFailure(reply.status) ?? checkMetadata(kind, reply.contentType, reply.contentLength);
-    };
+      return statusFailure(reply.status, reply.retryAfter) ?? checkMetadata(kind, reply.contentType, reply.contentLength);
+    }, failure => failure);
     return { probe, close: () => browser.close() };
   } catch (error) {
     await browser.close();

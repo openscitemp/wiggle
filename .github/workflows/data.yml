@@ -8,6 +8,7 @@ on:
       - datasources/**
       - package-lock.json
       - tsconfig.json
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,6 +16,7 @@ permissions:
 jobs:
   verification:
     name: Check public data access
+    if: github.ref == 'refs/heads/main'
     concurrency:
       group: wiggle-data-access
       queue: single

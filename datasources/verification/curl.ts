@@ -55,7 +55,7 @@ async function request(url: string, deadlineMs: number, range?: Range): Promise<
       if (!head) {
         head = responseHead(bytes.subarray(0, length));
         if (head) {
-          rejected = statusFailure(head.status);
+          rejected = statusFailure(head.status, head.headers.get("retry-after"));
           if (!range && head.status >= 300 && head.status < 400 && head.headers.has("location")) {
             rejected = { reason: `HTTP ${head.status} redirect requires Chromium HEAD` };
           }
@@ -104,8 +104,12 @@ function identity(headers: Headers): boolean {
   return (headers.get("content-encoding") ?? "identity").toLowerCase() === "identity";
 }
 
-export const probeCurl: Prober = async ({ kind, url }, deadlineMs, reportPrefix) => {
-  const head = await request(url, deadlineMs);
+function requestFailure(result: CurlResult): Failure | undefined {
+  return "failure" in result ? result.failure : undefined;
+}
+
+export const probeCurl: Prober = async ({ kind, url }, deadlineMs, send, reportPrefix) => {
+  const head = await send(() => request(url, deadlineMs), requestFailure);
   if ("failure" in head) return head.failure;
   const size = limits[kind];
   if (!size) return checkMetadata(kind, head.headers.get("content-type") ?? "", head.headers.get("content-length"));
@@ -124,7 +128,7 @@ export const probeCurl: Prober = async ({ kind, url }, deadlineMs, reportPrefix)
   if (!await rangeLimitSupported) return { reason: "Prefix skipped: curl 8.4 or newer is required" };
 
   const started = performance.now();
-  const result = await request(url, deadlineMs, { size, total });
+  const result = await send(() => request(url, deadlineMs, { size, total }), requestFailure);
   const failure = "failure" in result ? result.failure : checkPrefix(kind, result.body);
   reportPrefix?.({ bytesConsumed: result.bytesConsumed, elapsedMs: Math.round(performance.now() - started), reason: failure?.reason });
   if (failure) return { ...failure, retryable: false };

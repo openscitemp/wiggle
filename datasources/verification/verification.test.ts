@@ -10,7 +10,8 @@ import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { catalogChecks, parseCatalog, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
 import { probeCurl, responseHead } from "./curl.ts";
-import { checkMetadata, checkPrefix, limits, requestTimeout, statusFailure, type PrefixReport, type Probe } from "./probe.ts";
+import { checkMetadata, checkPrefix, limits, requestTimeout, statusFailure, type Failure, type PrefixReport, type Probe, type Prober, type SendRequest } from "./probe.ts";
+import { RequestScheduler } from "./scheduler.ts";
 import { verify } from "./verify.ts";
 
 const stable = { kind: "file", url: "https://example.test/stable.csv" } as const;
@@ -18,6 +19,10 @@ const flaky = { kind: "json", url: "https://example.test/metadata" } as const;
 const fallback = { kind: "file", url: "https://example.test/fallback.csv" } as const;
 const unavailable = { kind: "file", url: "https://example.test/unavailable.csv" } as const;
 const service = { kind: "service", url: "https://example.test/tiles", probes: [stable, unavailable] };
+
+function simulate(operation: (probe: Probe, deadlineMs: number, reportPrefix?: (report: PrefixReport) => void) => Promise<Failure | undefined>): Prober {
+  return (probe, deadline, send, reportPrefix) => send(() => operation(probe, deadline, reportPrefix), failure => failure);
+}
 
 test("loads split catalogs in file order and rejects duplicate IDs across files", async t => {
   const path = await mkdtemp(join(tmpdir(), "wiggle-catalog-"));
@@ -70,22 +75,22 @@ test("filters the catalog using deduplicated curl checks and retries only transi
   let launches = 0;
   let closed = false;
   const progress: string[] = [];
-  const result = await verify(checks, async (probe, deadlineMs) => {
+  const result = await verify(checks, simulate(async (probe, deadlineMs) => {
     assert.equal(deadlineMs, 400);
     const attempt = count("curl", probe);
     if (probe.url === unavailable.url) return statusFailure(404);
     if (probe.url === flaky.url && attempt === 1) return requestTimeout(deadlineMs);
     if (probe.url === flaky.url && attempt === 2) return statusFailure(503);
     if (probe.url === fallback.url) return { reason: "Origin rejected" };
-  }, async () => {
+  }), async () => {
     launches++;
     return {
-      probe: async (probe, deadlineMs) => {
+      probe: simulate(async (probe, deadlineMs) => {
         assert.equal(deadlineMs, 400);
         const attempt = count("browser", probe);
         if (probe.url === unavailable.url) return statusFailure(404);
         if (attempt === 1) return statusFailure(429);
-      },
+      }),
       close: async () => { closed = true; },
     };
   }, { requestTimeoutMs: 400, retryDelays: [0, 0], progress: message => progress.push(message) });
@@ -96,7 +101,7 @@ test("filters the catalog using deduplicated curl checks and retries only transi
   assert.equal(result.chromiumAttempted, 2);
   assert.equal(result.chromiumVerified, 1);
   assert.match(progress[0], /^curl checking 4 endpoints/);
-  assert(progress.includes("Chromium checking 2 endpoints that failed curl."));
+  assert(progress.includes("Chromium checking eligible endpoints as curl failures arrive."));
   assert(progress.some(message => message.startsWith("Endpoint rejected ") && message.includes(unavailable.url)));
   assert(progress.some(message => /^curl retry /.test(message) && message.includes("Request timed out after 400 ms")));
   assert(progress.some(message => /^curl recovered /.test(message) && message.includes('"attempt":3')));
@@ -119,9 +124,9 @@ test("reports progress while a probe is outstanding and clears the timer on comp
   t.mock.timers.enable({ apis: ["setInterval"] });
   const release = Promise.withResolvers<void>();
   const progress: string[] = [];
-  const running = verify([{ ...stable, datasets: new Set(["stable"]) }], async () => {
+  const running = verify([{ ...stable, datasets: new Set(["stable"]) }], simulate(async () => {
     await release.promise;
-  }, async () => {
+  }), async () => {
     throw new Error("Unexpected browser launch");
   }, { progress: message => progress.push(message) });
   t.mock.timers.tick(15_000);
@@ -136,15 +141,20 @@ test("reports progress while a probe is outstanding and clears the timer on comp
 
 test("bounds concurrent probes and never launches Chromium when curl verifies all endpoints", async () => {
   const checks = Array.from({ length: 25 }, (_, index) => ({
-    ...stable, url: `${stable.url}?index=${index}`, datasets: new Set(["stable"]),
+    ...stable, url: `https://host-${index % 4}.example.test/stable.csv?index=${index}`, datasets: new Set(["stable"]),
   }));
   let active = 0;
   let peak = 0;
-  const result = await verify(checks, async () => {
+  const hosts = new Map<string, number>();
+  const result = await verify(checks, simulate(async ({ url }) => {
+    const host = new URL(url).hostname;
+    hosts.set(host, (hosts.get(host) ?? 0) + 1);
+    assert((hosts.get(host) ?? 0) <= 4);
     peak = Math.max(peak, ++active);
     await setImmediate();
     active--;
-  }, async () => {
+    hosts.set(host, (hosts.get(host) ?? 0) - 1);
+  }), async () => {
     throw new Error("Unexpected browser launch");
   });
   assert.equal(peak, Math.min(12, availableParallelism() * 4));
@@ -152,15 +162,93 @@ test("bounds concurrent probes and never launches Chromium when curl verifies al
   assert.equal(result.chromiumAttempted, 0);
 });
 
+test("Chromium fallback starts while an unrelated curl check is still running", { timeout: 1_000 }, async t => {
+  const releaseCurl = Promise.withResolvers<void>();
+  const browserStarted = Promise.withResolvers<void>();
+  t.after(() => releaseCurl.resolve());
+  const checks = [stable, { ...fallback, url: "https://browser.example.test/fallback.csv" }]
+    .map(probe => ({ ...probe, datasets: new Set(["test"]) }));
+  let curlFinished = false;
+  const running = verify(checks, simulate(async probe => {
+    if (probe.url !== stable.url) return { reason: "Origin rejected" };
+    await releaseCurl.promise;
+    curlFinished = true;
+  }), async () => ({
+    probe: simulate(async () => { browserStarted.resolve(); }),
+    close: async () => {},
+  }));
+  await browserStarted.promise;
+  assert.equal(curlFinished, false);
+  releaseCurl.resolve();
+  assert.equal((await running).successes.size, 2);
+});
+
+test("retry backoff frees a host slot for a new endpoint", async () => {
+  const checks = Array.from({ length: 5 }, (_, index) => ({
+    ...stable, url: `${stable.url}?index=${index}`, datasets: new Set(["stable"]),
+  }));
+  const seen = new Set<string>();
+  let retriedBeforeLastNewCheck = false;
+  const result = await verify(checks, simulate(async ({ url }) => {
+    if (seen.has(url)) {
+      if (!seen.has(checks[4].url)) retriedBeforeLastNewCheck = true;
+      return;
+    }
+    seen.add(url);
+    if (url !== checks[4].url) return statusFailure(503);
+  }), async () => { throw new Error("Unexpected browser launch"); }, { retryDelays: [25] });
+  assert.equal(retriedBeforeLastNewCheck, false);
+  assert.equal(result.successes.size, 5);
+});
+
+test("host cooldown delays subsequent requests while other hosts progress", async () => {
+  const scheduler = new RequestScheduler(12);
+  const until = performance.now() + 25;
+  const order: string[] = [];
+  const cooled = scheduler.run("limited.example.test", 0, 2, async () => {
+    scheduler.deferHost("limited.example.test", until);
+  });
+  const prefix = scheduler.run("limited.example.test", 0, 2, async () => {
+    assert(performance.now() >= until);
+    order.push("prefix");
+  });
+  const other = scheduler.run("other.example.test", 0, 2, async () => {
+    order.push("other");
+  });
+  await Promise.all([cooled, prefix, other]);
+  assert.deepEqual(order, ["other", "prefix"]);
+  assert.equal(statusFailure(429, "2")?.retryAfterMs, 2_000);
+  assert.equal(statusFailure(429, "2100-01-01")?.retryAfterMs, undefined);
+  assert.equal(statusFailure(429, "999999999999999999999")?.retryAfterMs, Number.MAX_SAFE_INTEGER);
+  assert((statusFailure(429, "Fri, 01 Jan 2100 00:00:00 GMT")?.retryAfterMs ?? 0) > 3_600_000);
+});
+
+test("an out-of-budget Retry-After closes only the affected hostname", async () => {
+  const unaffected = { ...stable, url: "https://other.example.test/stable.csv", datasets: new Set(["stable"]) };
+  const deferred = Array.from({ length: 5 }, (_, index) => ({
+    ...stable, url: `${stable.url}?index=${index}`, datasets: new Set(["deferred"]),
+  }));
+  const called = new Set<string>();
+  const result = await verify([...deferred, unaffected], simulate(async ({ url }) => {
+    assert(!called.has(url), "A closed host must never be retried");
+    called.add(url);
+    if (url !== unaffected.url) return statusFailure(429, "3600");
+  }), async () => { throw new Error("A closed host must not start Chromium"); });
+  assert.equal(called.size, Math.min(4, availableParallelism() * 4) + 1);
+  assert.deepEqual([...result.successes], [`file ${unaffected.url}`]);
+  assert.equal(result.failures.length, deferred.length);
+  assert(result.failures.every(failure => failure.curlError.includes("HTTP 429 requires a 3600000 ms cooldown")));
+});
+
 test("a rejected prefix is terminal and counted without launching Chromium", async () => {
   const check = { ...stable, kind: "range" as const, datasets: new Set(["sample"]) };
   const messages: string[] = [];
   let attempts = 0;
-  const result = await verify([check], async (_probe, _deadline, reportPrefix) => {
+  const result = await verify([check], simulate(async (_probe, _deadline, reportPrefix) => {
     attempts++;
     reportPrefix?.({ bytesConsumed: 16, elapsedMs: 1, reason: "Wrong Content-Range" });
     return { reason: "Wrong Content-Range" };
-  }, async () => {
+  }), async () => {
     throw new Error("Unexpected browser launch");
   }, { progress: message => messages.push(message) });
   assert.equal(attempts, 1);
@@ -245,8 +333,9 @@ test("curl uses HEAD first and limits Range GET to eligible prefixes", { timeout
   try {
     const url = `https://127.0.0.1:${address.port}`;
     const reports: PrefixReport[] = [];
-    const file = (path: string) => probeCurl({ kind: "file", url: url + path }, 400);
-    const range = (path: string) => probeCurl({ kind: "range", url: url + path }, 1_000, report => reports.push(report));
+    const send: SendRequest = operation => operation();
+    const file = (path: string) => probeCurl({ kind: "file", url: url + path }, 400, send);
+    const range = (path: string) => probeCurl({ kind: "range", url: url + path }, 1_000, send, report => reports.push(report));
     assert.equal(await file("/file"), undefined);
     assert.match((await file("/no-content"))?.reason ?? "", /HTTP 204 has no representation/);
     assert.match((await file("/reset-content"))?.reason ?? "", /HTTP 205 has no representation/);
