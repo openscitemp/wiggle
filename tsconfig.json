@@ -3,6 +3,7 @@
     "lib": ["ES2024", "DOM"],
     "module": "NodeNext",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "strict": true,
     "target": "ES2024",

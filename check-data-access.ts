@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { kinds, limits, origin, payloadError, probeCurl, type Probe } from "./access-probe.ts";
 
-const origin = "https://openscitemp.github.io";
 const probePage = origin + "/wiggle/__data_access__/";
-const probeKinds = ["file", "directory", "json", "range", "tiff"] as const;
-type Probe = { readonly url: string; readonly kind: typeof probeKinds[number] };
 type Resource = { readonly url: string; readonly kind: "file" | "directory" | "service"; readonly probes?: readonly Probe[] };
 type Entry = { readonly id: string; readonly kind: "dataset" | "model"; readonly resources?: readonly Resource[] };
 
@@ -23,7 +20,7 @@ let datasets = 0;
 function add(label: string, probe: Probe): void {
   const url = new URL(probe.url);
   assert.ok(url.protocol === "https:" && !url.username && !url.password, "Expected anonymous HTTPS: " + label);
-  assert.ok(probeKinds.includes(probe.kind), "Unknown probe kind: " + label);
+  assert.ok(kinds.includes(probe.kind), "Unknown probe kind: " + label);
   const key = probe.kind + " " + probe.url;
   const prior = checks.get(key);
   if (prior) prior.labels.add(label);
@@ -48,75 +45,70 @@ for (const entry of entries) {
 }
 assert.ok(checks.size, "Catalog contains no probeable data.");
 
-const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROME_PATH });
-try {
-  const page = await browser.newPage();
-  await page.route(probePage, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  await page.goto(probePage);
-  const failures: string[] = [];
-  const pending = [...checks.values()];
+async function visit<T>(items: readonly T[], probe: (item: T) => Promise<void>): Promise<void> {
   let cursor = 0;
-  await Promise.all(Array.from({ length: 12 }, async () => {
-    for (let i = cursor++; i < pending.length; i = cursor++) {
-      const { url, kind, labels } = pending[i];
-      let error: string | undefined;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (attempt) await new Promise(resolve => setTimeout(resolve, 750));
-        error = await page.evaluate(async ({ url, kind }) => {
-          try {
-            const response = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20_000),
-              headers: kind === "range" ? { Range: "bytes=0-15" } : undefined });
-            if (!response.ok || kind === "range" && response.status !== 206) {
-              await response.body?.cancel();
-              return "HTTP " + response.status;
-            }
-            const reader = response.body?.getReader();
-            if (!reader) return "Missing response body";
-            const decoder = new TextDecoder();
-            const limit = kind === "json" ? 1024 * 1024 : kind === "directory" ? 64 * 1024 : 512;
-            let body = "";
-            let length = 0;
+  await Promise.all(Array.from({ length: Math.min(12, items.length) }, async () => {
+    while (cursor < items.length) await probe(items[cursor++]);
+  }));
+}
+
+const started = performance.now();
+const pending = [...checks.values()];
+const fallback: Array<{ check: typeof pending[number]; curlError: string }> = [];
+await visit(pending, async check => {
+  const curlError = await probeCurl(check);
+  if (curlError) fallback.push({ check, curlError });
+});
+const curlSeconds = (performance.now() - started) / 1_000;
+console.log(`curl verified ${pending.length - fallback.length}/${pending.length} endpoints in ${curlSeconds.toFixed(1)} s.`);
+
+const failures: string[] = [];
+if (fallback.length) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROME_PATH });
+  try {
+    const page = await browser.newPage();
+    await page.route(probePage, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+    await page.goto(probePage);
+
+    await visit(fallback, async ({ check, curlError }) => {
+      const { url, kind, labels } = check;
+      const reply = await page.evaluate(async ({ url, kind, limit }) => {
+        try {
+          const response = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20_000),
+            headers: kind === "range" ? { Range: "bytes=0-15" } : undefined });
+          const reader = response.body?.getReader();
+          const bytes = new Uint8Array(limit + 1);
+          let length = 0;
+          if (reader && response.ok) {
             try {
-              while (length < limit) {
+              while (length < bytes.length) {
                 const { done, value } = await reader.read();
                 if (done) break;
-                const size = Math.min(value.byteLength, limit - length);
-                body += decoder.decode(value.subarray(0, size), { stream: true });
-                length += size;
+                const chunk = value.subarray(0, bytes.length - length);
+                bytes.set(chunk, length);
+                length += chunk.length;
               }
-              body += decoder.decode();
             } finally { await reader.cancel(); }
-            if (!length) return "Empty response";
-            if (kind === "tiff" || kind === "range") {
-              if (kind === "range" && length !== 16) return "Expected 16 bytes from the range request";
-              return ["II*\0", "II+\0", "MM\0*", "MM\0+"].some(header => body.startsWith(header))
-                ? undefined : "Missing TIFF header";
-            }
-            if (kind === "directory") {
-              return /<(?:title|h1)>\s*Index of\b/iu.test(body) && /<a\s[^>]*href=/iu.test(body)
-                ? undefined : "Expected a public directory listing";
-            }
-            if (kind === "json") {
-              const metadata: unknown = JSON.parse(body);
-              return !metadata || typeof metadata !== "object" || "error" in metadata
-                ? "Expected provider metadata" : undefined;
-            }
-            if (/^\s*<(?:!doctype html|html\b)/iu.test(body) || body.trimStart().startsWith("<") && response.headers.get("content-type")?.includes("text/html")) {
-              return "Expected data, received HTML";
-            }
-          } catch (error) {
-            return String(error);
-          }
-        }, { url, kind });
-        if (!error) break;
-      }
-      if (error) failures.push(`${[...labels].join(", ")} — ${url} — ${error}`);
-      if ((i + 1) % 100 === 0) console.log(`Reached endpoint ${i + 1} of ${pending.length}`);
-    }
-  }));
-  for (const failure of failures.sort()) console.error(failure);
-  console.log(`Checked ${pending.length} endpoints and ${datasets} catalog datasets from ${origin}.`);
-  assert.equal(failures.length, 0, `${failures.length} data accessibility failures`);
-} finally {
-  await browser.close();
+          } else await reader?.cancel();
+          return { status: response.status, contentType: response.headers.get("content-type") ?? "",
+            bytes: Array.from(bytes.subarray(0, length)) };
+        } catch (error) {
+          return { error: String(error) };
+        }
+      }, { url, kind, limit: limits[kind] });
+      const error = reply.error ?? (kind === "json" && reply.bytes.length > limits.json
+        ? "Provider JSON exceeded 1 MiB"
+        : payloadError(kind, reply.status, reply.contentType, Uint8Array.from(reply.bytes)));
+      if (error) failures.push(`${[...labels].join(", ")} — ${url} — curl: ${curlError} — Chromium: ${error}`);
+    });
+  } finally {
+    await browser.close();
+  }
 }
+
+for (const failure of failures.sort()) console.error(failure);
+const totalSeconds = (performance.now() - started) / 1_000;
+console.log(`Chromium verified ${fallback.length - failures.length}/${fallback.length} fallback endpoints.`);
+console.log(`Checked ${pending.length} endpoints and ${datasets} catalog datasets from ${origin} in ${totalSeconds.toFixed(1)} s.`);
+assert.equal(failures.length, 0, `${failures.length} data accessibility failures`);
