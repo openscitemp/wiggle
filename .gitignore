@@ -12,3 +12,6 @@ __pycache__/
 /.worktrees/
 /.generated/
 /docs/
+/verified-catalog.json
+/verified-catalog.*.tmp
+/verification-report.json
