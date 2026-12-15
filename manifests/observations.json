@@ -1,0 +1,88 @@
+{
+  "sources": [
+    {
+      "id": "noaa-mauna-loa-co2",
+      "name": "Mauna Loa monthly atmospheric CO2",
+      "provider": "NOAA Global Monitoring Laboratory",
+      "categories": ["atmosphere"],
+      "citationUrl": "https://gml.noaa.gov/ccgg/trends/data.html",
+      "description": "Monthly station observations from 1958; CO2 in dry-air mole fraction ppm. Decimal dates are calendar years, not Unix time. Provider missing values become null per column. The source preamble retains attribution and station-specific notices.",
+      "url": "https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_mm_mlo.txt",
+      "adapter": {
+        "type": "numeric-table",
+        "delimiter": "whitespace",
+        "columns": [
+          { "name": "year", "units": "year CE" },
+          { "name": "month", "units": "month" },
+          { "name": "decimal_date", "units": "year CE" },
+          { "name": "average", "units": "ppm", "missingValue": -99.99 },
+          { "name": "deseasonalized", "units": "ppm", "missingValue": -99.99 },
+          { "name": "days", "units": "day", "missingValue": -1 },
+          { "name": "standard_deviation", "units": "ppm", "missingValue": -9.99 },
+          { "name": "uncertainty", "units": "ppm", "missingValue": -0.99 }
+        ]
+      }
+    },
+    {
+      "id": "nasa-power-alps-temperature",
+      "name": "NASA POWER daily temperature near the Swiss Alps",
+      "provider": "NASA POWER / MERRA-2",
+      "categories": ["atmosphere"],
+      "citationUrl": "https://power.larc.nasa.gov/docs/services/api/temporal/daily/",
+      "description": "Seven daily 2 m temperature estimates for 2024-01-01 through 2024-01-07 at 7.96 E, 46.55 N. MERRA-2 reanalysis, not a weather station. GeoJSON properties.parameter.T2M maps YYYYMMDD to degrees C; header.time_standard is LST. Preserve header.fill_value (-999) as missing and retain parameters metadata. Geometry elevation is metres.",
+      "url": "https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M&community=RE&longitude=7.96&latitude=46.55&start=20240101&end=20240107&format=JSON",
+      "adapter": { "type": "geojson" }
+    },
+    {
+      "id": "usgs-earthquakes-week",
+      "name": "USGS magnitude 4.5+ earthquakes, past week",
+      "provider": "USGS ComCat and contributing seismic networks",
+      "categories": ["tectonics"],
+      "citationUrl": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php",
+      "description": "Rolling global event catalogue, not raw seismic waveforms or plate-motion measurements. GeoJSON coordinates are longitude, latitude and depth in km positive down. properties.time is Unix milliseconds UTC; mag can be null and its scale is magType. Preserve all properties, including quality and review status.",
+      "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson",
+      "adapter": { "type": "geojson" }
+    },
+    {
+      "id": "emsc-earthquakes-example",
+      "name": "EMSC earthquake catalogue example",
+      "provider": "European-Mediterranean Seismological Centre / EPOS",
+      "categories": ["tectonics"],
+      "citationUrl": "https://www.seismicportal.eu/fdsn-wsevent.html",
+      "description": "Ten catalogue events from a fixed January 2024 window, not a complete event inventory or waveform archive. CC BY 4.0. properties.time is an ISO UTC string; magtype names the magnitude scale. Native geometry third coordinates are negative depth in km, unlike USGS. properties.depth is positive depth in km. Preserve provider conventions without conversion.",
+      "url": "https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=10&starttime=2024-01-01&endtime=2024-01-02",
+      "adapter": { "type": "geojson" }
+    },
+    {
+      "id": "noaa-san-francisco-water-level",
+      "name": "San Francisco six-minute water levels",
+      "provider": "NOAA CO-OPS station 9414290",
+      "categories": ["ocean"],
+      "citationUrl": "https://api.tidesandcurrents.noaa.gov/api/prod/",
+      "description": "Observed water levels for 2024-01-01 and 2024-01-02. Native data[].v and s are numeric strings in metres relative to station mean sea level (MSL), not EGM2008. data[].t is UTC (GMT); empty v means missing. Preserve f flags and q quality status; these example values carry the provider's preliminary status.",
+      "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&application=wiggle&begin_date=20240101&end_date=20240102&datum=MSL&station=9414290&time_zone=gmt&units=metric&format=json",
+      "adapter": { "type": "coops" }
+    },
+    {
+      "id": "epica-dome-c-deuterium",
+      "name": "EPICA Dome C 800 kyr deuterium and temperature",
+      "provider": "Jouzel and Masson-Delmotte / EPICA / PANGAEA",
+      "categories": ["paleoclimate", "cryosphere"],
+      "citationUrl": "https://doi.org/10.1594/PANGAEA.683655",
+      "description": "Antarctic ice-core proxy measurements and derived temperature estimates. EDC3 age model in ka BP, not calendar years or Unix time; delta T is relative to the last 1000 years. Empty tab-separated cells become null without interpolation. CC BY 3.0; cite the dataset and associated Jouzel et al. (2007) publication. Full descriptive metadata is retained in the table preamble.",
+      "url": "https://doi.pangaea.de/10.1594/PANGAEA.683655?format=textfile",
+      "adapter": {
+        "type": "numeric-table",
+        "delimiter": "tab",
+        "header": "Depth ice/snow [m]\tAge model [ka]\tδD [‰ SMOW]\tdelta T [°C]\tSample ID",
+        "columns": [
+          { "name": "depth", "units": "m" },
+          { "name": "age", "units": "ka BP (EDC3)" },
+          { "name": "deuterium", "units": "per mil SMOW" },
+          { "name": "temperature_difference", "units": "degrees C" },
+          { "name": "sample_id", "units": "1" }
+        ]
+      }
+    }
+  ]
+}

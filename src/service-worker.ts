@@ -22,7 +22,7 @@ scope.addEventListener("activate", event => {
 });
 
 scope.addEventListener("fetch", event => {
-  if (event.request.method !== "GET") return;
+  if (event.request.method !== "GET" || event.request.cache === "no-store") return;
   event.respondWith(requiresRevalidation(event.request) ? networkFirst(event.request) : cacheFirst(event.request));
 });
 

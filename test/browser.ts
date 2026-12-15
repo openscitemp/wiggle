@@ -50,6 +50,7 @@ const mime: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 let documentRequests = 0;
+let observationRequests = 0;
 
 function sendRange(response: ServerResponse, body: Buffer, range: string | undefined, contentType: string): void {
   const match = /^bytes=(\d+)-(\d*)$/u.exec(range ?? "");
@@ -70,6 +71,10 @@ function sendRange(response: ServerResponse, body: Buffer, range: string | undef
 async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
   if (pathname === "/wiggle/") documentRequests++;
+  if (pathname === "/wiggle/observations.json") {
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(++observationRequests));
+    return;
+  }
   if (pathname === "/wiggle/manifests/terrain.json") {
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest));
     return;
@@ -175,6 +180,11 @@ try {
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
   assert.ok(documentRequests >= 3, "Online navigation did not revalidate the cached application entry point.");
+  assert.deepEqual(await page.evaluate(async () => {
+    const first: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    const second: unknown = await (await fetch("./observations.json", { cache: "no-store" })).json();
+    return [first, second];
+  }), [1, 2], "Observation requests must bypass the service worker's persistent cache.");
   await page.context().setOffline(true);
   await page.reload();
   await page.getByRole("progressbar", { name: "Loading terrain" }).waitFor({ state: "hidden" });
