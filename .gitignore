@@ -15,3 +15,5 @@ __pycache__/
 /verified-catalog.json
 /verified-catalog.*.tmp
 /verification-report.json
+
+/source-catalog.collecting.tmp
