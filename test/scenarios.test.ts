@@ -4,13 +4,65 @@ import { beforeAll, test } from "vitest";
 import type { FieldMetadata, ScalarTile, ScientificFieldService } from "../src/fields/protocols.ts";
 import type { ScenarioDefinition } from "../src/scenarios/protocols.ts";
 import { Snow17 } from "../src/scenarios/snow17.ts";
+import { PddSnow } from "../src/scenarios/pdd.ts";
 import { ScenarioManager } from "../src/scenarios/service.ts";
 import { scenarioInterval } from "../src/scenarios/calendar.ts";
 import reference from "./snow17-reference.json" with { type: "json" };
 
 let compiled: WebAssembly.Module;
+let pddCompiled: WebAssembly.Module;
 beforeAll(async () => {
   compiled = await WebAssembly.compile(await readFile(new URL("../.generated/snow17/snow17.wasm", import.meta.url)));
+  pddCompiled = await WebAssembly.compile(await readFile(new URL("../.generated/pdd/pdd.wasm", import.meta.url)));
+});
+
+void test("public scenario geometry cannot redirect later forcing or change private model metadata", async () => {
+  for (const kind of ["snow17", "pdd-snow"]) {
+    const config = definition(50);
+    config.model = kind;
+    if (kind === "pdd-snow") {
+      config.parameters = { melt_factor_snow: 3, temperature_stddev: 0, snow_temperature: 0, rain_temperature: 2, lapse_rate: 0 };
+      config.inputs = Object.fromEntries(["temperature", "precipitation", "elevation", "reference_elevation", "land_fraction"]
+        .map(name => [name, { field: { fieldId: 1, metadata }, selection: {} }]));
+    }
+    for (const [name, binding] of Object.entries(config.inputs)) {
+      assert.ok("selection" in binding);
+      binding.selection = { variableId: name };
+    }
+    const reads: number[] = [];
+    const fields: ScientificFieldService = {
+      close: () => Promise.resolve(), open: () => Promise.reject(new Error("unused")), probe: () => Promise.resolve({ value: null }),
+      read: (_id, request) => {
+        assert.ok(request.bounds);
+        reads.push(request.bounds[0]);
+        const input = forcing(config, [-10, request.bounds[0] > 5 ? 100 : 10, 0, 1013.25, 1]);
+        const name = request.variableId === "reference_elevation" ? "elevation"
+          : request.variableId === "land_fraction" ? "land_mask" : request.variableId!;
+        return Promise.resolve({ ...input[name], bounds: request.bounds });
+      },
+    };
+    const manager = new ScenarioManager(fields, { [kind]: definition => Promise.resolve(kind === "snow17"
+      ? new Snow17(new WebAssembly.Instance(compiled), definition) : new PddSnow(new WebAssembly.Instance(pddCompiled), definition)) });
+    const opened = await manager.open(config);
+    assert.ok(opened.metadata.topology.kind === "regular");
+    opened.metadata.topology.affine[0] = 100;
+    const first = await manager.advance(opened.scenarioId, kind === "snow17"
+      ? { date: "2026-01-01T00:00:00Z", hours: 24 } : { date: "2026-01-01T00:00:00Z", months: 1 });
+    const snow = first.outputs.swe;
+    assert.ok(snow.kind === "scalar" && snow.topology.kind === "regular");
+    assert.equal(snow.topology.affine[0], 0);
+    snow.bounds[0] += 10;
+    snow.bounds[2] += 10;
+    snow.topology.affine[0] = 200;
+    const second = await manager.advance(opened.scenarioId, kind === "snow17"
+      ? { date: "2026-01-02T00:00:00Z", hours: 24 } : { date: "2026-02-01T00:00:00Z", months: 1 });
+    assert.ok(second.outputs.swe.kind === "scalar" && second.outputs.swe.topology.kind === "regular");
+    assert.equal(second.outputs.swe.values[0], 20);
+    assert.deepEqual(second.outputs.swe.bounds, config.grid.bounds);
+    assert.equal(second.outputs.swe.topology.affine[0], 0);
+    assert.ok(reads.every(west => west === config.grid.bounds[0]));
+    await manager.close(opened.scenarioId);
+  }
 });
 
 const names = ["scf", "mfmax", "mfmin", "uadj", "si", "nmf", "tipm", "mbase", "pxtemp", "plwhc", "daygm",

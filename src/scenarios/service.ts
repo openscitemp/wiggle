@@ -39,7 +39,7 @@ export class ScenarioManager implements ScenarioService {
       if (signal?.aborted) { model.close(); signal.throwIfAborted(); }
       const scenarioId = ++this.nextId;
       this.slots.set(scenarioId, { forcing, epoch: 0, lifetime: new AbortController(), model, tail: Promise.resolve() });
-      return { metadata: model.metadata, scenarioId };
+      return { metadata: structuredClone(model.metadata), scenarioId };
     } finally { this.opening--; }
   }
 
@@ -58,7 +58,10 @@ export class ScenarioManager implements ScenarioService {
         const { inputs, metadata } = await slot.forcing.read(step, combined);
         combined.throwIfAborted();
         const result = await slot.model.advance(inputs, step, combined);
-        return { ...result, forcing: metadata };
+        const outputs = Object.fromEntries(Object.entries(result.outputs).map(([name, batch]) => [name,
+          batch.kind === "scalar" || batch.kind === "vector"
+            ? { ...batch, bounds: structuredClone(batch.bounds), topology: structuredClone(batch.topology) } : batch]));
+        return { ...result, outputs, forcing: metadata };
       } finally { if (slot.current === current) slot.current = undefined; }
     });
   }
