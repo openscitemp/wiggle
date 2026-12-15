@@ -123,9 +123,13 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
     #39776e 0 var(--loading-progress, 100%),
     #162532 var(--loading-progress, 100%) 100%);
 }
-.status-bar output {
+.status-bar output, .status-commit {
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
+}
+.status-commit {
+  margin-inline-start: auto;
+  pointer-events: auto;
 }
 
 .detail-limit {

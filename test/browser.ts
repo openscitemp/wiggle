@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -400,6 +401,12 @@ try {
   await page.goto(`http://127.0.0.1:${address.port}/wiggle/`);
   await page.waitForFunction(() => document.querySelector<HTMLProgressElement>("#loading-progress")?.hidden === true
     && document.querySelector("#loading-percent")?.textContent === "Ready");
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: new URL("../", import.meta.url), encoding: "utf8",
+  }).trim();
+  const buildLabel = page.locator("#status-bar .status-commit");
+  assert.equal(await buildLabel.innerText(), commit.slice(0, 12));
+  assert.equal(await buildLabel.getAttribute("title"), `Commit ${commit}`);
   assert.equal(await page.getByRole("button", { name: "Tools", exact: true }).isEnabled(), true,
     [...errors, await page.locator("#error").innerText()].filter(Boolean).join("\n"));
   assert.deepEqual(await page.locator("#flat-map").boundingBox(), { x: 0, y: 0, width: 1_280, height: 800 });
@@ -604,6 +611,7 @@ try {
   assert.equal(await page.locator("#flat-map .ol-viewport").count(), 1);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await buildLabel.isVisible(), true);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   assert.equal(await menu.getByRole("button", { name: "Clear app cache" }).count(), 1);
   await page.keyboard.press("Escape");

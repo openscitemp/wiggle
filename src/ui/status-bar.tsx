@@ -2,6 +2,12 @@ import type { CSSProperties } from "react";
 import { useStore } from "zustand";
 import { loadingStore } from "./loading.ts";
 
+declare const __BUILD_COMMIT__: string;
+
+const commit = __BUILD_COMMIT__
+  ? <code className="status-commit" title={`Commit ${__BUILD_COMMIT__}`}>{__BUILD_COMMIT__.slice(0, 12)}</code>
+  : null;
+
 type StatusStyle = CSSProperties & { "--loading-progress": string };
 
 export function StatusBar({ starting = false, unavailable = false }: { starting?: boolean; unavailable?: boolean }) {
@@ -15,5 +21,6 @@ export function StatusBar({ starting = false, unavailable = false }: { starting?
         ? percentage === undefined ? "Loading data…" : `Loading data · ${percentage}%`
         : "Ready"}
     </output>
+    {commit}
   </footer>;
 }
