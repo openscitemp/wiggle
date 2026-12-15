@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:https";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { catalogChecks, parseCatalog, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
-import { responseHead } from "./curl.ts";
-import { checkPayload, limits, statusFailure, type Probe } from "./probe.ts";
+import { probeCurl, responseHead } from "./curl.ts";
+import { checkMetadata, checkPrefix, limits, requestTimeout, statusFailure, type PrefixReport, type Probe } from "./probe.ts";
 import { verify } from "./verify.ts";
 
 const stable = { kind: "file", url: "https://example.test/stable.csv" } as const;
@@ -67,28 +69,39 @@ test("filters the catalog using deduplicated curl checks and retries only transi
   }
   let launches = 0;
   let closed = false;
-  const result = await verify(checks, async probe => {
+  const progress: string[] = [];
+  const result = await verify(checks, async (probe, deadlineMs) => {
+    assert.equal(deadlineMs, 400);
     const attempt = count("curl", probe);
     if (probe.url === unavailable.url) return statusFailure(404);
-    if (probe.url === flaky.url && attempt < 3) return statusFailure(503);
+    if (probe.url === flaky.url && attempt === 1) return requestTimeout(deadlineMs);
+    if (probe.url === flaky.url && attempt === 2) return statusFailure(503);
     if (probe.url === fallback.url) return { reason: "Origin rejected" };
   }, async () => {
     launches++;
     return {
-      probe: async probe => {
+      probe: async (probe, deadlineMs) => {
+        assert.equal(deadlineMs, 400);
         const attempt = count("browser", probe);
         if (probe.url === unavailable.url) return statusFailure(404);
         if (attempt === 1) return statusFailure(429);
       },
       close: async () => { closed = true; },
     };
-  }, [0, 0]);
+  }, { requestTimeoutMs: 400, retryDelays: [0, 0], progress: message => progress.push(message) });
 
   assert.equal(launches, 1);
   assert.equal(closed, true);
   assert.equal(result.curlVerified, 2);
   assert.equal(result.chromiumAttempted, 2);
   assert.equal(result.chromiumVerified, 1);
+  assert.match(progress[0], /^curl checking 4 endpoints/);
+  assert(progress.includes("Chromium checking 2 endpoints that failed curl."));
+  assert(progress.some(message => message.startsWith("Endpoint rejected ") && message.includes(unavailable.url)));
+  assert(progress.some(message => /^curl retry /.test(message) && message.includes("Request timed out after 400 ms")));
+  assert(progress.some(message => /^curl recovered /.test(message) && message.includes('"attempt":3')));
+  assert(progress.some(message => /^curl verified 2\/4.*\(6 HEAD attempts, 2 retries, 1 request timeouts\)/.test(message)));
+  assert.match(progress.at(-1) ?? "", /^Chromium verified 1\/2.*\(3 HEAD attempts, 1 retries, 0 request timeouts\)/);
   assert.deepEqual([...transfers].sort(), [
     [`browser:${fallback.url}`, 2], [`browser:${unavailable.url}`, 1],
     [`curl:${fallback.url}`, 1], [`curl:${flaky.url}`, 3], [`curl:${stable.url}`, 1], [`curl:${unavailable.url}`, 1],
@@ -100,6 +113,25 @@ test("filters the catalog using deduplicated curl checks and retries only transi
     { kind: "dataset", id: "service", resources: [{ ...service, probes: [flaky] }] },
     { kind: "model", id: "model", profiles: [{ bindings: { input: { dataset: "mixed" } } }] },
   ]);
+});
+
+test("reports progress while a probe is outstanding and clears the timer on completion", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const release = Promise.withResolvers<void>();
+  const progress: string[] = [];
+  const running = verify([{ ...stable, datasets: new Set(["stable"]) }], async () => {
+    await release.promise;
+  }, async () => {
+    throw new Error("Unexpected browser launch");
+  }, { progress: message => progress.push(message) });
+  t.mock.timers.tick(15_000);
+  assert.match(progress.at(-1) ?? "", /^curl checked 0\/1 endpoints/);
+  release.resolve();
+  await running;
+
+  const count = progress.length;
+  t.mock.timers.tick(15_000);
+  assert.equal(progress.length, count);
 });
 
 test("bounds concurrent probes and never launches Chromium when curl verifies all endpoints", async () => {
@@ -115,9 +147,26 @@ test("bounds concurrent probes and never launches Chromium when curl verifies al
   }, async () => {
     throw new Error("Unexpected browser launch");
   });
-  assert.equal(peak, 12);
+  assert.equal(peak, Math.min(12, availableParallelism() * 4));
   assert.equal(result.successes.size, checks.length);
   assert.equal(result.chromiumAttempted, 0);
+});
+
+test("a rejected prefix is terminal and counted without launching Chromium", async () => {
+  const check = { ...stable, kind: "range" as const, datasets: new Set(["sample"]) };
+  const messages: string[] = [];
+  let attempts = 0;
+  const result = await verify([check], async (_probe, _deadline, reportPrefix) => {
+    attempts++;
+    reportPrefix?.({ bytesConsumed: 16, elapsedMs: 1, reason: "Wrong Content-Range" });
+    return { reason: "Wrong Content-Range" };
+  }, async () => {
+    throw new Error("Unexpected browser launch");
+  }, { progress: message => messages.push(message) });
+  assert.equal(attempts, 1);
+  assert.equal(result.chromiumAttempted, 0);
+  assert.equal(result.failures[0].curlError, "Wrong Content-Range");
+  assert(messages.some(message => message.includes('"bytesAccepted":0')));
 });
 
 test("rejects invalid inventory records before issuing requests", () => {
@@ -127,8 +176,8 @@ test("rejects invalid inventory records before issuing requests", () => {
   assert.throws(() => parseCatalog(withResource({ ...service, probes: [{ ...stable, kind: "toString" }] })), /Unknown probe kind/);
 });
 
-test("uses final response headers and rejects invalid or oversized provider payloads", () => {
-  const response = Buffer.from("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/2 302\r\nlocation: https://example.test/final\r\naccess-control-allow-origin: *\r\n\r\nHTTP/2 200\r\ncontent-type: text/csv\r\n\r\nheader,value");
+test("checks direct response headers, file metadata, and exact prefixes", () => {
+  const response = Buffer.from("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/2 200\r\ncontent-type: text/csv\r\n\r\nheader,value");
   const head = responseHead(response);
   assert(head);
   assert.equal(head.status, 200);
@@ -138,11 +187,92 @@ test("uses final response headers and rejects invalid or oversized provider payl
 
   const tiff = Buffer.alloc(limits.range);
   tiff.write("II*\0");
-  assert.equal(checkPayload("range", 206, "image/tiff", tiff), undefined);
-  assert.match(checkPayload("range", 200, "image/tiff", tiff)?.reason ?? "", /HTTP 206/);
-  assert.match(checkPayload("range", 206, "image/tiff", Buffer.concat([tiff, Buffer.of(0)]))?.reason ?? "", /16-byte/);
-  assert.match(checkPayload("file", 200, "text/html", Buffer.from("<!doctype html>"))?.reason ?? "", /received HTML/);
-  assert.match(checkPayload("json", 200, "application/json", Buffer.alloc(limits.json + 1))?.reason ?? "", /exceeded/);
-  assert.match(checkPayload("json", 200, "application/json", Buffer.from('{"error":503}'))?.reason ?? "", /provider metadata/);
-  assert.equal(checkPayload("directory", 200, "text/html", Buffer.from('<h1>Index of /</h1><a href="data.csv">Data</a>')), undefined);
+  assert.equal(checkPrefix("range", tiff), undefined);
+  assert.match(checkPrefix("range", Buffer.concat([tiff, Buffer.of(0)]))?.reason ?? "", /exactly 16/);
+  assert.match(checkPrefix("range", Buffer.alloc(16))?.reason ?? "", /TIFF header/);
+  assert.match(checkMetadata("file", "text/html")?.reason ?? "", /Content-Type/);
+  assert.match(checkMetadata("file", "")?.reason ?? "", /Content-Type/);
+  assert.equal(checkMetadata("file", "application/octet-stream"), undefined);
+  assert.match(checkMetadata("file", "application/octet-stream", "0")?.reason ?? "", /empty representation/);
+  assert.equal(checkMetadata("json", "application/geo+json; charset=utf-8"), undefined);
+  assert.match(checkMetadata("json", "application/problem+json")?.reason ?? "", /JSON Content-Type/);
+  const directory = Buffer.alloc(limits.directory, 32);
+  directory.write('<h1>Index of /</h1><a href="data.csv">Data</a>');
+  assert.equal(checkPrefix("directory", directory), undefined);
+});
+
+test("curl uses HEAD first and limits Range GET to eligible prefixes", { timeout: 8_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "wiggle-curl-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cert = join(directory, "certificate.pem");
+  const key = join(directory, "key.pem");
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+    "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert,
+  ], { stdio: "ignore" });
+  const requests: [string | undefined, string | undefined, string | undefined][] = [];
+  const server = createServer({ cert: await readFile(cert), key: await readFile(key) }, (request, response) => {
+    requests.push([request.method, request.url, request.headers.range]);
+    if (request.url === "/timeout") return;
+    if (request.url !== "/no-cors") response.setHeader("Access-Control-Allow-Origin", "*");
+    if (request.method === "HEAD") {
+      response.setHeader("Content-Type", "application/octet-stream");
+      if (request.url === "/redirect") response.setHeader("Location", "/file");
+      if (request.url !== "/unknown") response.setHeader("Content-Length", request.url === "/tiny" ? 16 : request.url === "/empty" ? 0 : 512);
+      if (request.url !== "/no-ranges") response.setHeader("Accept-Ranges", "bytes");
+      const status = new Map([["/head-405", 405], ["/redirect", 302], ["/no-content", 204], ["/reset-content", 205]]);
+      response.writeHead(status.get(request.url ?? "") ?? 200).end();
+    } else if (request.url === "/ignored" || request.url === "/ignored-length") {
+      if (request.url === "/ignored-length") response.setHeader("Content-Length", 512);
+      response.writeHead(200).end(Buffer.alloc(512));
+    } else {
+      response.setHeader("Content-Range", request.url === "/different-total" ? "bytes 0-15/16" : "bytes 0-15/512");
+      const prefix = Buffer.alloc(16);
+      prefix.write("II*\0");
+      response.writeHead(206).end(prefix);
+    }
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+
+  const ca = process.env.CURL_CA_BUNDLE;
+  process.env.CURL_CA_BUNDLE = cert;
+  try {
+    const url = `https://127.0.0.1:${address.port}`;
+    const reports: PrefixReport[] = [];
+    const file = (path: string) => probeCurl({ kind: "file", url: url + path }, 400);
+    const range = (path: string) => probeCurl({ kind: "range", url: url + path }, 1_000, report => reports.push(report));
+    assert.equal(await file("/file"), undefined);
+    assert.match((await file("/no-content"))?.reason ?? "", /HTTP 204 has no representation/);
+    assert.match((await file("/reset-content"))?.reason ?? "", /HTTP 205 has no representation/);
+    assert.match((await file("/empty"))?.reason ?? "", /empty representation/);
+    assert.equal((await file("/no-cors"))?.reason, "Missing compatible Access-Control-Allow-Origin");
+    assert.match((await file("/redirect"))?.reason ?? "", /redirect requires Chromium HEAD/);
+    assert.deepEqual(await file("/timeout"), requestTimeout(400));
+    assert.equal((await range("/head-405"))?.reason, "HTTP 405");
+    assert.match((await range("/unknown"))?.reason ?? "", /HEAD size/);
+    assert.match((await range("/tiny"))?.reason ?? "", /HEAD size/);
+    assert.match((await range("/no-ranges"))?.reason ?? "", /byte ranges/);
+    assert.equal(await range("/partial"), undefined);
+    assert.match((await range("/ignored"))?.reason ?? "", /expected 206/);
+    assert.match((await range("/ignored-length"))?.reason ?? "", /expected 206|Maximum file size/iu);
+    assert.match((await range("/different-total"))?.reason ?? "", /Content-Range/);
+    assert.deepEqual(requests, [
+      ...["/file", "/no-content", "/reset-content", "/empty", "/no-cors", "/redirect", "/timeout", "/head-405", "/unknown", "/tiny", "/no-ranges"]
+        .map(path => ["HEAD", path, undefined]),
+      ...["/partial", "/ignored", "/ignored-length", "/different-total"]
+        .flatMap(path => [["HEAD", path, undefined], ["GET", path, "bytes=0-15"]]),
+    ]);
+    assert.equal(reports[0].bytesConsumed, 16);
+    assert.equal(reports[0].reason, undefined);
+    assert(reports.slice(1).every(report => report.reason && report.bytesConsumed <= 16));
+  } finally {
+    if (ca === undefined) delete process.env.CURL_CA_BUNDLE;
+    else process.env.CURL_CA_BUNDLE = ca;
+  }
 });
