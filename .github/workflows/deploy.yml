@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - .github/workflows/deploy.yml
-      - datasources
+      - datasources/**
+      - source-catalog.json
+      - .github/data-verification/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
 
 permissions:
   contents: read
@@ -36,4 +41,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm run test:data-verification
       - run: npm run test:data-access
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('verified-catalog.json') != '' && hashFiles('verification-report.json') != '' }}
+        with:
+          name: verified-catalog
+          if-no-files-found: error
+          path: |
+            verified-catalog.json
+            verification-report.json

@@ -53,6 +53,7 @@ export const probeCurl: Prober = async ({ kind, url }) => {
       if (stopped) break;
     }
   } catch (error) {
+    stopped = true;
     return { reason: String(error) };
   } finally {
     if (stopped && child.exitCode === null) child.kill();
@@ -68,10 +69,11 @@ export const probeCurl: Prober = async ({ kind, url }) => {
   if (!head || !stopped && code !== 0) {
     return {
       reason: !head && stopped ? "Response headers exceeded 64 KiB" : diagnostic.trim() || `curl exited with ${code}`,
-      retryable: [5, 6, 7, 16, 18, 28, 35, 52, 55, 56, 92].includes(code),
+      retryable: typeof code === "number" && [5, 6, 7, 16, 18, 28, 35, 52, 55, 56, 92].includes(code),
     };
   }
   const allowed = head.headers.get("access-control-allow-origin");
   if (allowed !== "*" && allowed !== origin) return { reason: "Missing compatible Access-Control-Allow-Origin" };
-  return checkPayload(kind, head.status, head.headers.get("content-type") ?? "", bytes.subarray(head.bodyOffset, head.bodyOffset + cap).subarray(0, length - head.bodyOffset));
+  const body = bytes.subarray(head.bodyOffset, Math.min(length, head.bodyOffset + cap));
+  return checkPayload(kind, head.status, head.headers.get("content-type") ?? "", body);
 };

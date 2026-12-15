@@ -4,9 +4,10 @@
   "type": "module",
   "scripts": {
     "check": "tsc",
-    "test:data-access": "node check-data-access.ts",
+    "test:data-access": "node .github/data-verification/run.ts",
+    "test:data-verification": "node --test .github/data-verification/*.test.ts",
     "build": "vite build",
-    "test": "npm run check && npm run build && node --test *.test.ts"
+    "test": "npm run check && npm run build && npm run test:data-verification"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
