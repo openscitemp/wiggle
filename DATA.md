@@ -2,6 +2,8 @@
 
 Run `npm ci` and `npm run test:data-access` with Node 24 and curl. The job starts with every candidate endpoint in `source-catalog.json` and opens Chromium only for failed curl probes. Set `PLAYWRIGHT_CHROME_PATH` to an installed browser executable or use Playwright's bundled Chromium.
 
+The full check is scheduled for minute 17 of each hour (UTC), with a manual trigger and immediate runs when verification code or dependencies change. A running check finishes, and a newer check replaces any run still waiting.
+
 The primary probe sends the Pages Origin and browser-style request headers. It checks for an HTTP success, a compatible response origin, and a bounded sample of the expected payload. File probes read a prefix. Directory, JSON, TIFF and range probes also check the response shape. Chromium confirms access when the curl attempt reports an error. It retries transient failures twice and skips retries for invalid payloads or permanent HTTP errors. The job writes both diagnostics into `verification-report.json` when neither succeeds. It produces `verified-catalog.json` from the successful checks, discards datasets with no passing resource, and omits model profiles with missing input datasets. It fails if no datasets qualify.
 
 A curl success verifies the HTTP response and its exposed access header. Chromium has stronger coverage of browser rules, including redirects, while the curl-first run limits the number of browser requests. This is an accessibility check. Scientific decoding and full-file integrity require separate verification.

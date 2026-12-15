@@ -3,7 +3,23 @@ name: Data accessibility
 on:
   push:
     branches: [main]
+    paths:
+      - .github/workflows/deploy.yml
+      - access-probe.ts
+      - check-data-access.ts
+      - verify-catalog.ts
+      - package.json
+      - package-lock.json
   pull_request:
+    paths:
+      - .github/workflows/deploy.yml
+      - access-probe.ts
+      - check-data-access.ts
+      - verify-catalog.ts
+      - package.json
+      - package-lock.json
+  schedule:
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +30,7 @@ jobs:
     name: Check public data access
     concurrency:
       group: wiggle-data-access
-      queue: max
+      queue: single
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
