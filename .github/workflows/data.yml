@@ -5,10 +5,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/deploy.yml
-      - datasources/**
-      - source-catalog.json
       - .github/data-verification/**
-      - package.json
+      - datasources/**
       - package-lock.json
       - tsconfig.json
 
@@ -21,7 +19,7 @@ jobs:
     concurrency:
       group: wiggle-data-access
       queue: single
-      cancel-in-progress: false
+      cancel-in-progress: true
 
     runs-on: ubuntu-latest
 
