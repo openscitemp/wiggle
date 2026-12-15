@@ -12,4 +12,4 @@ The catalog draws on the browser-selected definitions in `../dataset-browser-lib
 
 The browser picker opens only the selected resource. Its worker browses a directory or reads a 64 KiB byte preview. The Service Worker caches the application shell and verified catalog metadata. Raw resources and byte ranges stay outside persistent browser storage.
 
-For the collection job, append HTTPS candidates to stable dataset IDs in `source-catalog.json`. Each resource carries its provider, formats, and references. Services also need concrete probe URLs.
+The [Earth science source survey](SOURCE-SURVEY.md) records institution relationships, repository leads, and coverage against published source lists. To collect new resources, add candidates under the corresponding dataset ID in `source-catalog.json`. Give a new dataset a stable ID, a name, category paths, resource kinds and HTTPS URLs, formats, providers, and citations. Add concrete probe URLs for services. The verification job tests access and emits the catalog for the build. Keep candidate records for resources that may pass later.
