@@ -599,7 +599,7 @@ async function runBrowserChecks(): Promise<void> {
   if (browserMode === "scenarios") {
     url.searchParams.set("widgets", "inspect,water,field");
     url.searchParams.set("water", "9000");
-  } else if (browserMode === "app" || browserMode === "shell") {
+  } else if (["app", "shell", "animation"].includes(browserMode)) {
     url.searchParams.set("widgets", "inspect,water,navigation,field");
     url.searchParams.set("water", "8000");
   }
@@ -628,7 +628,16 @@ async function runBrowserChecks(): Promise<void> {
 
   const menu = page.locator("#widget-menu");
   const loading = page.getByRole("progressbar", { name: "Loading data" });
-  if (browserMode === "app") {
+  if (browserMode === "animation") {
+    // Recreate the view used for the benchmark. Terrain and scenario behavior have their own CI jobs.
+    const detailLimit = page.locator("#detail-limit");
+    await zoomBurst(page.getByRole("button", { name: "Zoom in", exact: true }), 30);
+    await detailLimit.waitFor({ state: "visible" });
+    assert.equal(await detailLimit.innerText(), "Maximum detail reached · 15″");
+    await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+    await detailLimit.waitFor({ state: "hidden" });
+    await page.getByLabel("Location", { exact: true }).selectOption({ label: "Swiss Alps" });
+  } else if (browserMode === "app") {
     // Narrow the view so the partial Zarr window is rejected before Fit map requests it in full.
     const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
     for (let step = 0; step < 4; step++) await zoomIn.press("Enter");
