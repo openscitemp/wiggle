@@ -235,4 +235,33 @@ void test("built Pages container stays empty until connected and reads a real TI
     node.dispatchEvent(new Event("fixture-done"));
   });
   assert.equal(await root.locator("[data-surface=map] canvas").count(), 0);
+
+  const listingUrl = "https://data.example.test/public/";
+  await context.route("**/wiggle/catalog.json", route => route.fulfill({
+    json: { version: 2, entries: [{
+      kind: "dataset", id: "ocean", name: "Ocean readings", categories: [["ocean"]],
+      resources: [{ kind: "directory", url: listingUrl, provider: "fixture", references: [], formats: ["csv"] }],
+    }] },
+  }));
+  await context.route(listingUrl, route => route.fulfill({
+    contentType: "text/html", body: '<title>Index of /public/</title><a href="sample.csv">sample</a><a href="../">parent</a>',
+    headers: { "Access-Control-Allow-Origin": "*" },
+  }));
+  await context.route(listingUrl + "sample.csv", route => route.fulfill({
+    contentType: "text/csv", body: "name,value\nA,2\n", headers: { "Access-Control-Allow-Origin": "*" },
+  }));
+  await page.goto(`http://127.0.0.1:${address.port}/wiggle/picker.html`);
+  const query = page.getByRole("searchbox", { name: "Find a dataset" });
+  await query.fill("missing");
+  assert.equal(await page.getByRole("status").textContent(), "No matching datasets.");
+  await query.fill("ocean");
+  assert.equal(await page.getByLabel("Dataset", { exact: true }).inputValue(), "ocean");
+  const load = page.getByRole("button", { name: "Load selected resource" });
+  await load.click();
+  await page.getByText("1 resource in this directory.", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Resource", { exact: true }).locator("option").count(), 1);
+  await load.click();
+  await page.getByText("Loaded 15 bytes.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Back to resources" }).click();
+  assert.match(await page.getByLabel("Resource", { exact: true }).locator("option").innerText(), /public/u);
 });

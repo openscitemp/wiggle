@@ -11,7 +11,7 @@ const { values } = parseArgs({ options: {
 } });
 const jobs = Number(values.concurrency);
 assert.ok(Number.isSafeInteger(jobs) && jobs >= 1 && jobs <= 8, "Concurrency must be between 1 and 8.");
-const catalogBytes = readFileSync(new URL("./catalog.json", import.meta.url));
+const catalogBytes = readFileSync(new URL("./verified-catalog.json", import.meta.url));
 const snapshot = createHash("sha256").update(catalogBytes).digest("hex");
 const catalog = parseCatalog(JSON.parse(catalogBytes.toString("utf8")));
 const assets = catalogAssets(catalog).filter(asset => !values.dataset || asset.datasets.includes(values.dataset));
