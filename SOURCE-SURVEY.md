@@ -147,3 +147,13 @@ Each associate has an initial lead. Where a partner operates the archive, follow
 On 2026-12-15 the [source registry snapshot](source-registries.json) recorded all 33/33 entries returned by the [FDSN data center registry](https://www.fdsn.org/ws/datacenters/1/query) and all 67/67 entries returned by the [ODIS-Arch records API](https://catalogue.odis.org/help). Each feed has 100% record coverage for that response. ODIS-Arch contains the sources that supply federation metadata through that feed. Wider IOC listings and institution-to-source attribution remain open. The snapshot preserves publisher URLs and service metadata, including protocols outside the HTTPS candidate catalog.
 
 Run `node survey-source-registries.ts` to refresh these two discovery feeds. It saves the source records for follow-up and leaves the catalog admission decision to GitHub Actions.
+
+### Candidate coverage in the catalog
+
+| Published scope | Coverage in source-catalog.json | Outstanding |
+| --- | --- | --- |
+| FDSN registry data centers | 27/33 (81.8%) with new station metadata or historical event resources | CATAC has a registry entry and no listed HTTPS service. The IESDMC, KIT, OSDC, Raspberry Shake and RSBR routes tried did not return data responses. Some covered centers also have additional services to collect. [FDSN registry](https://www.fdsn.org/datacenters/) |
+| CalCOFI machine-readable data catalog | 21/30 (70%) across the 20 individually distributed datasets and one integrated-release record | Nine records refer to repositories outside CalCOFI's release, including EDI, Zenodo, Stanford, and the Southern California Coastal Ocean Observing System. [CalCOFI catalog](https://calcofi.io/data.json) |
+| CalCOFI integrated dataset list | 20/20 (100%) with at least one dataset resource per published integrated dataset | The integrated release is a bounded catalog from CalCOFI. [CalCOFI release](https://calcofi.io/datasets/release/) |
+
+The Synthesis Product for Ocean Time Series (SPOTS) adds a data file from a project with contributors at GEOMAR, WHOI, JAMSTEC, AWI, NIWA and other institutions. The candidate cites the BCO-DMO versioned synthesis and records the project producers. [SPOTS version 2](https://www.bco-dmo.org/dataset/896862)
