@@ -1,11 +1,17 @@
+import { createHash } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { catalogChecks, loadCatalog, verifiedEntries } from "./catalog.ts";
+import { catalogChecks, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
 import { openChromium } from "./chromium.ts";
 import { probeCurl } from "./curl.ts";
 import { verify } from "./verify.ts";
 
 const root = new URL("../../", import.meta.url);
-const catalog = await loadCatalog(new URL("datasources/", root));
+const parts = await readSubjectCatalogs();
+const sources = parts.map(({ filename: name, sha256 }) => ({ name, sha256 }));
+const sourceSha256 = sources.length === 1
+  ? sources[0].sha256
+  : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+const catalog = { version: 2 as const, sourceSha256, entries: parts.flatMap(part => part.catalog.entries) };
 const checks = catalogChecks(catalog);
 const candidateDatasets = catalog.entries.filter(entry => entry.kind === "dataset").length;
 console.log(`Checking ${checks.length} endpoints across ${candidateDatasets} candidate datasets.`);

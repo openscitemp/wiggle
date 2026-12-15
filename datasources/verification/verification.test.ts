@@ -6,7 +6,7 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { catalogChecks, loadCatalog, parseCatalog, verifiedEntries } from "./catalog.ts";
+import { catalogChecks, parseCatalog, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
 import { responseHead } from "./curl.ts";
 import { checkPayload, limits, statusFailure, type Probe } from "./probe.ts";
 import { verify } from "./verify.ts";
@@ -27,23 +27,22 @@ test("loads split catalogs in file order and rejects duplicate IDs across files"
   const modelPart = JSON.stringify({ version: 2, entries: [model] });
   const checksum = (content: string) => createHash("sha256").update(content).digest("hex");
 
-  await writeFile(new URL("z models.json", directory), modelPart);
-  assert.equal((await loadCatalog(directory)).sourceSha256, checksum(modelPart));
-  await writeFile(new URL("a-datasets.json", directory), datasetPart);
-  await writeFile(new URL("collector.tmp", directory), "unfinished");
-  const catalog = await loadCatalog(directory);
-  assert.deepEqual(catalog.entries, [dataset, model]);
-  assert.equal(catalog.sourceSha256, checksum(JSON.stringify([
-    { name: "a-datasets.json", sha256: checksum(datasetPart) },
-    { name: "z models.json", sha256: checksum(modelPart) },
-  ])));
+  await writeFile(new URL("z models.catalog.json", directory), modelPart);
+  await writeFile(new URL("a-datasets.catalog.json", directory), datasetPart);
+  await writeFile(new URL("collection-batch.json", directory), "unrelated");
+  const parts = await readSubjectCatalogs(directory);
+  assert.deepEqual(parts.map(({ filename, sha256 }) => [filename, sha256]), [
+    ["a-datasets.catalog.json", checksum(datasetPart)],
+    ["z models.catalog.json", checksum(modelPart)],
+  ]);
+  const catalog = { version: 2 as const, entries: parts.flatMap(part => part.catalog.entries) };
   assert.deepEqual(verifiedEntries(catalog, new Set([`file ${stable.url}`])), [dataset, model]);
 
-  const duplicateFile = new URL("z models.json", directory);
+  const duplicateFile = new URL("z models.catalog.json", directory);
   await writeFile(duplicateFile, datasetPart);
-  await assert.rejects(loadCatalog(directory), /Duplicate catalog ID dataset in a-datasets.json and z models.json/);
+  await assert.rejects(readSubjectCatalogs(directory), /Duplicate catalog ID dataset in a-datasets\.catalog\.json and z models\.catalog\.json/);
   await writeFile(duplicateFile, "{");
-  await assert.rejects(loadCatalog(directory), /Invalid catalog file z models.json/);
+  await assert.rejects(readSubjectCatalogs(directory), /Invalid catalog file z models\.catalog\.json/);
 });
 
 test("filters the catalog using deduplicated curl checks and retries only transient failures", async () => {

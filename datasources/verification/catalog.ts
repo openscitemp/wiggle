@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { limits, type Probe } from "./probe.ts";
 
 type Resource = {
@@ -9,7 +9,7 @@ type Resource = {
   readonly probes?: readonly Probe[];
 };
 type ModelProfile = { readonly bindings: Readonly<Record<string, { readonly dataset: string }>> };
-type Entry =
+export type Entry =
   | { readonly kind: "dataset"; readonly id: string; readonly resources: readonly Resource[] }
   | { readonly kind: "model"; readonly id: string; readonly profiles: readonly ModelProfile[] };
 type Catalog = { readonly version: 2; readonly entries: readonly Entry[] };
@@ -63,39 +63,6 @@ export function parseCatalog(source: string): Catalog {
   return catalog as unknown as Catalog;
 }
 
-export async function loadCatalog(directory: URL): Promise<Catalog & { sourceSha256: string }> {
-  const files = (await readdir(directory, { withFileTypes: true }))
-    .filter(file => file.isFile() && file.name.endsWith(".json"))
-    .map(file => file.name)
-    .sort();
-  assert(files.length, `No catalog JSON files in ${directory.pathname}`);
-
-  const entries: Entry[] = [];
-  const owners = new Map<string, string>();
-  const sources: { name: string; sha256: string }[] = [];
-  for (const name of files) {
-    const source = await readFile(new URL(encodeURIComponent(name), directory));
-    let catalog: Catalog;
-    try {
-      catalog = parseCatalog(source.toString("utf8"));
-    } catch (cause) {
-      throw new Error(`Invalid catalog file ${name}`, { cause });
-    }
-    for (const entry of catalog.entries) {
-      const owner = owners.get(entry.id);
-      assert(!owner, `Duplicate catalog ID ${entry.id} in ${owner} and ${name}`);
-      owners.set(entry.id, name);
-      entries.push(entry);
-    }
-    sources.push({ name, sha256: createHash("sha256").update(source).digest("hex") });
-  }
-
-  const sourceSha256 = sources.length === 1
-    ? sources[0].sha256
-    : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
-  return { version: 2, sourceSha256, entries };
-}
-
 function resourceProbes({ kind, url, probes }: Resource): readonly Probe[] {
   if (probes?.length) return probes;
   assert(kind !== "service", `Expected explicit probes for ${url}`);
@@ -138,4 +105,65 @@ export function verifiedEntries(catalog: Catalog, successes: ReadonlySet<string>
     const dataset = datasets.get(entry.id);
     return dataset ? [dataset] : [];
   });
+}
+
+export const catalogDirectory = new URL("../", import.meta.url);
+const catalogSuffix = ".catalog.json";
+const subjects = new Map([
+  ["rivers", "hydrology"],
+  ["tectonics", "solid-earth"],
+  ["ice", "cryosphere"],
+  ["sediment", "marine-geology"],
+]);
+const oceanSubjects = new Map([
+  ["air-sea exchange", "air-sea-exchange"],
+  ["bathymetry", "ocean-bathymetry"],
+  ["biogeochemistry", "ocean-biogeochemistry"],
+  ["carbon", "ocean-biogeochemistry"],
+  ["geology", "marine-geology"],
+  ["marine regions", "marine-regions"],
+  ["optics", "ocean-biogeochemistry"],
+  ["satellite", "ocean-biogeochemistry"],
+  ["tracer", "ocean-biogeochemistry"],
+  ["woa18", "ocean-climatology"],
+  ["woa23", "ocean-climatology"],
+]);
+
+export function subjectFile(entry: { id: string; categories?: readonly (readonly string[])[] }): string {
+  const [primary, topic] = entry.categories?.[0] ?? [];
+  assert(typeof primary === "string" && primary.trim(), `Missing primary category for ${entry.id}`);
+  const subject = primary === "ocean"
+    ? oceanSubjects.get(topic) ?? "ocean-observations"
+    : subjects.get(primary) ?? primary;
+  const name = subject.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  assert(name, `Invalid primary category for ${entry.id}`);
+  return name + catalogSuffix;
+}
+
+export async function readSubjectCatalogs(location = catalogDirectory) {
+  const directory = await readdir(location, { withFileTypes: true });
+  const filenames = directory.filter(item => item.isFile() && item.name.endsWith(catalogSuffix))
+    .map(item => item.name).sort();
+  assert(filenames.length, "No subject catalogs found");
+  const catalogs = await Promise.all(filenames.map(async filename => {
+    const source = await readFile(new URL(encodeURIComponent(filename), location));
+    try {
+      return { filename, catalog: parseCatalog(source.toString("utf8")), sha256: createHash("sha256").update(source).digest("hex") };
+    } catch (cause) {
+      throw new Error(`Invalid catalog file ${filename}`, { cause });
+    }
+  }));
+  const owners = new Map<string, string>();
+  for (const { filename, catalog } of catalogs) {
+    for (const { id } of catalog.entries) {
+      const owner = owners.get(id);
+      assert(!owner, `Duplicate catalog ID ${id} in ${owner} and ${filename}`);
+      owners.set(id, filename);
+    }
+  }
+  return catalogs;
+}
+
+export function formatCatalog(entries: readonly Entry[]): string {
+  return '{"version":2,"entries":[\n' + entries.map(entry => JSON.stringify(entry)).join(",\n") + "\n]}\n";
 }

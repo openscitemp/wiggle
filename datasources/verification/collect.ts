@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { parseCatalog } from "../.github/data-verification/catalog.ts";
-import { catalogDirectory, formatCatalog, readSubjectCatalogs, subjectFile, type Entry } from "./catalog.ts";
+import { catalogDirectory, formatCatalog, parseCatalog, readSubjectCatalogs, subjectFile, type Entry } from "./catalog.ts";
 
 const [batchPath] = process.argv.slice(2);
-assert(batchPath && process.argv.length === 3, "Usage: node datasources/collect.ts <candidate-batch.json>");
+assert(batchPath && process.argv.length === 3, "Usage: node datasources/verification/collect.ts <candidate-batch.json>");
 const batch = parseCatalog(await readFile(batchPath, "utf8"));
 assert(batch.entries.length && batch.entries.every(entry => entry.kind === "dataset"),
   "Expected a nonempty batch of candidate datasets");
@@ -30,7 +29,7 @@ try {
     const filename = locations.get(entry.id) ?? subjectFile(entry);
     const entries = catalogs.get(filename) ?? new Map<string, Entry>();
     const existing = entries.get(entry.id);
-    assert(!existing || existing.kind === "dataset", `Candidate ID belongs to a model: ${entry.id}`);
+    if (existing?.kind === "model") throw new Error(`Candidate ID belongs to a model: ${entry.id}`);
     const resources = [...(existing?.resources ?? [])];
     const known = new Set(resources.map(resourceKey));
     const start = resources.length;

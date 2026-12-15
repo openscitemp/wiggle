@@ -10,5 +10,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["*.ts", ".github/data-verification/**/*.ts"]
+  "include": ["*.ts", "datasources/verification/**/*.ts"]
 }
