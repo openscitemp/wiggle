@@ -195653,6 +195653,25 @@
       "resources": [
         {
           "kind": "file",
+          "url": "https://www.seanoe.org/data/00911/102337/data/113597.xlsx",
+          "formats": [
+            "xlsx"
+          ],
+          "provider": "SEANOE",
+          "references": [
+            "https://www.seanoe.org/data/00911/102337/"
+          ],
+          "metadata": {
+            "role": "archive",
+            "dois": [
+              "10.5194/essd-17-1075-2025"
+            ],
+            "versionMatch": "source_product",
+            "sourceKind": "file"
+          }
+        },
+        {
+          "kind": "file",
           "url": "https://www.seanoe.org/data/00911/102337/data/113598.txt",
           "formats": [
             "text"
