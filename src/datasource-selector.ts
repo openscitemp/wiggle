@@ -1,4 +1,4 @@
-import type { createDataLayer, Dataset, Resource } from "./data/client.ts";
+import type { createDataLayer, Dataset, DatasourceFilters, Resource } from "./data/client.ts";
 import { datasourceQueryLimit } from "./data/protocol.ts";
 
 type Field = readonly [label: string, value: string | Node];
@@ -49,6 +49,9 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
   const controls = element("datasource-controls");
   const search = element<HTMLFormElement>("datasource-search");
   const input = element<HTMLInputElement>("datasource-query");
+  const subject = element<HTMLSelectElement>("datasource-subject");
+  const institution = element<HTMLSelectElement>("datasource-institution");
+  const year = element<HTMLSelectElement>("datasource-year");
   const results = element("datasource-results");
   const selector = element<HTMLSelectElement>("datasource-select");
   const previous = element<HTMLButtonElement>("datasource-previous");
@@ -63,6 +66,7 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
   let detailRequest: AbortController | undefined;
   let offset = 0;
   let query = "";
+  let filters: DatasourceFilters = {};
 
   function clearDetails(): void {
     detailRequest?.abort();
@@ -113,7 +117,7 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
     }
   }
 
-  async function loadPage(nextQuery: string, nextOffset: number): Promise<void> {
+  async function loadPage(nextQuery: string, nextOffset: number, nextFilters: DatasourceFilters): Promise<void> {
     pageRequest?.abort();
     const request = pageRequest = new AbortController();
     clearDetails();
@@ -121,10 +125,11 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
     selector.disabled = previous.disabled = next.disabled = true;
     results.textContent = "Loading datasources…";
     try {
-      const page = await data.searchDatasources(nextQuery, nextOffset, pageSize, request.signal);
+      const page = await data.searchDatasources(nextQuery, nextOffset, pageSize, request.signal, nextFilters);
       if (request.signal.aborted) return;
       query = nextQuery;
       offset = nextOffset;
+      filters = nextFilters;
       if (!page.entries.length) {
         results.textContent = "No matching datasources.";
         return;
@@ -140,11 +145,21 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
     }
   }
 
+  const facets = await data.listDatasourceFacets();
+  subject.replaceChildren(new Option("All subjects", ""), ...facets.subjects.map(value => new Option(value, value)));
+  institution.replaceChildren(new Option("All institutions", ""), ...facets.institutions.map(value => new Option(value, value)));
+  year.replaceChildren(new Option("All years", ""), ...facets.years.map(value => new Option(String(value), String(value))));
+  if (facets.hasUndated) year.append(new Option("No calendar date", "undated"));
   input.maxLength = datasourceQueryLimit;
-  search.addEventListener("submit", event => { event.preventDefault(); void loadPage(input.value.trim(), 0); });
+  search.addEventListener("submit", event => {
+    event.preventDefault();
+    const value = year.value;
+    const selectedYear = value === "undated" ? value : value ? Number(value) : undefined;
+    void loadPage(input.value.trim(), 0, { subject: subject.value, institution: institution.value, year: selectedYear });
+  });
   selector.addEventListener("change", () => { void select(selector.value); });
-  previous.addEventListener("click", () => { void loadPage(query, offset - pageSize); });
-  next.addEventListener("click", () => { void loadPage(query, offset + pageSize); });
+  previous.addEventListener("click", () => { void loadPage(query, offset - pageSize, filters); });
+  next.addEventListener("click", () => { void loadPage(query, offset + pageSize, filters); });
   controls.hidden = false;
-  await loadPage("", 0);
+  await loadPage("", 0, {});
 }

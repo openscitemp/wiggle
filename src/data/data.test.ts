@@ -79,7 +79,9 @@ test("loads metadata once and reads only the specifically selected resource or p
 });
 
 test("searches and pages datasource summaries in catalog order", async t => {
-  const second = { ...dataset, id: "snow-observations", name: "Snow observations" };
+  const whoi = "Woods Hole Oceanographic Institution (WHOI)";
+  const second = { ...dataset, id: "snow-observations", name: "Snow observations",
+    categories: [["cryosphere", "snow"], ["institution", whoi], ["date", "coverage", "2010-03-01 to 2012-10-01"]] };
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ...catalog, entries: [dataset, model, second] }));
   const session = new DataSession(new URL(catalogUrl).origin, false);
   await session.execute({ kind: "load", url: catalogUrl }, signal());
@@ -91,6 +93,20 @@ test("searches and pages datasource summaries in catalog order", async t => {
   assert.deepEqual(await search("snow-observations"), { entries: [summary(second)], total: 1 });
   assert.deepEqual(await search("snow model"), { entries: [], total: 0 });
   assert.deepEqual(await search(""), { entries: [summary(dataset), summary(second)], total: 2 });
+  assert.deepEqual(await session.execute({ kind: "datasourceFacets" }, signal()), {
+    subjects: ["cryosphere", "cryosphere › snow"], institutions: ["Archive", "Service", whoi],
+    years: [2012, 2011, 2010], hasUndated: true,
+  });
+  assert.deepEqual(await session.execute({
+    kind: "datasources", query: "snow obs", offset: 0, limit: 2,
+    filters: { subject: "cryosphere › snow", institution: whoi, year: 2011 },
+  }, signal()), { entries: [summary(second)], total: 1 });
+  assert.deepEqual(await session.execute({
+    kind: "datasources", query: "", offset: 0, limit: 2, filters: { year: "undated" },
+  }, signal()), { entries: [summary(dataset)], total: 1 });
+  assert.deepEqual(await session.execute({
+    kind: "datasources", query: "sea ice", offset: 0, limit: 2, filters: { institution: whoi },
+  }, signal()), { entries: [], total: 0 });
   await assert.rejects(search("x".repeat(datasourceQueryLimit + 1)), { code: "invalid-selection" });
   await assert.rejects(search("", 0, entryPageLimit + 1), { code: "invalid-selection" });
   assert.equal(fetch.mock.callCount(), 1);

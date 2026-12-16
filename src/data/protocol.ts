@@ -27,16 +27,24 @@ export type ResourceResult = ReadProvenance & (
   | Readonly<{ kind: "json"; value: unknown }>
 );
 export type EntryPage = Readonly<{ entries: readonly EntrySummary[]; total: number }>;
+export type DatasourceFilters = Readonly<{ subject?: string; institution?: string; year?: number | "undated" }>;
+export type DatasourceFacets = Readonly<{
+  subjects: readonly string[];
+  institutions: readonly string[];
+  years: readonly number[];
+  hasUndated: boolean;
+}>;
 export type Operation =
   | Readonly<{ kind: "load"; url: string }>
   | Readonly<{ kind: "entry"; entryId: string }>
   | Readonly<{ kind: "page"; offset: number; limit: number }>
-  | Readonly<{ kind: "datasources"; query: string; offset: number; limit: number }>
+  | Readonly<{ kind: "datasourceFacets" }>
+  | Readonly<{ kind: "datasources"; query: string; offset: number; limit: number; filters?: DatasourceFilters }>
   | Readonly<{ kind: "read"; selection: ResourceRead }>;
 export type Command = Readonly<{ id: number }> & (Operation | Readonly<{ kind: "cancel" }>);
 export type ErrorCode = "aborted" | "timeout" | "network" | "http" | "invalid-catalog" | "invalid-selection"
   | "unsupported-response" | "byte-limit" | "capacity" | "worker";
-export type Result = CatalogSummary | CatalogEntry | EntryPage | ResourceResult | undefined;
+export type Result = CatalogSummary | CatalogEntry | EntryPage | DatasourceFacets | ResourceResult | undefined;
 export type Reply = Readonly<{ id: number }> & (
   | Readonly<{ ok: true; value: Result }>
   | Readonly<{ ok: false; code: ErrorCode; message: string }>

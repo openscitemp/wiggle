@@ -1,5 +1,6 @@
 import { cacheVerifiedCatalog, catalogPath } from "./catalog-cache.ts";
 import { parseCatalog, type Catalog } from "./catalog.ts";
+import { indexDatasources } from "./datasource-search.ts";
 import { catalogLimit, DataError, datasourceQueryLimit, entryPageLimit, resourceLimit, type Operation, type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
 import { decodeJson, jsonBytes, readRange, request } from "./transport.ts";
 
@@ -41,6 +42,7 @@ export class DataSession {
   readonly #origin: string;
   readonly #cacheMetadata: boolean;
   #catalog?: Catalog;
+  #search?: ReturnType<typeof indexDatasources>;
   #url?: string;
   #loading = false;
 
@@ -90,6 +92,8 @@ export class DataSession {
     switch (operation.kind) {
       case "entry":
         return catalog.byId.get(operation.entryId);
+      case "datasourceFacets":
+        return (this.#search ??= indexDatasources(catalog.entries)).facets;
       case "page":
       case "datasources": {
         const { offset, limit } = operation;
@@ -101,14 +105,11 @@ export class DataSession {
           if (operation.query.length > datasourceQueryLimit) {
             throw new DataError("invalid-selection", `Use at most ${datasourceQueryLimit} characters to search.`);
           }
-          const terms = operation.query.normalize("NFKC").toLowerCase().split(/\s+/u).filter(Boolean);
-          matches = matches.filter(entry => {
-            if (entry.kind !== "dataset") return false;
-            if (!terms.length) return true;
-            const text = [entry.id, entry.name, ...entry.categories.flat(), ...entry.resources.map(resource => resource.provider)]
-              .join(" ").normalize("NFKC").toLowerCase();
-            return terms.every(term => text.includes(term));
-          });
+          if (operation.filters?.year !== undefined && operation.filters.year !== "undated"
+            && (!Number.isInteger(operation.filters.year) || operation.filters.year < 1 || operation.filters.year > 9999)) {
+            throw new DataError("invalid-selection", "Select a catalog year.");
+          }
+          matches = (this.#search ??= indexDatasources(catalog.entries)).search(operation.query, operation.filters);
         }
         const entries = matches.slice(offset, offset + limit).map(({ id, name, kind, categories }) => ({ id, name, kind, categories }));
         return { entries, total: matches.length };

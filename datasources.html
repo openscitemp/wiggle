@@ -20,8 +20,14 @@
     <section id="datasource-controls" aria-labelledby="datasource-heading" hidden>
       <h2 id="datasource-heading">Datasources</h2>
       <form id="datasource-search">
-        <label for="datasource-query">Search by name, ID, category, or provider</label>
+        <label for="datasource-query">Keywords</label>
         <input id="datasource-query" type="search" name="query">
+        <label for="datasource-subject">Subject</label>
+        <select id="datasource-subject" name="subject"></select>
+        <label for="datasource-year">Year</label>
+        <select id="datasource-year" name="year"></select>
+        <label for="datasource-institution">Institution</label>
+        <select id="datasource-institution" name="institution"></select>
         <button type="submit">Search</button>
       </form>
       <p id="datasource-results" role="status"></p>

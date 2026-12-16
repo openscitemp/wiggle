@@ -43,7 +43,8 @@ test("selects datasources in the built loader and preserves worker reads and off
   const canonical = `${providerOrigin}/canonical`;
   const file = { kind: "file", formats: ["binary"], provider: "Local fixture", references: [], verificationGroup: "fixture" };
   const fixtures = Buffer.from(JSON.stringify({ version: 2, sourceSha256, entries: [
-    { kind: "dataset", id: "fixture", name: "Fixture", description: "<strong>Catalog description</strong>", categories: [["fixture"]], resources: [
+    { kind: "dataset", id: "fixture", name: "Fixture", description: "<strong>Catalog description</strong>",
+      categories: [["fixture"], ["date", "coverage", "2020 to 2022"], ["institution", "Fixture institution"]], resources: [
       { ...file, url: canonical, canonicalProbe: { kind: "file", url: canonical } },
       { ...file, url: selected, metadata: { collection: "original route" } },
     ] },
@@ -118,6 +119,13 @@ test("selects datasources in the built loader and preserves worker reads and off
   await datasource.selectOption("alternate");
   await details.getByRole("heading", { name: "Other fixture", exact: true }).waitFor();
   assert((await resourceFields.textContent())?.includes("Second repository"));
+  await page.getByLabel("Subject", { exact: true }).selectOption("fixture");
+  await page.getByLabel("Institution", { exact: true }).selectOption("Fixture institution");
+  await page.getByLabel("Year", { exact: true }).selectOption("2021");
+  await query.fill("fix");
+  await submit.click();
+  await datasource.locator('option[value="fixture"]').waitFor({ state: "attached" });
+  assert.equal(await datasource.locator('option[value="alternate"]').count(), 0);
   await query.fill("no matching source here");
   await submit.click();
   await page.getByText("No matching datasources.", { exact: true }).waitFor();

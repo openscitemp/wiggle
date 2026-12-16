@@ -1,9 +1,9 @@
 import type { CatalogEntry, CatalogSummary } from "./catalog.ts";
-import { DataError, requestLimit, requestTimeoutMs, type Command, type EntryPage, type Operation, type Reply,
+import { DataError, requestLimit, requestTimeoutMs, type Command, type DatasourceFacets, type DatasourceFilters, type EntryPage, type Operation, type Reply,
   type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
 
 export type { CatalogEntry, CatalogSummary, Dataset, Model, Resource } from "./catalog.ts";
-export { DataError, type EntryPage, type ResourceRead, type ResourceResult } from "./protocol.ts";
+export { DataError, type DatasourceFilters, type EntryPage, type ResourceRead, type ResourceResult } from "./protocol.ts";
 
 type Job = Readonly<{ success(value: Result): void; fail(reason: unknown): void }>;
 
@@ -69,8 +69,9 @@ export function createDataLayer(catalogUrl: URL) {
     load: (signal?: AbortSignal) => call<CatalogSummary>({ kind: "load", url }, signal),
     getEntry: (entryId: string, signal?: AbortSignal) => call<CatalogEntry | undefined>({ kind: "entry", entryId }, signal),
     listEntries: (offset = 0, limit = 50, signal?: AbortSignal) => call<EntryPage>({ kind: "page", offset, limit }, signal),
-    searchDatasources: (query: string, offset = 0, limit = 50, signal?: AbortSignal) =>
-      call<EntryPage>({ kind: "datasources", query, offset, limit }, signal),
+    listDatasourceFacets: (signal?: AbortSignal) => call<DatasourceFacets>({ kind: "datasourceFacets" }, signal),
+    searchDatasources: (query: string, offset = 0, limit = 50, signal?: AbortSignal, filters?: DatasourceFilters) =>
+      call<EntryPage>({ kind: "datasources", query, offset, limit, filters }, signal),
     read: (selection: ResourceRead, signal?: AbortSignal) => call<ResourceResult>({ kind: "read", selection }, signal),
     close: () => close(),
   };
