@@ -1,21 +1,21 @@
 {
-  "all": true,
-  "exclude-after-remap": true,
-  "include": [
-    "src/**/*.ts",
-    "datasources/verification/**/*.ts",
-    "vite.config.ts"
-  ],
-  "exclude": [
-    "**/*.test.ts",
-    "**/zarr-fixture.ts",
-    "**/test-support/**",
-    "**/*.d.ts"
-  ],
-  "reporter": ["text", "lcov"],
-  "check-coverage": true,
-  "lines": 85,
-  "statements": 85,
-  "branches": 85,
-  "functions": 85
+    "all": true,
+    "exclude-after-remap": true,
+    "include": [
+        "src/**/*.ts",
+        "datasources/verification/**/*.ts",
+        "vite.config.ts"
+    ],
+    "exclude": [
+        "**/*.test.ts",
+        "**/zarr-fixture.ts",
+        "**/test-support/**",
+        "**/*.d.ts"
+    ],
+    "reporter": ["text", "lcov"],
+    "check-coverage": true,
+    "lines": 85,
+    "statements": 85,
+    "branches": 85,
+    "functions": 85
 }

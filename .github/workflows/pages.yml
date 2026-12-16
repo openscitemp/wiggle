@@ -1,91 +1,91 @@
 name: Publish Wiggle v2
 
 on:
-  workflow_dispatch:
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: false
+    group: github-pages
+    cancel-in-progress: false
 
 jobs:
-  build:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
-    steps:
-      - name: Check out the requested revision with a compatible verified catalog
+    build:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git init --object-format=sha256
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin refs/heads/dist
-          catalog_commit=$(git rev-parse FETCH_HEAD)
-          revision=$(git show -s --format='%(trailers:key=Source-Revision,valueonly,unfold)' "$catalog_commit")
-          if [[ ! "$revision" =~ ^[0-9a-f]{64}$ ]]; then
-            echo '::error::The dist commit must have exactly one full Source-Revision trailer.'
-            exit 1
-          fi
-          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...$GITHUB_SHA?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
-          if [[ "$comparison" != "ahead"$'\t'"$revision" && "$comparison" != "identical"$'\t'"$revision" ]]; then
-            echo '::error::The catalog source revision must be an ancestor of the requested release revision or the same commit.'
-            exit 1
-          fi
-          git fetch --no-tags --depth=1 origin "$revision" "$GITHUB_SHA"
-          # Keep these paths aligned with Data Verification's push filters.
-          if ! git diff --quiet "$revision" "$GITHUB_SHA" -- \
-            .github/workflows/data.yml .github/publish-catalog.sh datasources/ src/data/catalog-schema.ts package-lock.json tsconfig.json; then
-            echo '::error::Data Verification inputs changed. Publish a new verified catalog before deploying.'
-            exit 1
-          fi
-          package_verifier_inputs() {
-            git show "$1:package.json" | jq -ceS '{
-              type, dependencies, devDependencies, optionalDependencies, peerDependencies,
-              peerDependenciesMeta, overrides, workspaces, packageManager, engines, config,
-              scripts: (.scripts | with_entries(select(.key | test("^(pre|post)?(check|test:data-access|test:data-verification)$"))))
-            }'
-          }
-          verified_package=$(package_verifier_inputs "$revision")
-          release_package=$(package_verifier_inputs "$GITHUB_SHA")
-          if [[ "$verified_package" != "$release_package" ]]; then
-            echo '::error::Package settings for Data Verification changed. Run Data Verification on main before deploying.'
-            exit 1
-          fi
-          git show "$catalog_commit:catalog.json" > "$RUNNER_TEMP/catalog.json"
-          git checkout --detach "$GITHUB_SHA"
-          printf 'Building main revision %s with catalog from dist commit %s verified on main revision %s.\n' \
-            "$GITHUB_SHA" "$catalog_commit" "$revision"
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Validate the dist catalog against the requested revision
-        run: |
-          node datasources/verification/check-catalog.ts "$RUNNER_TEMP/catalog.json"
-          cp "$RUNNER_TEMP/catalog.json" catalog.json
-      - run: npm test
-      - run: cp catalog.json dist/catalog.json
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: dist
+            PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        steps:
+            - name: Check out the requested revision with a compatible verified catalog
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  git init --object-format=sha256
+                  git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+                  git fetch --no-tags --depth=1 origin refs/heads/dist
+                  catalog_commit=$(git rev-parse FETCH_HEAD)
+                  revision=$(git show -s --format='%(trailers:key=Source-Revision,valueonly,unfold)' "$catalog_commit")
+                  if [[ ! "$revision" =~ ^[0-9a-f]{64}$ ]]; then
+                    echo '::error::The dist commit must have exactly one full Source-Revision trailer.'
+                    exit 1
+                  fi
+                  comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...$GITHUB_SHA?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
+                  if [[ "$comparison" != "ahead"$'\t'"$revision" && "$comparison" != "identical"$'\t'"$revision" ]]; then
+                    echo '::error::The catalog source revision must be an ancestor of the requested release revision or the same commit.'
+                    exit 1
+                  fi
+                  git fetch --no-tags --depth=1 origin "$revision" "$GITHUB_SHA"
+                  # Keep these paths aligned with Data Verification's push filters.
+                  if ! git diff --quiet "$revision" "$GITHUB_SHA" -- \
+                    .github/workflows/data.yml .github/publish-catalog.sh datasources/ src/data/catalog-schema.ts package-lock.json tsconfig.json; then
+                    echo '::error::Data Verification inputs changed. Publish a new verified catalog before deploying.'
+                    exit 1
+                  fi
+                  package_verifier_inputs() {
+                    git show "$1:package.json" | jq -ceS '{
+                      type, dependencies, devDependencies, optionalDependencies, peerDependencies,
+                      peerDependenciesMeta, overrides, workspaces, packageManager, engines, config,
+                      scripts: (.scripts | with_entries(select(.key | test("^(pre|post)?(check|test:data-access|test:data-verification)$"))))
+                    }'
+                  }
+                  verified_package=$(package_verifier_inputs "$revision")
+                  release_package=$(package_verifier_inputs "$GITHUB_SHA")
+                  if [[ "$verified_package" != "$release_package" ]]; then
+                    echo '::error::Package settings for Data Verification changed. Run Data Verification on main before deploying.'
+                    exit 1
+                  fi
+                  git show "$catalog_commit:catalog.json" > "$RUNNER_TEMP/catalog.json"
+                  git checkout --detach "$GITHUB_SHA"
+                  printf 'Building main revision %s with catalog from dist commit %s verified on main revision %s.\n' \
+                    "$GITHUB_SHA" "$catalog_commit" "$revision"
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - name: Validate the dist catalog against the requested revision
+              run: |
+                  node datasources/verification/check-catalog.ts "$RUNNER_TEMP/catalog.json"
+                  cp "$RUNNER_TEMP/catalog.json" catalog.json
+            - run: npm test
+            - run: cp catalog.json dist/catalog.json
+            - uses: actions/upload-pages-artifact@v5
+              with:
+                  path: dist
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      pages: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@v6
-      - name: Deploy GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+    deploy:
+        needs: build
+        runs-on: ubuntu-latest
+        permissions:
+            id-token: write
+            pages: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - uses: actions/configure-pages@v6
+            - name: Deploy GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v5

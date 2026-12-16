@@ -1,19 +1,19 @@
 {
-  "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": [
-    "datasources/verification/collect.ts",
-    "datasources.html",
-    "src/data/worker.ts",
-    "src/service-worker.ts",
-    "src/data/sdk.ts",
-  ],
-  "project": ["**/*.ts", "!.worktrees/**", "!dist/**", "!coverage/**"],
-  "ignoreBinaries": ["openssl"],
-  "includeEntryExports": true,
-  "treatConfigHintsAsErrors": true,
-  "ignoreIssues": {
-    // Vite publishes these exports as data.js for callers outside this repository.
-    "src/data/sdk.ts": ["exports", "types"],
-  },
-  "rules": { "cycles": "error" },
+    "$schema": "https://unpkg.com/knip@6/schema.json",
+    "entry": [
+        "datasources/verification/collect.ts",
+        "datasources.html",
+        "src/data/worker.ts",
+        "src/service-worker.ts",
+        "src/data/sdk.ts",
+    ],
+    "project": ["**/*.ts", "!.worktrees/**", "!dist/**", "!coverage/**"],
+    "ignoreBinaries": ["openssl"],
+    "includeEntryExports": true,
+    "treatConfigHintsAsErrors": true,
+    "ignoreIssues": {
+        // Vite publishes these exports as data.js for callers outside this repository.
+        "src/data/sdk.ts": ["exports", "types"],
+    },
+    "rules": { "cycles": "error" },
 }

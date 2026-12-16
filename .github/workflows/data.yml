@@ -1,53 +1,53 @@
 name: Data Verification
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/data.yml
-      - .github/publish-catalog.sh
-      - datasources/**
-      - src/data/catalog-schema.ts
-      - package-lock.json
-      - tsconfig.json
-  workflow_dispatch:
+    push:
+        branches: [main]
+        paths:
+            - .github/workflows/data.yml
+            - .github/publish-catalog.sh
+            - datasources/**
+            - src/data/catalog-schema.ts
+            - package-lock.json
+            - tsconfig.json
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
 
 jobs:
-  verification:
-    name: Check public data access
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-    concurrency:
-      group: wiggle-data-access
-      queue: single
-      cancel-in-progress: true
+    verification:
+        name: Check public data access
+        if: github.ref == 'refs/heads/main'
+        permissions:
+            contents: write
+        concurrency:
+            group: wiggle-data-access
+            queue: single
+            cancel-in-progress: true
 
-    runs-on: ubuntu-latest
+        runs-on: ubuntu-latest
 
-    timeout-minutes: 20
-    env:
-      PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
-
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run test:data-verification
-      - run: npm run test:data-access
-      - name: Validate the verified catalog
-        run: node datasources/verification/check-catalog.ts dist/catalog.json
-      - name: Publish catalog.json to origin/dist
+        timeout-minutes: 20
         env:
-          GH_TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: "0"
-        run: bash .github/publish-catalog.sh "$GITHUB_SHA"
+            PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - run: npm run check
+            - run: npm run test:data-verification
+            - run: npm run test:data-access
+            - name: Validate the verified catalog
+              run: node datasources/verification/check-catalog.ts dist/catalog.json
+            - name: Publish catalog.json to origin/dist
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GIT_TERMINAL_PROMPT: "0"
+              run: bash .github/publish-catalog.sh "$GITHUB_SHA"

@@ -1,67 +1,75 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Datasource metadata</title>
-    <link rel="icon" href="data:," />
-    <script type="module" src="./src/main.ts"></script>
-  </head>
-  <body>
-    <main>
-      <h1>Datasource metadata</h1>
-      <p id="status" role="status">Loading verified catalog…</p>
-      <dl id="metadata" hidden>
-        <dt>Source SHA-256</dt>
-        <dd id="source-sha256"></dd>
-        <dt>Datasets</dt>
-        <dd id="datasets"></dd>
-        <dt>Models</dt>
-        <dd id="models"></dd>
-        <dt>Resources</dt>
-        <dd id="resources"></dd>
-      </dl>
-      <section
-        id="datasource-controls"
-        aria-labelledby="datasource-heading"
-        hidden
-      >
-        <h2 id="datasource-heading">Datasources</h2>
-        <form id="datasource-search">
-          <label for="datasource-query">Keywords</label>
-          <input id="datasource-query" type="search" name="query" />
-          <label for="datasource-subject">Subject</label>
-          <select id="datasource-subject" name="subject"></select>
-          <label for="datasource-year">Year</label>
-          <select id="datasource-year" name="year"></select>
-          <label for="datasource-institution">Institution</label>
-          <select id="datasource-institution" name="institution"></select>
-          <button type="submit">Search</button>
-        </form>
-        <p id="datasource-results" role="status"></p>
-        <label for="datasource-select">Datasource</label>
-        <select
-          id="datasource-select"
-          aria-controls="datasource-details"
-          disabled
-        ></select>
-        <button id="datasource-previous" type="button" disabled>
-          Previous
-        </button>
-        <button id="datasource-next" type="button" disabled>Next</button>
-        <p id="datasource-detail-status" role="status"></p>
-        <section
-          id="datasource-details"
-          aria-labelledby="datasource-name"
-          hidden
-        >
-          <h3 id="datasource-name"></h3>
-          <dl id="datasource-fields"></dl>
-          <label for="resource-select">Resource</label>
-          <select id="resource-select" aria-controls="resource-fields"></select>
-          <dl id="resource-fields"></dl>
-        </section>
-      </section>
-    </main>
-  </body>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Datasource metadata</title>
+        <link rel="icon" href="data:," />
+        <script type="module" src="./src/main.ts"></script>
+    </head>
+    <body>
+        <main>
+            <h1>Datasource metadata</h1>
+            <p id="status" role="status">Loading verified catalog…</p>
+            <dl id="metadata" hidden>
+                <dt>Source SHA-256</dt>
+                <dd id="source-sha256"></dd>
+                <dt>Datasets</dt>
+                <dd id="datasets"></dd>
+                <dt>Models</dt>
+                <dd id="models"></dd>
+                <dt>Resources</dt>
+                <dd id="resources"></dd>
+            </dl>
+            <section
+                id="datasource-controls"
+                aria-labelledby="datasource-heading"
+                hidden
+            >
+                <h2 id="datasource-heading">Datasources</h2>
+                <form id="datasource-search">
+                    <label for="datasource-query">Keywords</label>
+                    <input id="datasource-query" type="search" name="query" />
+                    <label for="datasource-subject">Subject</label>
+                    <select id="datasource-subject" name="subject"></select>
+                    <label for="datasource-year">Year</label>
+                    <select id="datasource-year" name="year"></select>
+                    <label for="datasource-institution">Institution</label>
+                    <select
+                        id="datasource-institution"
+                        name="institution"
+                    ></select>
+                    <button type="submit">Search</button>
+                </form>
+                <p id="datasource-results" role="status"></p>
+                <label for="datasource-select">Datasource</label>
+                <select
+                    id="datasource-select"
+                    aria-controls="datasource-details"
+                    disabled
+                ></select>
+                <button id="datasource-previous" type="button" disabled>
+                    Previous
+                </button>
+                <button id="datasource-next" type="button" disabled>
+                    Next
+                </button>
+                <p id="datasource-detail-status" role="status"></p>
+                <section
+                    id="datasource-details"
+                    aria-labelledby="datasource-name"
+                    hidden
+                >
+                    <h3 id="datasource-name"></h3>
+                    <dl id="datasource-fields"></dl>
+                    <label for="resource-select">Resource</label>
+                    <select
+                        id="resource-select"
+                        aria-controls="resource-fields"
+                    ></select>
+                    <dl id="resource-fields"></dl>
+                </section>
+            </section>
+        </main>
+    </body>
 </html>
