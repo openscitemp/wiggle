@@ -76,17 +76,16 @@ export function checkMetadata(
   kind: ProbeKind,
   contentType: string,
   contentLength?: string | null,
-  method: "HEAD" | "GET" = "HEAD",
 ): Failure | undefined {
   if (/^0+$/u.test(contentLength ?? ""))
-    return { reason: `${method} reports an empty representation` };
+    return { reason: "Response reports an empty representation" };
   const [type = ""] = contentType.split(";", 1);
   const mediaType = type.trim().toLowerCase();
   if (kind === "file" && !isDataMediaType(mediaType)) {
-    return { reason: `Expected an explicit data Content-Type on ${method}` };
+    return { reason: "Expected an explicit data Content-Type" };
   }
   if (kind === "json" && !isJsonMediaType(mediaType)) {
-    return { reason: `Expected a JSON Content-Type on ${method}` };
+    return { reason: "Expected a JSON Content-Type" };
   }
   return undefined;
 }

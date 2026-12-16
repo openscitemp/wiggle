@@ -305,30 +305,29 @@ export const probeCurl: Prober = async (
   send,
   reportPrefix,
 ) => {
-  const head = await send(() => request(url, deadlineMs), requestFailure);
+  let method: "HEAD" | "GET" = "HEAD";
+  let metadata = await send(() => request(url, deadlineMs), requestFailure);
   // A provider can allow GET to cross origins while omitting CORS on HEAD.
-  const method =
-    "failure" in head && head.failure.reason === missingOrigin ? "GET" : "HEAD";
-  const metadata =
-    method === "GET"
-      ? await send(
-          () => request(url, deadlineMs, undefined, "GET"),
-          requestFailure,
-        )
-      : head;
-  if ("failure" in metadata) {
-    const failure = metadata.failure;
-    return method === "GET"
-      ? { ...failure, reason: `GET confirmation: ${failure.reason}` }
-      : failure;
+  if ("failure" in metadata && metadata.failure.reason === missingOrigin) {
+    method = "GET";
+    metadata = await send(
+      () => request(url, deadlineMs, undefined, "GET"),
+      requestFailure,
+    );
+    if ("failure" in metadata) {
+      return {
+        ...metadata.failure,
+        reason: `GET confirmation: ${metadata.failure.reason}`,
+      };
+    }
   }
+  if ("failure" in metadata) return metadata.failure;
   const size = limits[kind];
   if (!size)
     return checkMetadata(
       kind,
       metadata.headers.get("content-type") ?? "",
       metadata.headers.get("content-length"),
-      method,
     );
 
   const range = await prefixRange(size, metadata.headers, deadlineMs, method);
