@@ -1,6 +1,7 @@
 import type { CatalogEntry, CatalogSummary } from "./catalog.ts";
 import { DataError, requestLimit, requestTimeoutMs, type Command, type DatasourceFacets, type DatasourceFilters, type EntryPage, type Operation, type Reply,
-  type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
+  type ResourceRead, type ResourceResult, type ResourceSelection, type Result } from "./protocol.ts";
+import type { AccessResult, ReadOptions, ReadRequest } from "./resource-access.ts";
 
 export type { CatalogEntry, CatalogSummary, Dataset, Model, Resource } from "./catalog.ts";
 export { DataError, type DatasourceFilters, type EntryPage, type ResourceRead, type ResourceResult } from "./protocol.ts";
@@ -73,6 +74,9 @@ export function createDataLayer(catalogUrl: URL) {
     searchDatasources: (query: string, offset = 0, limit = 50, signal?: AbortSignal, filters?: DatasourceFilters) =>
       call<EntryPage>({ kind: "datasources", query, offset, limit, filters }, signal),
     read: (selection: ResourceRead, signal?: AbortSignal) => call<ResourceResult>({ kind: "read", selection }, signal),
+    access: (selection: ResourceSelection, request: ReadRequest, { cache = "default", signal }: ReadOptions = {}) =>
+      call<AccessResult>({ kind: "access", selection, request, cache }, signal),
+    clearResourceCache: (signal?: AbortSignal) => call<undefined>({ kind: "clearResourceCache" }, signal),
     close: () => close(),
   };
 }

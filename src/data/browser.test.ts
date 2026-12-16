@@ -22,6 +22,8 @@ test("selects datasources in the built loader and preserves worker reads and off
     { stdio: "ignore" });
   const requests: string[] = [];
   const stalled = Promise.withResolvers<void>();
+  const csv = Buffer.from("date,value\n2024-01-02,1.5\n2024-01-03,2.5\nincomplete,3");
+  const prefix = `bytes=0-${csv.length - 2}`;
   const provider = httpsServer({ cert: await readFile(cert), key: await readFile(key) }, (request, response) => {
     const range = request.headers.range;
     requests.push(`${request.url} ${range}`);
@@ -30,6 +32,15 @@ test("selects datasources in the built loader and preserves worker reads and off
       response.end(Uint8Array.of(2, 3, 4));
     } else if (request.url === "/selected" && range === "bytes=5-7") {
       stalled.resolve();
+    } else if (request.url === "/series.csv" && request.method === "HEAD") {
+      response.writeHead(200, { "Content-Length": csv.length, "Access-Control-Allow-Origin": "*" }).end();
+    } else if (request.url === "/series.csv" && range === prefix) {
+      response.writeHead(206, { "Content-Type": "text/csv", "Content-Range": `bytes 0-${csv.length - 2}/${csv.length}`,
+        "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Content-Range" });
+      response.end(csv.subarray(0, -1));
+    } else if (request.url === "/items?limit=1") {
+      response.writeHead(200, { "Content-Type": "application/geo+json", "Access-Control-Allow-Origin": "*" });
+      response.end(JSON.stringify({ type: "Feature", geometry: { type: "Point", coordinates: [-75, 40] }, properties: { value: 2 } }));
     } else {
       response.writeHead(404).end();
     }
@@ -47,10 +58,16 @@ test("selects datasources in the built loader and preserves worker reads and off
       categories: [["fixture"], ["date", "coverage", "2020 to 2022"], ["institution", "Fixture institution"]], resources: [
       { ...file, url: canonical, canonicalProbe: { kind: "file", url: canonical } },
       { ...file, url: selected, metadata: { collection: "original route" } },
+      { ...file, url: `${providerOrigin}/series.csv`, verificationGroup: undefined, formats: ["csv"] },
+      { ...file, kind: "service", url: `${providerOrigin}/collection`, verificationGroup: undefined, formats: ["geojson"],
+        probes: [{ kind: "json", url: `${providerOrigin}/items?limit=1` }] },
     ] },
     { kind: "dataset", id: "alternate", name: "Other fixture", categories: [["fixture"]], resources: [
       { ...file, url: `${providerOrigin}/other`, provider: "Second repository", verificationGroup: undefined },
     ] },
+    { kind: "model", id: "fixture-model", name: "Fixture model", categories: [["fixture"]],
+      inputs: [{ id: "series" }], outputs: [], parameters: [],
+      profiles: [{ id: "test", bindings: { series: { dataset: "fixture" } } }] },
   ] }));
   let catalog = process.env.WIGGLE_TEST_CATALOG ? await readFile(process.env.WIGGLE_TEST_CATALOG) : fixtures;
   const expected = JSON.parse(catalog.toString("utf8")) as { sourceSha256: string; entries: CatalogEntry[] };
@@ -59,8 +76,9 @@ test("selects datasources in the built loader and preserves worker reads and off
     const path = request.url?.replace(/^\/wiggle\//u, "") || "index.html";
     if (path === "catalog.json") {
       response.writeHead(200, { "Content-Type": "application/json", "Content-Length": catalog.byteLength }).end(catalog);
-    } else if (files.has(path)) {
-      void readFile(join(root, path)).then(bytes => response.writeHead(200, {
+    } else if (files.has(path) || path === "nested/consumer.html") {
+      const file = path === "nested/consumer.html" ? "index.html" : path;
+      void readFile(join(root, file)).then(bytes => response.writeHead(200, {
         "Content-Type": path.endsWith(".js") ? "text/javascript" : "text/html",
       }).end(bytes), () => response.writeHead(500).end());
     } else response.writeHead(404).end();
@@ -76,6 +94,21 @@ test("selects datasources in the built loader and preserves worker reads and off
   const origins = new Set<string>();
   context.on("request", request => origins.add(new URL(request.url()).origin));
   await page.exposeFunction("fixtureReadStarted", () => stalled.promise);
+  const first = expected.entries.find(entry => entry.kind === "dataset");
+  assert(first);
+  await page.goto(`${appOrigin}/wiggle/nested/consumer.html`);
+  const sdkMetadata = await page.evaluate(async id => {
+    const { openDataCatalog } = await import(new URL("../data.js", document.baseURI).href) as typeof import("./sdk.ts");
+    const catalog = await openDataCatalog();
+    try {
+      const dataset = await catalog.get(id);
+      if (dataset?.kind !== "dataset") throw new Error("SDK did not resolve the dataset.");
+      const page = await catalog.search({ text: id });
+      return { sourceSha256: catalog.summary.sourceSha256, found: page.entries.some(entry => entry.id === id),
+        resources: dataset.resources.length, url: dataset.resources[0].info.url };
+    } finally { catalog.close(); }
+  }, first.id);
+  assert.deepEqual(sdkMetadata, { sourceSha256: expected.sourceSha256, found: true, resources: first.resources.length, url: first.resources[0].url });
   const loadStarted = performance.now();
   await page.goto(`${appOrigin}/wiggle/datasources.html`);
   await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Verified catalog loaded.");
@@ -84,8 +117,6 @@ test("selects datasources in the built loader and preserves worker reads and off
   t.diagnostic(`Loaded ${catalog.byteLength} bytes of catalog metadata in ${Math.round(performance.now() - loadStarted)} ms.`);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
-  const first = expected.entries.find(entry => entry.kind === "dataset");
-  assert(first);
   const query = page.getByRole("searchbox");
   const submit = page.getByRole("button", { name: "Search", exact: true });
   const datasource = page.getByLabel("Datasource", { exact: true });
@@ -148,8 +179,37 @@ test("selects datasources in the built loader and preserves worker reads and off
       return { summary, url: result.url, bytes: [...result.bytes], aborted: await aborted };
     } finally { data.close(); }
   });
-  assert.deepEqual(read, { summary: { sourceSha256, datasets: 2, models: 0, resources: 3 }, url: selected, bytes: [2, 3, 4], aborted: true });
+  assert.deepEqual(read, { summary: { sourceSha256, datasets: 2, models: 1, resources: 5 }, url: selected, bytes: [2, 3, 4], aborted: true });
   assert.deepEqual(requests, ["/selected bytes=2-4", "/selected bytes=5-7"]);
+
+  const product = await page.evaluate(async () => {
+    const { openDataCatalog, tableSeries } = await import(new URL("data.js", document.baseURI).href) as typeof import("./sdk.ts");
+    const catalog = await openDataCatalog();
+    try {
+      const first = await catalog.search({ pageSize: 1 });
+      const second = await first.next?.();
+      const filtered = await catalog.search({ text: "fix", institution: "Fixture institution", year: 2021, format: "geojson", representation: "features" });
+      const model = await catalog.get("fixture-model");
+      const dataset = await (model?.kind === "model" ? model.resolve("test", "series") : undefined);
+      if (!dataset) throw new Error("Model binding did not resolve to a dataset.");
+      const table = await dataset.resources[2].read({ kind: "table" });
+      const repeated = await dataset.resources[2].read({ kind: "table" });
+      const features = await dataset.resources[3].read({ kind: "features" });
+      await catalog.clearCache();
+      const refreshed = await dataset.resources[3].read({ kind: "features" }, { cache: "reload" });
+      return { pages: [...first.entries, ...second?.entries ?? []].map(entry => entry.id), filtered: filtered.total,
+        dataset: dataset.info.id, series: tableSeries(table.data.value, { x: "date", y: "value", xType: "date" }),
+        bounds: features.data.value.bounds, scope: features.provenance.scope, route: features.provenance.url,
+        repeated: repeated.cached, refreshed: refreshed.cached };
+    } finally { catalog.close(); }
+  });
+  assert.deepEqual(product, { pages: ["fixture", "alternate"], filtered: 1, dataset: "fixture", series: { points: [
+    { x: Date.UTC(2024, 0, 2), y: 1.5 }, { x: Date.UTC(2024, 0, 3), y: 2.5 },
+  ], omittedRows: 0, truncated: true }, bounds: [-75, 40, -75, 40], scope: "declared-route",
+  route: `${providerOrigin}/items?limit=1`, repeated: true, refreshed: false });
+  const expectedRequests = ["/selected bytes=2-4", "/selected bytes=5-7", "/series.csv undefined", `/series.csv ${prefix}`,
+    "/items?limit=1 undefined", "/items?limit=1 undefined"];
+  assert.deepEqual(requests, expectedRequests);
 
   catalog = Buffer.from(JSON.stringify({ version: 2, sourceSha256, entries: [] }));
   await page.reload();
@@ -161,7 +221,7 @@ test("selects datasources in the built loader and preserves worker reads and off
   assert.equal(await page.locator("#source-sha256").textContent(), sourceSha256);
   await datasource.selectOption("alternate");
   await details.getByRole("heading", { name: "Other fixture", exact: true }).waitFor();
-  assert.deepEqual(requests, ["/selected bytes=2-4", "/selected bytes=5-7"]);
+  assert.deepEqual(requests, expectedRequests);
   const cached = await page.evaluate(async () => {
     const cachesList = await Promise.all((await caches.keys()).map(name => caches.open(name)));
     return (await Promise.all(cachesList.map(cache => cache.keys()))).flat().map(request => request.url);

@@ -1,4 +1,5 @@
 import type { CatalogEntry, CatalogSummary, EntrySummary } from "./catalog.ts";
+import type { AccessResult, ReadOptions, ReadRequest } from "./resource-access.ts";
 
 export const catalogLimit = 32 * 1024 * 1024;
 export const resourceLimit = 1024 * 1024;
@@ -27,12 +28,17 @@ export type ResourceResult = ReadProvenance & (
   | Readonly<{ kind: "json"; value: unknown }>
 );
 export type EntryPage = Readonly<{ entries: readonly EntrySummary[]; total: number }>;
-export type DatasourceFilters = Readonly<{ subject?: string; institution?: string; year?: number | "undated" }>;
+export type DatasourceFilters = Readonly<{
+  subject?: string; institution?: string; year?: number | "undated";
+  format?: string; representation?: ReadRequest["kind"];
+}>;
 export type DatasourceFacets = Readonly<{
   subjects: readonly string[];
   institutions: readonly string[];
   years: readonly number[];
   hasUndated: boolean;
+  formats: readonly string[];
+  representations: readonly Readonly<{ kind: ReadRequest["kind"]; datasets: number }>[];
 }>;
 export type Operation =
   | Readonly<{ kind: "load"; url: string }>
@@ -40,11 +46,13 @@ export type Operation =
   | Readonly<{ kind: "page"; offset: number; limit: number }>
   | Readonly<{ kind: "datasourceFacets" }>
   | Readonly<{ kind: "datasources"; query: string; offset: number; limit: number; filters?: DatasourceFilters }>
+  | Readonly<{ kind: "access"; selection: ResourceSelection; request: ReadRequest; cache: NonNullable<ReadOptions["cache"]> }>
+  | Readonly<{ kind: "clearResourceCache" }>
   | Readonly<{ kind: "read"; selection: ResourceRead }>;
 export type Command = Readonly<{ id: number }> & (Operation | Readonly<{ kind: "cancel" }>);
 export type ErrorCode = "aborted" | "timeout" | "network" | "http" | "invalid-catalog" | "invalid-selection"
   | "unsupported-response" | "byte-limit" | "capacity" | "worker";
-export type Result = CatalogSummary | CatalogEntry | EntryPage | DatasourceFacets | ResourceResult | undefined;
+export type Result = CatalogSummary | CatalogEntry | EntryPage | DatasourceFacets | ResourceResult | AccessResult | undefined;
 export type Reply = Readonly<{ id: number }> & (
   | Readonly<{ ok: true; value: Result }>
   | Readonly<{ ok: false; code: ErrorCode; message: string }>

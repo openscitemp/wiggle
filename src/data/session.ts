@@ -1,19 +1,13 @@
-import { cacheVerifiedCatalog, catalogPath } from "./catalog-cache.ts";
+import { cachedCatalog, cacheVerifiedCatalog, catalogPath } from "./catalog-cache.ts";
 import { parseCatalog, type Catalog } from "./catalog.ts";
 import { indexDatasources } from "./datasource-search.ts";
 import { catalogLimit, DataError, datasourceQueryLimit, entryPageLimit, resourceLimit, type Operation, type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
 import { decodeJson, jsonBytes, readRange, request } from "./transport.ts";
+import { resolveRoute, ResourceAccess } from "./resource-access.ts";
 
 async function readResource(catalog: Catalog, selection: ResourceRead, signal: AbortSignal): Promise<ResourceResult> {
   const { datasetId, resourceIndex, probeIndex } = selection;
-  const dataset = catalog.byId.get(datasetId);
-  const resource = dataset?.kind === "dataset" && Number.isSafeInteger(resourceIndex) && resourceIndex >= 0
-    ? dataset.resources[resourceIndex] : undefined;
-  if (!resource) throw new DataError("invalid-selection", "Select a resource from a catalog dataset.");
-  const explicitRoute = probeIndex !== undefined && Number.isSafeInteger(probeIndex) && probeIndex >= 0
-    ? resource.probes?.[probeIndex] : undefined;
-  const route = probeIndex === undefined && resource.kind === "file" ? resource : explicitRoute;
-  if (!route) throw new DataError("invalid-selection", "Select a declared access route for this resource.");
+  const { resource, route } = resolveRoute(catalog, selection);
   const provenance = {
     datasetId, resourceIndex, probeIndex, sourceSha256: catalog.summary.sourceSha256,
     provider: resource.provider, url: route.url, verificationGroup: resource.verificationGroup,
@@ -41,6 +35,7 @@ async function readResource(catalog: Catalog, selection: ResourceRead, signal: A
 export class DataSession {
   readonly #origin: string;
   readonly #cacheMetadata: boolean;
+  readonly #resources = new ResourceAccess();
   #catalog?: Catalog;
   #search?: ReturnType<typeof indexDatasources>;
   #url?: string;
@@ -64,7 +59,15 @@ export class DataSession {
     }
     this.#loading = true;
     try {
-      const response = await request(address.href, signal, { mode: "same-origin", redirect: "error", cache: "no-cache" });
+      let cached = false;
+      const response = await request(address.href, signal, { mode: "same-origin", redirect: "error", cache: "no-cache" })
+        .catch(async (error: unknown) => {
+          if (!this.#cacheMetadata || !(error instanceof DataError) || error.code !== "network") throw error;
+          const fallback = await cachedCatalog(address.href)?.catch(() => undefined);
+          if (!fallback) throw error;
+          cached = true;
+          return fallback;
+        });
       const bytes = await jsonBytes(response, catalogLimit, signal);
       let catalog: Catalog;
       try {
@@ -75,7 +78,7 @@ export class DataSession {
       signal.throwIfAborted();
       this.#url = address.href;
       this.#catalog = catalog;
-      if (this.#cacheMetadata) {
+      if (this.#cacheMetadata && !cached) {
         await cacheVerifiedCatalog(address.href, bytes).catch((error: unknown) => console.warn("Datasource metadata cache failed", error));
       }
       return catalog.summary;
@@ -116,6 +119,11 @@ export class DataSession {
       }
       case "read":
         return readResource(catalog, operation.selection, signal);
+      case "access":
+        return this.#resources.read(catalog, operation.selection, operation.request, operation.cache, signal);
+      case "clearResourceCache":
+        this.#resources.clear();
+        return;
     }
   }
 }

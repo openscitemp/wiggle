@@ -4,6 +4,11 @@ import { setImmediate } from "node:timers/promises";
 import { parseCatalog } from "./catalog.ts";
 import { DataError, datasourceQueryLimit, entryPageLimit, resourceLimit } from "./protocol.ts";
 import { DataSession } from "./session.ts";
+import { parseFeatures, parseTable } from "./formats.ts";
+import { coverageValue, parseCoverage } from "./coverage.ts";
+import { geoMetSelection } from "./geomet.ts";
+import type { AccessResult } from "./resource-access.ts";
+import { tableSeries } from "./sdk.ts";
 import { jsonBytes, readBody, readRange, request } from "./transport.ts";
 
 const sourceSha256 = "a".repeat(64);
@@ -96,16 +101,22 @@ test("searches and pages datasource summaries in catalog order", async t => {
   assert.deepEqual(await session.execute({ kind: "datasourceFacets" }, signal()), {
     subjects: ["cryosphere", "cryosphere › snow"], institutions: ["Archive", "Service", whoi],
     years: [2012, 2011, 2010], hasUndated: true,
+    formats: ["geojson", "geotiff"], representations: [
+      { kind: "features", datasets: 2 }, { kind: "json", datasets: 2 }, { kind: "range", datasets: 2 },
+    ],
   });
   assert.deepEqual(await session.execute({
     kind: "datasources", query: "snow obs", offset: 0, limit: 2,
-    filters: { subject: "cryosphere › snow", institution: whoi, year: 2011 },
+    filters: { subject: "cryosphere › snow", institution: whoi, year: 2011, representation: "features" },
   }, signal()), { entries: [summary(second)], total: 1 });
   assert.deepEqual(await session.execute({
     kind: "datasources", query: "", offset: 0, limit: 2, filters: { year: "undated" },
   }, signal()), { entries: [summary(dataset)], total: 1 });
   assert.deepEqual(await session.execute({
     kind: "datasources", query: "sea ice", offset: 0, limit: 2, filters: { institution: whoi },
+  }, signal()), { entries: [], total: 0 });
+  assert.deepEqual(await session.execute({
+    kind: "datasources", query: "", offset: 0, limit: 2, filters: { format: "geotiff", representation: "coverage" },
   }, signal()), { entries: [], total: 0 });
   await assert.rejects(search("x".repeat(datasourceQueryLimit + 1)), { code: "invalid-selection" });
   await assert.rejects(search("", 0, entryPageLimit + 1), { code: "invalid-selection" });
@@ -158,4 +169,201 @@ test("retries transient HTTP failures once, honors backoff and cancels promptly"
   controller.abort();
   await rejected;
   assert.equal(fetch.mock.callCount(), 4);
+});
+
+test("decodes only complete table records and validates geographic output", () => {
+  const table = parseTable(new TextEncoder().encode('date,value,notes\r\n2024-02-29,2,"quoted,\r\nvalue"\r\n2024-02-30,3,bad date\r\n2024-03'), false, ",", 10);
+  assert.deepEqual(table, { columns: ["date", "value", "notes"], rows: [
+    ["2024-02-29", "2", "quoted,\r\nvalue"], ["2024-02-30", "3", "bad date"],
+  ], truncated: true });
+  assert.deepEqual(tableSeries(table, { x: "date", y: "value", xType: "date" }), {
+    points: [{ x: Date.UTC(2024, 1, 29), y: 2 }], omittedRows: 1, truncated: true,
+  });
+  assert.throws(() => parseTable(Uint8Array.of(0xff, 10), false, ",", 10), /UTF-8/);
+  assert.throws(() => parseTable(new TextEncoder().encode("x,x\n1,2\n"), true, ",", 10), /distinct column names/);
+  const feature = { type: "Feature", geometry: { type: "LineString", coordinates: [[-80, 40], [-79, 39]] }, properties: { value: 2 } };
+  assert.deepEqual(parseFeatures(feature).bounds, [-80, 39, -79, 40]);
+  assert.throws(() => parseFeatures({ ...feature, geometry: { type: "Point", coordinates: [0, 91] } }), /WGS 84/);
+  assert.throws(() => parseFeatures({ ...feature, crs: {} }), /WGS 84/);
+});
+
+test("keeps a bounded preview and transferred ranges independently retrievable through the cache", async t => {
+  const csvUrl = "https://archive.example.test/series.csv";
+  const csv = new TextEncoder().encode("x,y\n1,2\n3,4\nend,incomplete");
+  const service = { ...dataset.resources[2], formats: ["geojson"] };
+  const file = { ...dataset.resources[1], url: csvUrl, formats: ["csv"] };
+  const fixture = { ...catalog, entries: [{ ...dataset, resources: [file, service] }] };
+  const visits: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url === catalogUrl) return Response.json(fixture);
+    const range = new Headers(init.headers).get("range");
+    visits.push(`${url} ${init.method ?? "GET"} ${range ?? ""}`);
+    if (url === itemsUrl) return Response.json({ type: "Feature", geometry: { type: "Point", coordinates: [-75, 41] }, properties: null });
+    assert.equal(url, csvUrl);
+    if (init.method === "HEAD") return new Response(null, { headers: { "Content-Length": String(csv.length) } });
+    const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? "");
+    assert(match);
+    const first = Number(match[1]);
+    const last = Number(match[2]);
+    assert(last < csv.length - 1);
+    return new Response(csv.slice(first, last + 1), { status: 206, headers: { "Content-Range": `bytes ${first}-${last}/${csv.length}` } });
+  });
+  const session = new DataSession(new URL(catalogUrl).origin, false);
+  await session.execute({ kind: "load", url: catalogUrl }, signal());
+  const tableSelection = { datasetId: dataset.id, resourceIndex: 0 };
+  const jsonSelection = { datasetId: dataset.id, resourceIndex: 1, probeIndex: 0 };
+  const table = () => session.execute({ kind: "access", selection: tableSelection, request: { kind: "table" }, cache: "default" }, signal());
+  const first = await table() as AccessResult;
+  assert.deepEqual(first.data, { kind: "table", value: { columns: ["x", "y"], rows: [["1", "2"], ["3", "4"]], truncated: true } });
+  assert.equal((await table() as AccessResult).cached, true);
+  const range = () => session.execute({ kind: "access", selection: tableSelection, request: { kind: "range", first: 0, last: 2 }, cache: "default" }, signal());
+  const fetched = await range() as AccessResult;
+  assert(fetched.data.kind === "range");
+  structuredClone(fetched.data.bytes, { transfer: [fetched.data.bytes.buffer] });
+  const reused = await range() as AccessResult;
+  assert(reused.data.kind === "range" && reused.cached);
+  assert.equal(new TextDecoder().decode(reused.data.bytes), "x,y");
+  const features = await session.execute({ kind: "access", selection: jsonSelection, request: { kind: "features" }, cache: "default" }, signal()) as AccessResult;
+  assert(features.data.kind === "features");
+  assert.deepEqual(features.data.value.bounds, [-75, 41, -75, 41]);
+  assert.equal(features.provenance.scope, "declared-route");
+  await session.execute({ kind: "clearResourceCache" }, signal());
+  assert.equal((await table() as AccessResult).cached, false);
+  assert.deepEqual(visits, [
+    `${csvUrl} HEAD `, `${csvUrl} GET bytes=0-${csv.length - 2}`, `${csvUrl} GET bytes=0-2`, `${itemsUrl} GET `,
+    `${csvUrl} HEAD `, `${csvUrl} GET bytes=0-${csv.length - 2}`,
+  ]);
+});
+
+test("decodes inline CoverageJSON in declared axis order without following links", () => {
+  const domain = { type: "Domain", domainType: "Grid", axes: { x: { start: -80, stop: -79, num: 2 }, y: { values: [45, 44] } },
+    referencing: [{ coordinates: ["x", "y"], system: { type: "GeographicCRS", id: "http://www.opengis.net/def/crs/OGC/1.3/CRS84" } }] };
+  const range = { type: "NdArray", dataType: "float", axisNames: ["y", "x"], shape: [2, 2], values: [0, null, 10, 20] };
+  const data = { type: "Coverage", domain, parameters: { temperature: {} }, ranges: { temperature: range } };
+  const parsed = parseCoverage(data);
+  assert.equal(coverageValue(parsed, "temperature", { x: 1, y: 0 }), null);
+  assert.equal(coverageValue(parsed, "temperature", { x: 0, y: 1 }), 10);
+  assert.throws(() => coverageValue(parsed, "temperature", { x: 2, y: 0 }), /outside its axis/);
+  assert.throws(() => parseCoverage({ ...data, domain: "https://example.test/domain" }), /inline CoverageJSON domain/);
+  assert.throws(() => parseCoverage({ ...data, ranges: { temperature: { ...range, type: "TiledNdArray" } } }), /range temperature type/);
+  assert.throws(() => parseCoverage({ ...data, ranges: { temperature: { ...range, shape: [3, 3] } } }), /range temperature shape/);
+  assert.throws(() => parseCoverage({ ...data, domain: { ...domain, axes: { ...domain.axes, x: { start: 0, stop: 1, num: 1_000_000 } } } }), /axis x bounds/);
+  assert.throws(() => parseCoverage({ ...data, domain: { ...domain, referencing: [
+    { coordinates: ["x"], system: { type: "MadeUp" } },
+  ] } }), /reference system type/);
+  assert.throws(() => parseCoverage({ ...data, domain: { ...domain, referencing: [
+    { ...domain.referencing[0], coordinates: ["x"] },
+  ] } }), /shared x\/y reference/);
+
+  const sampled = { ...data, domain: { ...domain, axes: { ...domain.axes, t: { values: ["2006"] } } },
+    ranges: { temperature: { ...range, axisNames: ["y", "x", "t"], shape: [2, 2, 1] } } };
+  const withLabel = parseCoverage(sampled, "2006");
+  assert.equal(withLabel.sampleTimeLabel, "2006");
+  assert.deepEqual(withLabel.referencing, domain.referencing);
+  assert.equal(coverageValue(withLabel, "temperature", { y: 1, x: 1, t: 0 }), 20);
+  assert.throws(() => parseCoverage(sampled), /missing reference for t/);
+  assert.throws(() => parseCoverage(sampled, "2007"), /missing reference for t/);
+  assert.throws(() => parseCoverage({ ...sampled, domain: { ...sampled.domain,
+    axes: { ...domain.axes, t: { values: ["2006", "2007"] } },
+  } }, "2006"), /missing reference for t/);
+  const temporal = { ...sampled, domain: { ...sampled.domain, referencing: [...domain.referencing,
+    { coordinates: ["t"], system: { type: "TemporalRS", calendar: "Gregorian" } },
+  ] } };
+  assert.equal(parseCoverage(temporal).sampleTimeLabel, undefined);
+});
+
+test("only derives bounded selections from compatible declared GeoMet routes", () => {
+  const collectionID = "climate-normals";
+  const resource = { ...dataset.resources[2], metadata: { protocol: "OGC API Features", collectionID } };
+  const url = `https://api.weather.gc.ca/collections/${collectionID}/items?f=json&limit=1&lang=en`;
+  const bounds = [-80, 43, -78, 45] as const;
+  assert.throws(() => geoMetSelection(resource, url, "features", undefined, 10), /bounding box/);
+  assert.throws(() => geoMetSelection(resource, url, "features", bounds, 101), /up to 100/);
+  assert.throws(() => geoMetSelection(resource, url.replace("api.weather.gc.ca", "example.test"), "features", bounds, 10), /GeoMet collection/);
+  assert.equal(geoMetSelection(resource, url, "features").featureLimit, 1);
+  const selected = new URL(geoMetSelection(resource, url, "features", bounds, 10).url);
+  assert.equal(selected.searchParams.get("bbox"), bounds.join(","));
+  assert.equal(selected.searchParams.get("limit"), "10");
+  assert.equal(selected.searchParams.get("lang"), "en");
+  assert.throws(() => geoMetSelection(resource, url + "&bbox-crs=EPSG:3857", "features", bounds), /bbox CRS/);
+  assert.throws(() => geoMetSelection(resource, url + "&bbox=-79,43,-78,44", "features", bounds), /contained within/);
+  const coverageId = "climate:sample";
+  const coverageResource = { ...dataset.resources[2], metadata: { protocol: "OGC API Coverages", collectionID: coverageId } };
+  const coverageUrl = `https://api.weather.gc.ca/collections/${coverageId}/coverage?f=json&bbox=-81,42,-77,46&properties=pr&datetime=2006`;
+  const coverageSelection = geoMetSelection(coverageResource, coverageUrl, "coverage", bounds);
+  const coverage = new URL(coverageSelection.url);
+  assert.equal(coverageSelection.fixedTimeLabel, "2006");
+  assert.equal(coverage.searchParams.get("properties"), "pr");
+  assert.equal(coverage.searchParams.get("datetime"), "2006");
+  assert.equal(geoMetSelection(coverageResource, coverageUrl + "&datetime=2006", "coverage").fixedTimeLabel, undefined);
+  assert.equal(geoMetSelection(coverageResource, coverageUrl.replace("datetime=2006", "datetime=2006/2007"), "coverage").fixedTimeLabel, undefined);
+  assert.equal(geoMetSelection(coverageResource, coverageUrl.replace("datetime=2006", "datetime=2006-13"), "coverage").fixedTimeLabel, undefined);
+  assert.equal(geoMetSelection(coverageResource, coverageUrl.replace("api.weather.gc.ca", "example.test"), "coverage").fixedTimeLabel, undefined);
+  assert.throws(() => geoMetSelection(coverageResource, coverageUrl, "coverage", [-82, 42, -78, 45]), /contained within/);
+});
+
+test("rejects features that exceed the declared default sample limit", async t => {
+  const collectionID = "climate-normals";
+  const resource = { ...dataset.resources[2], metadata: { protocol: "OGC API Features", collectionID },
+    probes: [{ kind: "json", url: `https://api.weather.gc.ca/collections/${collectionID}/items?f=json&limit=1` }] };
+  const feature = { type: "Feature", geometry: { type: "Point", coordinates: [-75, 40] }, properties: {} };
+  t.mock.method(globalThis, "fetch", async (url: string) => url === catalogUrl
+    ? Response.json({ ...catalog, entries: [{ ...dataset, resources: [resource] }] })
+    : Response.json({ type: "FeatureCollection", features: [feature, feature] }));
+  const session = new DataSession(new URL(catalogUrl).origin, false);
+  await session.execute({ kind: "load", url: catalogUrl }, signal());
+  await assert.rejects(session.execute({ kind: "access", selection: { datasetId: dataset.id, resourceIndex: 0, probeIndex: 0 },
+    request: { kind: "features" }, cache: "default" }, signal()), /exceeded the requested result limit/);
+});
+
+test("offline fallback uses validated catalog metadata without masking HTTP errors", async t => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const match = t.mock.fn(async () => Response.json(catalog));
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: { match } });
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, "caches", storage);
+    else Reflect.deleteProperty(globalThis, "caches");
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new TypeError("offline"); });
+  const open = () => new DataSession(new URL(catalogUrl).origin, true).execute({ kind: "load", url: catalogUrl }, signal());
+  assert.deepEqual(await open(), { sourceSha256, datasets: 1, models: 1, resources: 3 });
+  assert.equal(match.mock.callCount(), 1);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  await assert.rejects(open(), { code: "http" });
+  assert.equal(match.mock.callCount(), 1);
+});
+
+test("selected reads honor freshness, LRU, reload and cache bypass", async t => {
+  let clock = 0;
+  t.mock.method(Date, "now", () => clock);
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url === catalogUrl) return Response.json(catalog);
+    assert.equal(url, targetUrl);
+    const range = new Headers(init.headers).get("range");
+    const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? "");
+    assert(match && match[1] === match[2]);
+    const offset = Number(match[1]);
+    return new Response(Uint8Array.of(offset), { status: 206, headers: { "Content-Range": `bytes ${offset}-${offset}/512` } });
+  });
+  const session = new DataSession(new URL(catalogUrl).origin, false);
+  await session.execute({ kind: "load", url: catalogUrl }, signal());
+  async function read(offset: number, cache: "default" | "reload" | "none" = "default") {
+    const result = await session.execute({ kind: "access", selection: { datasetId: dataset.id, resourceIndex: 1 },
+      request: { kind: "range", first: offset, last: offset }, cache }, signal()) as AccessResult;
+    return result.cached;
+  }
+  assert.equal(await read(0), false);
+  assert.equal(await read(0), true);
+  clock = 301_000;
+  assert.equal(await read(0), false);
+  assert.equal(await read(0, "reload"), false);
+  assert.equal(await read(0), true);
+  assert.equal(await read(1, "none"), false);
+  assert.equal(await read(1), false);
+  for (let offset = 2; offset < 128; offset++) await read(offset);
+  assert.equal(await read(0), true);
+  await read(128);
+  assert.equal(await read(0), true);
+  assert.equal(await read(1), false);
+  assert.equal(fetch.mock.callCount(), 134);
 });

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { catalogCacheName, catalogPath } from "./data/catalog-cache.ts";
+import { cachedCatalog, catalogPath } from "./data/catalog-cache.ts";
 
 declare const __WIGGLE_SHELL__: { readonly version: string; readonly paths: readonly string[] };
 
@@ -32,8 +32,7 @@ async function serveCatalog(request: Request): Promise<Response> {
     return await fetch(request);
   } catch (error) {
     request.signal.throwIfAborted();
-    const cache = await caches.open(catalogCacheName(catalogUrl));
-    const verified = await cache.match(catalogUrl);
+    const verified = await cachedCatalog(catalogUrl);
     if (verified) return verified;
     throw error;
   }

@@ -14,7 +14,7 @@ export default defineConfig({
       input: {
         index: path("index.html"),
         datasources: path("datasources.html"),
-        data: path("src/data/client.ts"),
+        data: path("src/data/sdk.ts"),
         "service-worker": path("src/service-worker.ts"),
       },
       output: {

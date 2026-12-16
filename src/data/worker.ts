@@ -3,6 +3,7 @@
 
 import { operationError, requestLimit, requestTimeoutMs, type Command, type Reply } from "./protocol.ts";
 import { DataSession } from "./session.ts";
+import type { AccessResult } from "./resource-access.ts";
 
 const worker = self as DedicatedWorkerGlobalScope;
 const session = new DataSession(worker.location.origin, import.meta.env.PROD);
@@ -24,7 +25,8 @@ worker.addEventListener("message", ({ data }: MessageEvent<Command>) => {
   pending.set(id, controller);
   void session.execute(data, signal).then(value => {
     signal.throwIfAborted();
-    const transfer = value && "kind" in value && value.kind === "range" ? [value.bytes.buffer] : [];
+    const payload = data.kind === "access" ? (value as AccessResult).data : value;
+    const transfer = payload && "kind" in payload && payload.kind === "range" ? [payload.bytes.buffer] : [];
     worker.postMessage({ id, ok: true, value } satisfies Reply, transfer);
   }).catch((cause: unknown) => {
     const { code, message } = operationError(cause);

@@ -104,7 +104,7 @@ function mediaType(response: Response): string {
   return response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
 }
 
-export async function readRange(url: string, first: number, last: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+async function readByteRange(url: string, first: number, last: number, signal: AbortSignal, expectedTotal?: number) {
   const length = last - first + 1;
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || length < 1 || length > resourceLimit) {
     throw new DataError("invalid-selection", `Select a byte range of at most ${resourceLimit} bytes.`);
@@ -120,13 +120,30 @@ export async function readRange(url: string, first: number, last: number, signal
     throw new DataError("unsupported-response", "Provider returned an encoded byte range.");
   }
   const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/u.exec(response.headers.get("content-range") ?? "");
-  const total = range?.[3];
-  if (response.status !== 206 || Number(range?.[1]) !== first || Number(range?.[2]) !== last
-    || (total !== "*" && (!Number.isSafeInteger(Number(total)) || Number(total) <= last))) {
+  const end = Number(range?.[2]);
+  const total = range?.[3] === "*" ? undefined : Number(range?.[3]);
+  if (response.status !== 206 || Number(range?.[1]) !== first || end !== last
+    || (total !== undefined && (!Number.isSafeInteger(total) || total <= end))
+    || (expectedTotal !== undefined && total !== expectedTotal)) {
     discard(response);
     throw new DataError("unsupported-response", "Provider must return HTTP 206 and expose the exact Content-Range.");
   }
-  const bytes = await readBody(response, length, signal);
-  if (bytes.byteLength !== length) throw new DataError("unsupported-response", "Provider returned an incomplete range.");
+  const bytes = await readBody(response, end - first + 1, signal);
+  if (bytes.byteLength !== end - first + 1) throw new DataError("unsupported-response", "Provider returned an incomplete range.");
   return bytes;
+}
+
+export async function readRange(url: string, first: number, last: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  return readByteRange(url, first, last, signal);
+}
+
+export async function readProperPrefix(url: string, maxBytes: number, signal: AbortSignal) {
+  const head = await request(url, signal, { method: "HEAD", cache: "no-store" });
+  const size = Number(head.headers.get("content-length"));
+  const encoding = head.headers.get("content-encoding");
+  if (head.status !== 200 || !Number.isSafeInteger(size) || size < 2 || (encoding && encoding.toLowerCase() !== "identity")) {
+    throw new DataError("unsupported-response", "Table preview requires a known uncompressed resource size.");
+  }
+  const length = Math.min(size - 1, maxBytes);
+  return readByteRange(url, 0, length - 1, signal, size);
 }
