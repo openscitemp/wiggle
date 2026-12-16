@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: github-pages
@@ -17,41 +16,40 @@ jobs:
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - name: Select the latest verified main revision
-        id: source
+      - name: Read the verified catalog from dist and check out its source revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          endpoint="repos/$GITHUB_REPOSITORY/actions"
-          runs="$(gh api --method GET "$endpoint/workflows/data.yml/runs" -f branch=main -f status=success -f per_page=10 --jq '.workflow_runs[].id')"
-          for run in $runs; do
-            artifact="$(gh api "$endpoint/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "catalog" and (.expired | not)) | .id')"
-            test -n "$artifact" || continue
-            revision="$(gh api "$endpoint/runs/$run" --jq '.head_sha')"
-            printf 'run=%s\nrevision=%s\n' "$run" "$revision" >> "$GITHUB_OUTPUT"
-            printf 'Building revision %s from verification run %s\n' "$revision" "$run"
-            exit 0
-          done
-          echo "::error::No successful data verification run on main has a verified catalog artifact."
-          exit 1
-      - name: Check out the verified SHA-256 revision
-        env:
-          RELEASE_SHA: ${{ steps.source.outputs.revision }}
-        run: |
+          set -euo pipefail
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$RELEASE_SHA"
+          git fetch --no-tags --depth=1 origin refs/heads/dist
+          catalog_commit=$(git rev-parse FETCH_HEAD)
+          source_trailer=$(git show -s --format=%B "$catalog_commit" | git interpret-trailers --parse | \
+            awk 'tolower($1) == "source-revision:" { print "Source-Revision:" substr($0, index($0, ":") + 1) }')
+          if [[ ! "$source_trailer" =~ ^Source-Revision:\ ([0-9a-f]{64})$ ]]; then
+            echo '::error::The dist commit must have exactly one full Source-Revision trailer.'
+            exit 1
+          fi
+          revision=${BASH_REMATCH[1]}
+          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...main?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
+          if [[ "$comparison" != "ahead"$'\t'"$revision" && "$comparison" != "identical"$'\t'"$revision" ]]; then
+            echo '::error::The catalog source revision is not reachable from main.'
+            exit 1
+          fi
+          git show "$catalog_commit:catalog.json" > "$RUNNER_TEMP/catalog.json"
+          git fetch --no-tags --depth=1 origin "$revision"
           git checkout --detach FETCH_HEAD
+          printf 'Building main revision %s with catalog from dist commit %s.\n' "$revision" "$catalog_commit"
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
+      - name: Validate the dist catalog against the source revision
+        run: |
+          node datasources/verification/check-catalog.ts "$RUNNER_TEMP/catalog.json"
+          cp "$RUNNER_TEMP/catalog.json" catalog.json
       - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@v8
-        with:
-          name: catalog
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.source.outputs.run }}
       - run: npm test
       - run: cp catalog.json dist/catalog.json
       - uses: actions/upload-pages-artifact@v5

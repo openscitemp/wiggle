@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/data.yml
+      - .github/publish-catalog.sh
       - datasources/**
       - package-lock.json
       - tsconfig.json
@@ -17,6 +18,8 @@ jobs:
   verification:
     name: Check public data access
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     concurrency:
       group: wiggle-data-access
       queue: single
@@ -43,8 +46,10 @@ jobs:
       - run: npm run check
       - run: npm run test:data-verification
       - run: npm run test:data-access
-      - uses: actions/upload-artifact@v7
-        with:
-          name: catalog
-          if-no-files-found: error
-          path: dist/catalog.json
+      - name: Validate the verified catalog
+        run: node datasources/verification/check-catalog.ts dist/catalog.json
+      - name: Publish catalog.json to origin/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: bash .github/publish-catalog.sh "$GITHUB_SHA"

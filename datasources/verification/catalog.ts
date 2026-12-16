@@ -164,6 +164,13 @@ export async function readSubjectCatalogs(location = catalogDirectory) {
   return catalogs;
 }
 
+export function sourceCatalogDigest(parts: readonly { filename: string; sha256: string }[]): string {
+  const sources = parts.map(({ filename: name, sha256 }) => ({ name, sha256 }));
+  return sources.length === 1
+    ? sources[0].sha256
+    : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+}
+
 export function formatCatalog(entries: readonly Entry[]): string {
   return '{"version":2,"entries":[\n' + entries.map(entry => JSON.stringify(entry)).join(",\n") + "\n]}\n";
 }

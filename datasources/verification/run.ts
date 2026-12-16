@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { catalogChecks, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
+import { catalogChecks, readSubjectCatalogs, sourceCatalogDigest, verifiedEntries } from "./catalog.ts";
 import { openChromium } from "./chromium.ts";
 import { probeCurl } from "./curl.ts";
 import { verify } from "./verify.ts";
@@ -10,10 +9,7 @@ const started = performance.now();
 try {
   console.log("Reading subject catalogs from datasources/.");
   const parts = await readSubjectCatalogs();
-  const sources = parts.map(({ filename: name, sha256 }) => ({ name, sha256 }));
-  const sourceSha256 = sources.length === 1
-    ? sources[0].sha256
-    : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+  const sourceSha256 = sourceCatalogDigest(parts);
   const catalog = { version: 2 as const, sourceSha256, entries: parts.flatMap(part => part.catalog.entries) };
   const checks = catalogChecks(catalog);
   const candidateDatasets = catalog.entries.filter(entry => entry.kind === "dataset").length;
