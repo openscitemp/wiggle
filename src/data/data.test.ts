@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { parseCatalog } from "./catalog.ts";
-import { DataError, resourceLimit } from "./protocol.ts";
+import { DataError, datasourceQueryLimit, entryPageLimit, resourceLimit } from "./protocol.ts";
 import { DataSession } from "./session.ts";
 import { jsonBytes, readBody, readRange, request } from "./transport.ts";
 
@@ -76,6 +76,24 @@ test("loads metadata once and reads only the specifically selected resource or p
   assert(json && "kind" in json && json.kind === "json");
   assert.deepEqual(json.value, { features: [] });
   assert.deepEqual(visits, [catalogUrl, targetUrl, itemsUrl]);
+});
+
+test("searches and pages datasource summaries in catalog order", async t => {
+  const second = { ...dataset, id: "snow-observations", name: "Snow observations" };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ...catalog, entries: [dataset, model, second] }));
+  const session = new DataSession(new URL(catalogUrl).origin, false);
+  await session.execute({ kind: "load", url: catalogUrl }, signal());
+  const search = (query: string, offset = 0, limit = 2) => session.execute({ kind: "datasources", query, offset, limit }, signal());
+  const summary = ({ id, name, categories }: typeof dataset | typeof second) => ({ id, name, categories, kind: "dataset" });
+  assert.deepEqual(await search("CrYoSpHeRe ARCHIVE", 0, 1), { entries: [summary(dataset)], total: 2 });
+  assert.deepEqual(await search("cryosphere archive", 1, 1), { entries: [summary(second)], total: 2 });
+  assert.deepEqual(await search("sea ICE"), { entries: [summary(dataset)], total: 1 });
+  assert.deepEqual(await search("snow-observations"), { entries: [summary(second)], total: 1 });
+  assert.deepEqual(await search("snow model"), { entries: [], total: 0 });
+  assert.deepEqual(await search(""), { entries: [summary(dataset), summary(second)], total: 2 });
+  await assert.rejects(search("x".repeat(datasourceQueryLimit + 1)), { code: "invalid-selection" });
+  await assert.rejects(search("", 0, entryPageLimit + 1), { code: "invalid-selection" });
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("rejects oversized bodies and ignored, hidden, or mismatched byte ranges", async t => {

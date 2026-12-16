@@ -69,6 +69,8 @@ export function createDataLayer(catalogUrl: URL) {
     load: (signal?: AbortSignal) => call<CatalogSummary>({ kind: "load", url }, signal),
     getEntry: (entryId: string, signal?: AbortSignal) => call<CatalogEntry | undefined>({ kind: "entry", entryId }, signal),
     listEntries: (offset = 0, limit = 50, signal?: AbortSignal) => call<EntryPage>({ kind: "page", offset, limit }, signal),
+    searchDatasources: (query: string, offset = 0, limit = 50, signal?: AbortSignal) =>
+      call<EntryPage>({ kind: "datasources", query, offset, limit }, signal),
     read: (selection: ResourceRead, signal?: AbortSignal) => call<ResourceResult>({ kind: "read", selection }, signal),
     close: () => close(),
   };

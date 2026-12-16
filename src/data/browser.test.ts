@@ -9,8 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
+import type { CatalogEntry } from "./catalog.ts";
 
-test("serves the built datasource loader, selected worker reads and verified offline metadata under /wiggle/", { timeout: 30_000 }, async t => {
+test("selects datasources in the built loader and preserves worker reads and offline metadata under /wiggle/", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "wiggle-browser-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--outDir", root, "--logLevel", "error"]);
@@ -42,13 +43,16 @@ test("serves the built datasource loader, selected worker reads and verified off
   const canonical = `${providerOrigin}/canonical`;
   const file = { kind: "file", formats: ["binary"], provider: "Local fixture", references: [], verificationGroup: "fixture" };
   const fixtures = Buffer.from(JSON.stringify({ version: 2, sourceSha256, entries: [
-    { kind: "dataset", id: "fixture", name: "Fixture", categories: [["fixture"]], resources: [
+    { kind: "dataset", id: "fixture", name: "Fixture", description: "<strong>Catalog description</strong>", categories: [["fixture"]], resources: [
       { ...file, url: canonical, canonicalProbe: { kind: "file", url: canonical } },
-      { ...file, url: selected },
+      { ...file, url: selected, metadata: { collection: "original route" } },
+    ] },
+    { kind: "dataset", id: "alternate", name: "Other fixture", categories: [["fixture"]], resources: [
+      { ...file, url: `${providerOrigin}/other`, provider: "Second repository", verificationGroup: undefined },
     ] },
   ] }));
   let catalog = process.env.WIGGLE_TEST_CATALOG ? await readFile(process.env.WIGGLE_TEST_CATALOG) : fixtures;
-  const expected = JSON.parse(catalog.toString("utf8")) as { sourceSha256: string; entries: { kind: string }[] };
+  const expected = JSON.parse(catalog.toString("utf8")) as { sourceSha256: string; entries: CatalogEntry[] };
   const files = new Set((await readdir(root, { recursive: true })).filter(path => /\.(?:js|html)$/u.test(path)));
   const app = httpServer((request, response) => {
     const path = request.url?.replace(/^\/wiggle\//u, "") || "index.html";
@@ -68,17 +72,58 @@ test("serves the built datasource loader, selected worker reads and verified off
   t.after(() => browser.close());
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
+  const origins = new Set<string>();
+  context.on("request", request => origins.add(new URL(request.url()).origin));
   await page.exposeFunction("fixtureReadStarted", () => stalled.promise);
   const loadStarted = performance.now();
   await page.goto(`${appOrigin}/wiggle/datasources.html`);
   await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Verified catalog loaded.");
   assert.equal(await page.locator("#source-sha256").textContent(), expected.sourceSha256);
   assert.equal(await page.locator("#datasets").textContent(), new Intl.NumberFormat().format(expected.entries.filter(item => item.kind === "dataset").length));
-  assert.deepEqual(requests, []);
   t.diagnostic(`Loaded ${catalog.byteLength} bytes of catalog metadata in ${Math.round(performance.now() - loadStarted)} ms.`);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
+  const first = expected.entries.find(entry => entry.kind === "dataset");
+  assert(first);
+  const query = page.getByRole("searchbox");
+  const submit = page.getByRole("button", { name: "Search", exact: true });
+  const datasource = page.getByLabel("Datasource", { exact: true });
+  const details = page.locator("#datasource-details");
+  const resourceFields = page.locator("#resource-fields");
+  if (expected.entries.filter(entry => entry.kind === "dataset").length > 50) {
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#datasource-results")?.textContent?.startsWith("Showing 51–"));
+    assert((await datasource.locator("option").count()) <= 51);
+    await page.getByRole("button", { name: "Previous", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#datasource-results")?.textContent?.startsWith("Showing 1–"));
+  }
+  await query.fill(first.id);
+  await query.press("Enter");
+  await datasource.selectOption(first.id);
+  await details.waitFor({ state: "visible" });
+  assert.equal(await details.getByRole("heading").textContent(), first.name);
+  assert((await resourceFields.textContent())?.includes(first.resources[0].url));
+  assert.deepEqual([...origins], [appOrigin]);
+
   catalog = fixtures;
+  await page.reload();
+  await datasource.selectOption("fixture");
+  await details.waitFor({ state: "visible" });
+  assert((await details.textContent())?.includes("<strong>Catalog description</strong>"));
+  assert.equal(await details.locator("strong").count(), 0);
+  await page.getByLabel("Resource", { exact: true }).selectOption("1");
+  const resourceInformation = await resourceFields.textContent() ?? "";
+  assert(resourceInformation.includes(selected) && resourceInformation.includes("original route"));
+  assert(!resourceInformation.includes(canonical));
+  await datasource.selectOption("alternate");
+  await details.getByRole("heading", { name: "Other fixture", exact: true }).waitFor();
+  assert((await resourceFields.textContent())?.includes("Second repository"));
+  await query.fill("no matching source here");
+  await submit.click();
+  await page.getByText("No matching datasources.", { exact: true }).waitFor();
+  assert.equal(await details.isHidden(), true);
+  assert.deepEqual(requests, []);
+
   const read = await page.evaluate(async () => {
     const { createDataLayer } = await import(new URL("data.js", document.baseURI).href) as typeof import("./client.ts");
     const data = createDataLayer(new URL("catalog.json", document.baseURI));
@@ -95,7 +140,7 @@ test("serves the built datasource loader, selected worker reads and verified off
       return { summary, url: result.url, bytes: [...result.bytes], aborted: await aborted };
     } finally { data.close(); }
   });
-  assert.deepEqual(read, { summary: { sourceSha256, datasets: 1, models: 0, resources: 2 }, url: selected, bytes: [2, 3, 4], aborted: true });
+  assert.deepEqual(read, { summary: { sourceSha256, datasets: 2, models: 0, resources: 3 }, url: selected, bytes: [2, 3, 4], aborted: true });
   assert.deepEqual(requests, ["/selected bytes=2-4", "/selected bytes=5-7"]);
 
   catalog = Buffer.from(JSON.stringify({ version: 2, sourceSha256, entries: [] }));
@@ -106,6 +151,9 @@ test("serves the built datasource loader, selected worker reads and verified off
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Verified catalog loaded.");
   assert.equal(await page.locator("#source-sha256").textContent(), sourceSha256);
+  await datasource.selectOption("alternate");
+  await details.getByRole("heading", { name: "Other fixture", exact: true }).waitFor();
+  assert.deepEqual(requests, ["/selected bytes=2-4", "/selected bytes=5-7"]);
   const cached = await page.evaluate(async () => {
     const cachesList = await Promise.all((await caches.keys()).map(name => caches.open(name)));
     return (await Promise.all(cachesList.map(cache => cache.keys()))).flat().map(request => request.url);

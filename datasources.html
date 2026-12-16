@@ -17,6 +17,27 @@
       <dt>Models</dt><dd id="models"></dd>
       <dt>Resources</dt><dd id="resources"></dd>
     </dl>
+    <section id="datasource-controls" aria-labelledby="datasource-heading" hidden>
+      <h2 id="datasource-heading">Datasources</h2>
+      <form id="datasource-search">
+        <label for="datasource-query">Search by name, ID, category, or provider</label>
+        <input id="datasource-query" type="search" name="query">
+        <button type="submit">Search</button>
+      </form>
+      <p id="datasource-results" role="status"></p>
+      <label for="datasource-select">Datasource</label>
+      <select id="datasource-select" aria-controls="datasource-details" disabled></select>
+      <button id="datasource-previous" type="button" disabled>Previous</button>
+      <button id="datasource-next" type="button" disabled>Next</button>
+      <p id="datasource-detail-status" role="status"></p>
+      <section id="datasource-details" aria-labelledby="datasource-name" hidden>
+        <h3 id="datasource-name"></h3>
+        <dl id="datasource-fields"></dl>
+        <label for="resource-select">Resource</label>
+        <select id="resource-select" aria-controls="resource-fields"></select>
+        <dl id="resource-fields"></dl>
+      </section>
+    </section>
   </main>
 </body>
 </html>

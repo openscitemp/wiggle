@@ -5,6 +5,7 @@ export const resourceLimit = 1024 * 1024;
 export const requestLimit = 4;
 export const requestTimeoutMs = 15_000;
 export const entryPageLimit = 100;
+export const datasourceQueryLimit = 120;
 
 export type ResourceSelection = Readonly<{
   datasetId: string;
@@ -30,6 +31,7 @@ export type Operation =
   | Readonly<{ kind: "load"; url: string }>
   | Readonly<{ kind: "entry"; entryId: string }>
   | Readonly<{ kind: "page"; offset: number; limit: number }>
+  | Readonly<{ kind: "datasources"; query: string; offset: number; limit: number }>
   | Readonly<{ kind: "read"; selection: ResourceRead }>;
 export type Command = Readonly<{ id: number }> & (Operation | Readonly<{ kind: "cancel" }>);
 export type ErrorCode = "aborted" | "timeout" | "network" | "http" | "invalid-catalog" | "invalid-selection"

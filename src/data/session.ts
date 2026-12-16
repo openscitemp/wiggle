@@ -1,6 +1,6 @@
 import { cacheVerifiedCatalog, catalogPath } from "./catalog-cache.ts";
 import { parseCatalog, type Catalog } from "./catalog.ts";
-import { catalogLimit, DataError, entryPageLimit, resourceLimit, type Operation, type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
+import { catalogLimit, DataError, datasourceQueryLimit, entryPageLimit, resourceLimit, type Operation, type ResourceRead, type ResourceResult, type Result } from "./protocol.ts";
 import { decodeJson, jsonBytes, readRange, request } from "./transport.ts";
 
 async function readResource(catalog: Catalog, selection: ResourceRead, signal: AbortSignal): Promise<ResourceResult> {
@@ -90,13 +90,28 @@ export class DataSession {
     switch (operation.kind) {
       case "entry":
         return catalog.byId.get(operation.entryId);
-      case "page": {
+      case "page":
+      case "datasources": {
         const { offset, limit } = operation;
         if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > entryPageLimit) {
           throw new DataError("invalid-selection", `Select a metadata page of 1 to ${entryPageLimit} entries.`);
         }
-        const entries = catalog.entries.slice(offset, offset + limit).map(({ id, name, kind, categories }) => ({ id, name, kind, categories }));
-        return { entries, total: catalog.entries.length };
+        let matches = catalog.entries;
+        if (operation.kind === "datasources") {
+          if (operation.query.length > datasourceQueryLimit) {
+            throw new DataError("invalid-selection", `Use at most ${datasourceQueryLimit} characters to search.`);
+          }
+          const terms = operation.query.normalize("NFKC").toLowerCase().split(/\s+/u).filter(Boolean);
+          matches = matches.filter(entry => {
+            if (entry.kind !== "dataset") return false;
+            if (!terms.length) return true;
+            const text = [entry.id, entry.name, ...entry.categories.flat(), ...entry.resources.map(resource => resource.provider)]
+              .join(" ").normalize("NFKC").toLowerCase();
+            return terms.every(term => text.includes(term));
+          });
+        }
+        const entries = matches.slice(offset, offset + limit).map(({ id, name, kind, categories }) => ({ id, name, kind, categories }));
+        return { entries, total: matches.length };
       }
       case "read":
         return readResource(catalog, operation.selection, signal);
