@@ -7,6 +7,8 @@ type Resource = {
   readonly kind: "file" | "directory" | "service";
   readonly url: string;
   readonly probes?: readonly Probe[];
+  readonly verificationGroup?: string;
+  readonly canonicalProbe?: Probe;
 };
 type ModelProfile = { readonly bindings: Readonly<Record<string, { readonly dataset: string }>> };
 export type Entry =
@@ -14,6 +16,7 @@ export type Entry =
   | { readonly kind: "model"; readonly id: string; readonly profiles: readonly ModelProfile[] };
 type Catalog = { readonly version: 2; readonly entries: readonly Entry[] };
 export type Check = Probe & { readonly datasets: ReadonlySet<string> };
+type VerificationGroup = { readonly probe: Probe; readonly origin: string; members: number };
 
 function record(value: unknown, path: string): Record<string, unknown> {
   assert(value && typeof value === "object" && !Array.isArray(value), `Expected an object at ${path}`);
@@ -23,6 +26,12 @@ function record(value: unknown, path: string): Record<string, unknown> {
 function publicUrl(value: unknown, path: string): void {
   const url = typeof value === "string" ? URL.parse(value) : null;
   assert(url?.protocol === "https:" && !url.username && !url.password, `Expected anonymous HTTPS at ${path}`);
+}
+
+function validateProbe(value: unknown, path: string): void {
+  const { kind, url } = record(value, path);
+  assert(typeof kind === "string" && Object.hasOwn(limits, kind), `Unknown probe kind at ${path}`);
+  publicUrl(url, path);
 }
 
 export function parseCatalog(source: string): Catalog {
@@ -48,15 +57,20 @@ export function parseCatalog(source: string): Catalog {
 
     assert(entry.kind === "dataset" && Array.isArray(entry.resources) && entry.resources.length, `Expected dataset resources for ${id}`);
     for (const value of entry.resources) {
-      const { kind, url, probes } = record(value, `${id}.resource`);
+      const { kind, url, probes, verificationGroup, canonicalProbe } = record(value, `${id}.resource`);
       assert(kind === "file" || kind === "directory" || kind === "service", `Unknown resource kind for ${id}`);
       publicUrl(url, `${id}.resource`);
       assert(probes === undefined || Array.isArray(probes), `Invalid probes for ${id}`);
       if (kind === "service") assert(probes?.length, `Expected explicit service probes for ${id}`);
-      for (const value of probes ?? []) {
-        const { kind, url } = record(value, `${id}.probe`);
-        assert(typeof kind === "string" && Object.hasOwn(limits, kind), `Unknown probe kind for ${id}`);
-        publicUrl(url, `${id}.probe`);
+      for (const probe of probes ?? []) validateProbe(probe, `${id}.probe`);
+      if (verificationGroup !== undefined) {
+        assert(typeof verificationGroup === "string" && verificationGroup && verificationGroup === verificationGroup.trim(),
+          `Invalid verificationGroup for ${id}`);
+        assert((probes?.length ?? 0) <= 1, `Expected one probe for grouped resource in ${id}`);
+      }
+      if (canonicalProbe !== undefined) {
+        assert(verificationGroup, `canonicalProbe requires a verificationGroup for ${id}`);
+        validateProbe(canonicalProbe, `${id}.canonicalProbe`);
       }
     }
   }
@@ -73,13 +87,43 @@ export function probeKey({ kind, url }: Probe): string {
   return `${kind} ${url}`;
 }
 
-export function catalogChecks(catalog: Catalog): readonly Check[] {
-  const checks = new Map<string, Probe & { datasets: Set<string> }>();
+function verificationProbes(resource: Resource, groups: ReadonlyMap<string, VerificationGroup>): readonly Probe[] {
+  if (!resource.verificationGroup) return resourceProbes(resource);
+  const group = groups.get(resource.verificationGroup);
+  assert(group, `Missing canonical probe for verification group ${resource.verificationGroup}`);
+  return [group.probe];
+}
+
+export function planVerification(catalog: Catalog) {
+  const groups = new Map<string, VerificationGroup>();
   for (const entry of catalog.entries) {
     if (entry.kind !== "dataset") continue;
     for (const resource of entry.resources) {
-      for (const probe of resourceProbes(resource)) {
+      const { canonicalProbe, verificationGroup } = resource;
+      if (!canonicalProbe) continue;
+      assert(verificationGroup && !groups.has(verificationGroup), `Duplicate canonical probe for verification group ${verificationGroup}`);
+      assert(probeKey(canonicalProbe) === probeKey(resourceProbes(resource)[0]),
+        `Canonical probe must match the resource probe for ${entry.id} in verification group ${verificationGroup}`);
+      groups.set(verificationGroup, { probe: canonicalProbe, origin: new URL(canonicalProbe.url).origin, members: 0 });
+    }
+  }
+
+  const checks = new Map<string, Probe & { datasets: Set<string> }>();
+  const directChecks = new Set<string>();
+  for (const entry of catalog.entries) {
+    if (entry.kind !== "dataset") continue;
+    for (const resource of entry.resources) {
+      const probes = verificationProbes(resource, groups);
+      if (resource.verificationGroup) {
+        const group = groups.get(resource.verificationGroup)!;
+        const [memberProbe] = resourceProbes(resource);
+        assert(memberProbe.kind === group.probe.kind && new URL(memberProbe.url).origin === group.origin,
+          `Probe kind or origin differs for ${entry.id} in verification group ${resource.verificationGroup}`);
+        group.members++;
+      }
+      for (const probe of probes) {
         const key = probeKey(probe);
+        if (!resource.verificationGroup) directChecks.add(key);
         const existing = checks.get(key);
         if (existing) existing.datasets.add(entry.id);
         else checks.set(key, { ...probe, datasets: new Set([entry.id]) });
@@ -87,14 +131,14 @@ export function catalogChecks(catalog: Catalog): readonly Check[] {
     }
   }
   assert(checks.size, "Catalog contains no dataset probes");
-  return [...checks.values()];
+  return { checks: [...checks.values()], groups, directCheckCount: directChecks.size };
 }
 
-export function verifiedEntries(catalog: Catalog, successes: ReadonlySet<string>): readonly Entry[] {
+export function verifiedEntries(catalog: Catalog, successes: ReadonlySet<string>, groups: ReadonlyMap<string, VerificationGroup>): readonly Entry[] {
   const datasets = new Map<string, Extract<Entry, { kind: "dataset" }>>();
   for (const entry of catalog.entries) {
     if (entry.kind !== "dataset") continue;
-    const resources = entry.resources.filter(resource => resourceProbes(resource).every(probe => successes.has(probeKey(probe))));
+    const resources = entry.resources.filter(resource => verificationProbes(resource, groups).every(probe => successes.has(probeKey(probe))));
     if (resources.length) datasets.set(entry.id, { ...entry, resources });
   }
   return catalog.entries.flatMap((entry): Entry[] => {

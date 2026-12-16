@@ -1,5 +1,5 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { catalogChecks, readSubjectCatalogs, sourceCatalogDigest, verifiedEntries } from "./catalog.ts";
+import { planVerification, probeKey, readSubjectCatalogs, sourceCatalogDigest, verifiedEntries } from "./catalog.ts";
 import { openChromium } from "./chromium.ts";
 import { probeCurl } from "./curl.ts";
 import { verify } from "./verify.ts";
@@ -11,12 +11,24 @@ try {
   const parts = await readSubjectCatalogs();
   const sourceSha256 = sourceCatalogDigest(parts);
   const catalog = { version: 2 as const, sourceSha256, entries: parts.flatMap(part => part.catalog.entries) };
-  const checks = catalogChecks(catalog);
+  const { checks, groups, directCheckCount } = planVerification(catalog);
   const candidateDatasets = catalog.entries.filter(entry => entry.kind === "dataset").length;
   console.log(`Loaded ${parts.length} subject catalogs (${sourceSha256}). Checking ${checks.length} unique endpoints across ${candidateDatasets} candidate datasets.`);
+  console.log(`Verification plan: ${groups.size} delivery groups using canonical probes, ${directCheckCount} unique probes for ungrouped resources.`);
 
   const result = await verify(checks, probeCurl, openChromium, { progress: console.log });
-  const entries = verifiedEntries(catalog, result.successes);
+  let admittedGroups = 0;
+  let admittedGroupResources = 0;
+  for (const [name, { probe, members }] of groups) {
+    const admitted = result.successes.has(probeKey(probe));
+    console.log(`Delivery group ${JSON.stringify({ name, probe, members, admitted })}`);
+    if (admitted) {
+      admittedGroups++;
+      admittedGroupResources += members;
+    }
+  }
+  console.log(`Admitted ${admittedGroups}/${groups.size} delivery groups covering ${admittedGroupResources} resources by canonical probe.`);
+  const entries = verifiedEntries(catalog, result.successes, groups);
   const datasetCount = entries.filter(entry => entry.kind === "dataset").length;
 
   console.log(`Admitted ${datasetCount}/${candidateDatasets} datasets after ${result.totalSeconds.toFixed(1)} s of verification. ${result.failures.length} endpoints failed.`);

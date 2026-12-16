@@ -8,7 +8,7 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { catalogChecks, parseCatalog, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
+import { parseCatalog, planVerification, probeKey, readSubjectCatalogs, verifiedEntries } from "./catalog.ts";
 import { probeCurl, responseHead } from "./curl.ts";
 import { checkMetadata, checkPrefix, limits, requestTimeout, statusFailure, type Failure, type PrefixReport, type Probe, type Prober, type SendRequest } from "./probe.ts";
 import { RequestScheduler } from "./scheduler.ts";
@@ -43,13 +43,57 @@ test("loads split catalogs in file order and rejects duplicate IDs across files"
     ["z models.catalog.json", checksum(modelPart)],
   ]);
   const catalog = { version: 2 as const, entries: parts.flatMap(part => part.catalog.entries) };
-  assert.deepEqual(verifiedEntries(catalog, new Set([`file ${stable.url}`])), [dataset, model]);
+  assert.deepEqual(verifiedEntries(catalog, new Set([probeKey(stable)]), planVerification(catalog).groups), [dataset, model]);
 
   const duplicateFile = new URL("z models.catalog.json", directory);
   await writeFile(duplicateFile, datasetPart);
   await assert.rejects(readSubjectCatalogs(directory), /Duplicate catalog ID dataset in a-datasets\.catalog\.json and z models\.catalog\.json/);
   await writeFile(duplicateFile, "{");
   await assert.rejects(readSubjectCatalogs(directory), /Invalid catalog file z models\.catalog\.json/);
+});
+
+test("plans one canonical probe for delivery resources split across catalogs", () => {
+  const verificationGroup = "archive";
+  const owner = { ...stable, verificationGroup, canonicalProbe: stable };
+  const member = { ...service, url: "https://display.example.test/tiles", probes: [unavailable], verificationGroup };
+  const first = parseCatalog(JSON.stringify({ version: 2, entries: [
+    { kind: "dataset", id: "member", resources: [member, fallback] },
+  ] }));
+  const second = parseCatalog(JSON.stringify({ version: 2, entries: [
+    { kind: "dataset", id: "owner", resources: [owner] },
+  ] }));
+  const catalog = { version: 2 as const, entries: [...first.entries, ...second.entries] };
+  const { checks, groups, directCheckCount } = planVerification(catalog);
+  assert.deepEqual(checks, [
+    { ...stable, datasets: new Set(["member", "owner"]) },
+    { ...fallback, datasets: new Set(["member"]) },
+  ]);
+  assert.equal(groups.get(verificationGroup)?.members, 2);
+  assert.equal(directCheckCount, 1);
+  assert.deepEqual(verifiedEntries(catalog, new Set([probeKey(stable), probeKey(fallback)]), groups), catalog.entries);
+  assert.deepEqual(verifiedEntries(catalog, new Set([probeKey(unavailable), probeKey(fallback)]), groups), [
+    { kind: "dataset", id: "member", resources: [fallback] },
+  ]);
+});
+
+test("rejects invalid delivery groups before verification", () => {
+  const verificationGroup = "archive";
+  const owner = { ...stable, verificationGroup, canonicalProbe: stable };
+  const member = { ...unavailable, verificationGroup };
+  const plan = (resources: readonly unknown[]) => planVerification(parseCatalog(JSON.stringify({ version: 2, entries: [
+    { kind: "dataset", id: "dataset", resources },
+  ] })));
+
+  assert.throws(() => plan([member]), /Missing canonical probe.*archive/);
+  assert.throws(() => plan([owner, owner]), /Duplicate canonical probe.*archive/);
+  assert.throws(() => plan([{ ...owner, verificationGroup: " archive " }]), /Invalid verificationGroup/);
+  assert.throws(() => plan([{ ...stable, canonicalProbe: stable }]), /canonicalProbe requires a verificationGroup/);
+  assert.throws(() => plan([{ ...owner, canonicalProbe: { ...stable, kind: "invalid" } }]), /Unknown probe kind/);
+  assert.throws(() => plan([{ ...owner, canonicalProbe: { ...stable, url: "http://example.test" } }]), /anonymous HTTPS/);
+  assert.throws(() => plan([{ ...owner, canonicalProbe: unavailable }]), /must match the resource probe/);
+  assert.throws(() => plan([owner, { ...service, verificationGroup }]), /Expected one probe for grouped resource/);
+  assert.throws(() => plan([owner, { ...member, url: "https://other.example.test/file" }]), /Probe kind or origin differs/);
+  assert.throws(() => plan([owner, { ...member, kind: "directory" }]), /Probe kind or origin differs/);
 });
 
 test("filters the catalog using deduplicated curl checks and retries only transient failures", async () => {
@@ -63,7 +107,7 @@ test("filters the catalog using deduplicated curl checks and retries only transi
       { bindings: { input: { dataset: "removed" } } },
     ] },
   ] }));
-  const checks = catalogChecks(catalog);
+  const { checks, groups } = planVerification(catalog);
   assert.equal(checks.length, 4);
   const transfers = new Map<string, number>();
   function count(stage: string, probe: Probe): number {
@@ -112,7 +156,7 @@ test("filters the catalog using deduplicated curl checks and retries only transi
     [`curl:${fallback.url}`, 1], [`curl:${flaky.url}`, 3], [`curl:${stable.url}`, 1], [`curl:${unavailable.url}`, 1],
   ]);
   assert.deepEqual(result.failures, [{ ...unavailable, datasets: ["mixed", "removed"], curlError: "HTTP 404", chromiumError: "HTTP 404" }]);
-  assert.deepEqual(verifiedEntries(catalog, result.successes), [
+  assert.deepEqual(verifiedEntries(catalog, result.successes, groups), [
     { kind: "dataset", id: "mixed", resources: [stable] },
     { kind: "dataset", id: "duplicate", resources: [stable, fallback] },
     { kind: "dataset", id: "service", resources: [{ ...service, probes: [flaky] }] },
