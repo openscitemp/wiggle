@@ -82241,6 +82241,66 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/amsr2_conc_nh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-408-g",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2023",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "AMSR2 and AMSR3 Sea Ice Concentration (OSI-408-g including previous versions) Files",
+            "productCodes": [
+              "OSI-408-G"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/amsr2_conc_nh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file",
+          "canonicalProbe": {
+            "kind": "file",
+            "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/amsr2_conc_nh_pol_agg.dds"
+          }
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/amsr2_conc_sh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-408-g",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2023",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "AMSR2 and AMSR3 Sea Ice Concentration (OSI-408-g including previous versions) Files",
+            "productCodes": [
+              "OSI-408-G"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/amsr2_conc_sh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82415,6 +82475,118 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_nh_la_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-401-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2004",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Concentration (OSI-401-d and previous versions) Files",
+            "productCodes": [
+              "OSI-401-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_nh_la_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_sh_la_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-401-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2004",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Concentration (OSI-401-d and previous versions) Files",
+            "productCodes": [
+              "OSI-401-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_sh_la_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_nh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-401-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2004",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Concentration (OSI-401-d and previous versions) Files",
+            "productCodes": [
+              "OSI-401-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_nh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_sh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-401-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2004",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Concentration (OSI-401-d and previous versions) Files",
+            "productCodes": [
+              "OSI-401-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/conc_sh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82473,6 +82645,62 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/drift_lr_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicedrift.xml",
+            "https://osi-saf.eumetsat.int/products/osi-405-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2007",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Drift LR (OSI-405-d including previous versions) Files",
+            "productCodes": [
+              "OSI-405-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/drift_lr_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/drift_lr_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicedrift.xml",
+            "https://osi-saf.eumetsat.int/products/osi-405-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2007",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Drift LR (OSI-405-d including previous versions) Files",
+            "productCodes": [
+              "OSI-405-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/drift_lr_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82588,6 +82816,116 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceedge.xml",
+            "https://osi-saf.eumetsat.int/products/osi-402-d",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Edge (OSI-402-c OSI-402-d) Files",
+            "productCodes": [
+              "OSI-402-C"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceedge.xml",
+            "https://osi-saf.eumetsat.int/products/osi-402-d",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Edge (OSI-402-c OSI-402-d) Files",
+            "productCodes": [
+              "OSI-402-C"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge402d_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceedge.xml",
+            "https://osi-saf.eumetsat.int/products/osi-402-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2005",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Edge (OSI-402-c OSI-402-d) Files",
+            "productCodes": [
+              "OSI-402-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge402d_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge402d_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaiceedge.xml",
+            "https://osi-saf.eumetsat.int/products/osi-402-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2005",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Edge (OSI-402-c OSI-402-d) Files",
+            "productCodes": [
+              "OSI-402-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/edge402d_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82704,6 +83042,116 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicetype.xml",
+            "https://osi-saf.eumetsat.int/products/osi-403-d",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Type (OSI-403-c OSI-403-d) Files",
+            "productCodes": [
+              "OSI-403-C"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicetype.xml",
+            "https://osi-saf.eumetsat.int/products/osi-403-d",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Type (OSI-403-c OSI-403-d) Files",
+            "productCodes": [
+              "OSI-403-C"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type403d_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicetype.xml",
+            "https://osi-saf.eumetsat.int/products/osi-403-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2006",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Type (OSI-403-c OSI-403-d) Files",
+            "productCodes": [
+              "OSI-403-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type403d_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type403d_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_seaicetype.xml",
+            "https://osi-saf.eumetsat.int/products/osi-403-d",
+            "https://doi.org/10.15770/EUM_SAF_OSI_NRT_2006",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Sea Ice Type (OSI-403-c OSI-403-d) Files",
+            "productCodes": [
+              "OSI-403-D"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/ice/type403d_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82912,6 +83360,62 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a1_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-450-a1",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0023",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v3.1 (OSI-450-a1) Files",
+            "productCodes": [
+              "OSI-450-A1"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a1_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a1_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-450-a1",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0023",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v3.1 (OSI-450-a1) Files",
+            "productCodes": [
+              "OSI-450-A1"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a1_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -82970,6 +83474,62 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_amsr_458_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-458",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0015",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) AMSR Sea Ice Concentration v3.0 (OSI-458) Files",
+            "productCodes": [
+              "OSI-458"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_amsr_458_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_amsr_458_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-458",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0015",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) AMSR Sea Ice Concentration v3.0 (OSI-458) Files",
+            "productCodes": [
+              "OSI-458"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_amsr_458_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83026,6 +83586,58 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v3.0 (OSI-450-a) Files (deprecated)",
+            "productCodes": [
+              "OSI-450-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v3.0 (OSI-450-a) Files (deprecated)",
+            "productCodes": [
+              "OSI-450-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_450a_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83082,6 +83694,58 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_v2p0_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v2.0 (OSI-450) Files (deprecated)",
+            "productCodes": [
+              "OSI-450"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_v2p0_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_v2p0_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v2.0 (OSI-450) Files (deprecated)",
+            "productCodes": [
+              "OSI-450"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_v2p0_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83138,6 +83802,110 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v1.2 (OSI-409) Files (deprecated)",
+            "productCodes": [
+              "OSI-409"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v1.2 (OSI-409) Files (deprecated)",
+            "productCodes": [
+              "OSI-409"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_nh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v1.2 (OSI-409) Files (deprecated)",
+            "productCodes": [
+              "OSI-409"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_nh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_sh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Concentration v1.2 (OSI-409) Files (deprecated)",
+            "productCodes": [
+              "OSI-409"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_sh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83199,6 +83967,68 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_438_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-438",
+            "https://osi-saf.eumetsat.int/products/osi-438-a-complementing-osi-458-and-osi-438",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0024",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0027",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v3.0 from AMSR2 (OSI-438) and AMSR3 (OSI-438-a) Files",
+            "productCodes": [
+              "OSI-438",
+              "OSI-438-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_438_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_438_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-438",
+            "https://osi-saf.eumetsat.int/products/osi-438-a-complementing-osi-458-and-osi-438",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0024",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0027",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v3.0 from AMSR2 (OSI-438) and AMSR3 (OSI-438-a) Files",
+            "productCodes": [
+              "OSI-438",
+              "OSI-438-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_438_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83257,6 +84087,62 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cra_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-430-a",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0014",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v3.0 (OSI-430-a) Files (Production stopped 2025-09-30)",
+            "productCodes": [
+              "OSI-430-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cra_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cra_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/products/osi-430-a",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0014",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v3.0 (OSI-430-a) Files (Production stopped 2025-09-30)",
+            "productCodes": [
+              "OSI-430-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cra_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83313,6 +84199,58 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_crb_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v2.0 (OSI-430-b) Files (deprecated after 2023-05-15)",
+            "productCodes": [
+              "OSI-430-B"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_crb_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_crb_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v2.0 (OSI-430-b) Files (deprecated after 2023-05-15)",
+            "productCodes": [
+              "OSI-430-B"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_crb_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83369,6 +84307,110 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v1.2 (OSI-430) Files (deprecated after 2020-01-31)",
+            "productCodes": [
+              "OSI-430"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v1.2 (OSI-430) Files (deprecated after 2020-01-31)",
+            "productCodes": [
+              "OSI-430"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_nh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v1.2 (OSI-430) Files (deprecated after 2020-01-31)",
+            "productCodes": [
+              "OSI-430"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_nh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_sh_pol_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_crepseaiceconc.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Continuously Reprocessed (ICDR) Sea Ice Concentration v1.2 (OSI-430) Files (deprecated after 2020-01-31)",
+            "productCodes": [
+              "OSI-430"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/conc_cr_sh_pol_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -83427,6 +84469,62 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/drift_455m_nh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaicedrift.xml",
+            "https://osi-saf.eumetsat.int/products/osi-455",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0012",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Drift (OSI-455) Files",
+            "productCodes": [
+              "OSI-455"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/drift_455m_nh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/drift_455m_sh_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_cdrseaicedrift.xml",
+            "https://osi-saf.eumetsat.int/products/osi-455",
+            "https://doi.org/10.15770/EUM_SAF_OSI_0012",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "Reprocessed (CDR) Sea Ice Drift (OSI-455) Files",
+            "productCodes": [
+              "OSI-455"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/reprocessed/ice/drift_455m_sh_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -195360,60 +196458,6 @@
             "https://ecat.ga.gov.au/geonetwork/srv/api/records/7ff1f558-8ef4-427b-9696-007b76aab2c6"
           ],
           "verificationGroup": "https://files.ausseabed.gov.au/survey#file:.zip:Geoscience Australia"
-        }
-      ]
-    },
-    {
-      "kind": "dataset",
-      "id": "gebco-2026-ice-surface",
-      "name": "GEBCO 2026 — ice-surface elevation",
-      "categories": [
-        [
-          "ocean",
-          "bathymetry",
-          "global grids"
-        ],
-        [
-          "institution",
-          "GEBCO Compilation Group"
-        ],
-        [
-          "institution",
-          "Seabed 2030"
-        ],
-        [
-          "date",
-          "edition",
-          "2026"
-        ]
-      ],
-      "description": "Global 15 arc-second coverage from the April 2026 release.",
-      "resources": [
-        {
-          "kind": "file",
-          "url": "https://dap.ceda.ac.uk/bodc/gebco/global/gebco_2026/ice_surface_elevation/esri_ascii_raster/gebco_2026_ascii.zip?download=1",
-          "provider": "GEBCO Compilation Group · Seabed 2030",
-          "formats": [
-            "esri ascii raster",
-            "zip"
-          ],
-          "references": [
-            "https://www.gebco.net/data-products/gridded-bathymetry-data",
-            "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid"
-          ]
-        },
-        {
-          "kind": "file",
-          "url": "https://dap.ceda.ac.uk/bodc/gebco/global/gebco_2026/ice_surface_elevation/netcdf/GEBCO_2026.zip?download=1",
-          "provider": "GEBCO Compilation Group · Seabed 2030",
-          "formats": [
-            "netcdf",
-            "zip"
-          ],
-          "references": [
-            "https://www.gebco.net/data-products/gridded-bathymetry-data",
-            "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid"
-          ]
         }
       ]
     },
@@ -477348,6 +478392,33 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/sst/203a_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_hlsst.xml",
+            "https://osi-saf.eumetsat.int/products/osi-203-a",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "AVHRR METOP-B L3C Ice and Sea Surface Temperature (OSI-203-a)",
+            "productCodes": [
+              "OSI-203-A"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/sst/203a_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
@@ -477405,6 +478476,32 @@
             }
           ],
           "verificationGroup": "https://thredds.met.no/thredds/fileServer/osisaf#file"
+        },
+        {
+          "kind": "service",
+          "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/sst/203b_agg",
+          "provider": "EUMETSAT OSI SAF · MET Norway",
+          "formats": [
+            "opendap"
+          ],
+          "references": [
+            "https://thredds.met.no/thredds/catalog/osisaf/osisaf_hlsst.xml",
+            "https://osi-saf.eumetsat.int/licensing-and-attribution"
+          ],
+          "metadata": {
+            "catalogueTitle": "VIIRS SNPP L3C Ice and Sea Surface Temperature (OSI-203-b)",
+            "productCodes": [
+              "OSI-203-B"
+            ],
+            "license": "CC-BY-4.0"
+          },
+          "probes": [
+            {
+              "kind": "file",
+              "url": "https://thredds.met.no/thredds/dodsC/osisaf/met.no/sst/203b_agg.dds"
+            }
+          ],
+          "verificationGroup": "https://thredds.met.no/thredds/dodsC/osisaf#file"
         }
       ]
     },
