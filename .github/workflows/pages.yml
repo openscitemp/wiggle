@@ -12,11 +12,12 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - name: Read the verified catalog from dist and check out its source revision
+      - name: Check out the requested revision with a compatible verified catalog
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -32,20 +33,40 @@ jobs:
             exit 1
           fi
           revision=${BASH_REMATCH[1]}
-          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...main?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
+          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...$GITHUB_SHA?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
           if [[ "$comparison" != "ahead"$'\t'"$revision" && "$comparison" != "identical"$'\t'"$revision" ]]; then
-            echo '::error::The catalog source revision is not reachable from main.'
+            echo '::error::The catalog source revision must be an ancestor of the requested release revision or the same commit.'
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "$revision" "$GITHUB_SHA"
+          # Keep these paths aligned with Data Verification's push filters.
+          if ! git diff --quiet "$revision" "$GITHUB_SHA" -- \
+            .github/workflows/data.yml .github/publish-catalog.sh datasources/ package-lock.json tsconfig.json; then
+            echo '::error::Data Verification inputs changed. Publish a new verified catalog before deploying.'
+            exit 1
+          fi
+          package_verifier_inputs() {
+            git show "$1:package.json" | jq -ceS '{
+              type, dependencies, devDependencies, optionalDependencies, peerDependencies,
+              peerDependenciesMeta, overrides, workspaces, packageManager, engines, config,
+              scripts: (.scripts | with_entries(select(.key | test("^(pre|post)?(check|test:data-access|test:data-verification)$"))))
+            }'
+          }
+          verified_package=$(package_verifier_inputs "$revision")
+          release_package=$(package_verifier_inputs "$GITHUB_SHA")
+          if [[ "$verified_package" != "$release_package" ]]; then
+            echo '::error::Package settings for Data Verification changed. Run Data Verification on main before deploying.'
             exit 1
           fi
           git show "$catalog_commit:catalog.json" > "$RUNNER_TEMP/catalog.json"
-          git fetch --no-tags --depth=1 origin "$revision"
-          git checkout --detach FETCH_HEAD
-          printf 'Building main revision %s with catalog from dist commit %s.\n' "$revision" "$catalog_commit"
+          git checkout --detach "$GITHUB_SHA"
+          printf 'Building main revision %s with catalog from dist commit %s verified on main revision %s.\n' \
+            "$GITHUB_SHA" "$catalog_commit" "$revision"
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - name: Validate the dist catalog against the source revision
+      - name: Validate the dist catalog against the requested revision
         run: |
           node datasources/verification/check-catalog.ts "$RUNNER_TEMP/catalog.json"
           cp "$RUNNER_TEMP/catalog.json" catalog.json
