@@ -12,6 +12,7 @@ import {
 } from "./probe.ts";
 
 const headerLimit = 64 * 1024;
+const missingOrigin = "Missing compatible Access-Control-Allow-Origin";
 const userAgent =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 type Range = { size: number; total: number };
@@ -58,6 +59,7 @@ async function request(
   url: string,
   deadlineMs: number,
   range?: Range,
+  method: "HEAD" | "GET" = range ? "GET" : "HEAD",
 ): Promise<CurlResult> {
   const child = spawn(
     "curl",
@@ -90,7 +92,9 @@ async function request(
             "--max-filesize",
             String(range.size),
           ]
-        : ["--head"]),
+        : method === "GET"
+          ? ["--include"]
+          : ["--head"]),
       "--",
       url,
     ],
@@ -106,7 +110,7 @@ async function request(
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
     diagnostic = (diagnostic + chunk).slice(0, 512);
   });
-  const result = await captureResponse(child.stdout, range);
+  const result = await captureResponse(child.stdout, range, method);
   if (result.stopped && child.exitCode === null) child.kill();
   const outcome = await exit;
   if ("error" in outcome) throw outcome.error;
@@ -123,7 +127,8 @@ type Capture = {
 
 async function captureResponse(
   chunks: AsyncIterable<unknown>,
-  range?: Range,
+  range: Range | undefined,
+  method: "HEAD" | "GET",
 ): Promise<Capture> {
   const cap = range ? range.size + 1 : 0;
   const bytes = Buffer.alloc(headerLimit + cap);
@@ -136,7 +141,7 @@ async function captureResponse(
       length += copyChunk(chunk, bytes, length);
       if (!head) {
         head = responseHead(bytes.subarray(0, length));
-        if (head) failure = rejectedHead(head, range);
+        if (head) failure = rejectedHead(head, range, method);
       }
       stopped = stopReading(head, length, cap, failure);
       if (stopped) break;
@@ -176,10 +181,11 @@ function stopReading(
 
 function rejectedHead(
   { status, headers }: NonNullable<Capture["head"]>,
-  range?: Range,
+  range: Range | undefined,
+  method: "HEAD" | "GET",
 ): Failure | undefined {
   if (!range && status >= 300 && status < 400 && headers.has("location")) {
-    return { reason: `HTTP ${status} redirect requires Chromium HEAD` };
+    return { reason: `HTTP ${status} redirect requires Chromium ${method}` };
   }
   const failed = statusFailure(status, headers.get("retry-after"));
   if (failed) return failed;
@@ -190,8 +196,7 @@ function rejectedHead(
 
 function headerFailure(headers: Headers, range?: Range): Failure | undefined {
   const allowed = headers.get("access-control-allow-origin");
-  if (allowed !== "*" && allowed !== origin)
-    return { reason: "Missing compatible Access-Control-Allow-Origin" };
+  if (allowed !== "*" && allowed !== origin) return { reason: missingOrigin };
   if (!range) return;
   const expected = `bytes 0-${range.size - 1}/${range.total}`;
   if (headers.get("content-range") !== expected || !identity(headers)) {
@@ -269,19 +274,19 @@ async function prefixRange(
   size: number,
   headers: Headers,
   deadlineMs: number,
+  method: "HEAD" | "GET",
 ): Promise<Range | Failure> {
   const total = contentLength(headers);
   if (!Number.isSafeInteger(total) || total <= size)
     return {
-      reason: `Prefix skipped: HEAD size must be greater than ${size} bytes`,
+      reason: `Prefix skipped: ${method} size must be greater than ${size} bytes`,
     };
   if (
     !identity(headers) ||
     headers.get("accept-ranges")?.toLowerCase() !== "bytes"
   ) {
     return {
-      reason:
-        "Prefix skipped: HEAD must advertise identity encoding and byte ranges",
+      reason: `Prefix skipped: ${method} must advertise identity encoding and byte ranges`,
     };
   }
   if (!(await supportedCurl(deadlineMs)))
@@ -301,16 +306,32 @@ export const probeCurl: Prober = async (
   reportPrefix,
 ) => {
   const head = await send(() => request(url, deadlineMs), requestFailure);
-  if ("failure" in head) return head.failure;
+  // A provider can allow GET to cross origins while omitting CORS on HEAD.
+  const method =
+    "failure" in head && head.failure.reason === missingOrigin ? "GET" : "HEAD";
+  const metadata =
+    method === "GET"
+      ? await send(
+          () => request(url, deadlineMs, undefined, "GET"),
+          requestFailure,
+        )
+      : head;
+  if ("failure" in metadata) {
+    const failure = metadata.failure;
+    return method === "GET"
+      ? { ...failure, reason: `GET confirmation: ${failure.reason}` }
+      : failure;
+  }
   const size = limits[kind];
   if (!size)
     return checkMetadata(
       kind,
-      head.headers.get("content-type") ?? "",
-      head.headers.get("content-length"),
+      metadata.headers.get("content-type") ?? "",
+      metadata.headers.get("content-length"),
+      method,
     );
 
-  const range = await prefixRange(size, head.headers, deadlineMs);
+  const range = await prefixRange(size, metadata.headers, deadlineMs, method);
   if ("reason" in range) return range;
   return probePrefix(url, kind, deadlineMs, range, send, reportPrefix);
 };

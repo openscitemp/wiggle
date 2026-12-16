@@ -766,10 +766,20 @@ test(
         requests.push([request.method, request.url, request.headers.range]);
         const path = request.url ?? "";
         if (path === "/timeout") return;
-        if (path !== "/no-cors")
+        if (
+          path !== "/no-cors" &&
+          (path !== "/get-only" || request.method === "GET")
+        ) {
           response.setHeader("Access-Control-Allow-Origin", "*");
+        }
         if (request.method === "HEAD") {
           replyToHead(path, response);
+          return;
+        }
+        if (!request.headers.range) {
+          response.setHeader("Content-Type", "application/octet-stream");
+          response.setHeader("Content-Length", 16 * 1024 * 1024);
+          response.flushHeaders();
           return;
         }
         replyToRange(path, response);
@@ -809,8 +819,9 @@ test(
       assert.match(failureReason(await file("/empty")), /empty representation/);
       assert.equal(
         failureReason(await file("/no-cors")),
-        "Missing compatible Access-Control-Allow-Origin",
+        "GET confirmation: Missing compatible Access-Control-Allow-Origin",
       );
+      assert.equal(await file("/get-only"), undefined);
       assert.match(
         failureReason(await file("/redirect")),
         /redirect requires Chromium HEAD/,
@@ -831,12 +842,16 @@ test(
         /Content-Range/,
       );
       assert.deepEqual(requests, [
+        ...["/file", "/no-content", "/reset-content", "/empty"].map((path) => [
+          "HEAD",
+          path,
+          undefined,
+        ]),
+        ["HEAD", "/no-cors", undefined],
+        ["GET", "/no-cors", undefined],
+        ["HEAD", "/get-only", undefined],
+        ["GET", "/get-only", undefined],
         ...[
-          "/file",
-          "/no-content",
-          "/reset-content",
-          "/empty",
-          "/no-cors",
           "/redirect",
           "/timeout",
           "/head-405",
