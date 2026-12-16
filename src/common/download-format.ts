@@ -1,4 +1,4 @@
-import type { Probe, Resource } from "../data/catalog.ts";
+import type { Probe, Resource } from "../data/catalog/index.ts";
 
 const downloadExtensions = [
     ".geojson",

@@ -3,8 +3,8 @@
     "entry": [
         "datasources/verification/collect.ts",
         "datasources.html",
-        "src/data/worker.ts",
-        "src/service-worker.ts",
+        "src/workers/data-worker.ts",
+        "src/workers/service-worker.ts",
         "src/data/sdk.ts",
     ],
     "project": ["**/*.ts", "!.worktrees/**", "!dist/**", "!coverage/**"],

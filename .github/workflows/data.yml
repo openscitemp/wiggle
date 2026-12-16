@@ -7,12 +7,13 @@ on:
             - .github/workflows/data.yml
             - .github/publish-catalog.sh
             - datasources/**
-            - src/data/catalog-schema.ts
             - src/common/download-format.ts
-            - src/data/decoders/registry.ts
-            - src/data/compression/index.ts
+            - src/common/http.ts
+            - src/common/tsconfig.json
+            - src/data/catalog/index.ts
             - package-lock.json
             - tsconfig.json
+            - tsconfig.base.json
     workflow_dispatch:
 
 permissions:

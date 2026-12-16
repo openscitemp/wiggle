@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { parseContentRange } from "../../src/common/http.ts";
 import {
     checkMetadata,
     checkPrefix,
@@ -12,13 +13,15 @@ import {
 } from "./probe.ts";
 
 const headerLimit = 64 * 1024;
-const missingOrigin = "Missing compatible Access-Control-Allow-Origin";
 const userAgent =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 type Range = { size: number; total: number };
+type MetadataRequest = { kind: "head" } | { kind: "get-headers" };
+type RequestMode = MetadataRequest | { kind: "prefix"; range: Range };
+type CurlFailure = Failure & { code?: "missing-origin" };
 type CurlResult =
-    | { failure: Failure; bytesConsumed: number }
+    | { failure: CurlFailure; bytesConsumed: number }
     | { headers: Headers; body: Buffer; bytesConsumed: number };
 let rangeLimitSupported: Promise<boolean> | undefined;
 
@@ -66,11 +69,14 @@ function parseHeaders(lines: readonly string[]): Headers {
     return headers;
 }
 
+function requestMethod(mode: RequestMode): "HEAD" | "GET" {
+    return mode.kind === "head" ? "HEAD" : "GET";
+}
+
 async function request(
     url: string,
     deadlineMs: number,
-    range?: Range,
-    method: "HEAD" | "GET" = range ? "GET" : "HEAD",
+    mode: RequestMode,
 ): Promise<CurlResult> {
     const child = spawn(
         "curl",
@@ -95,17 +101,17 @@ async function request(
             "Accept-Encoding: identity",
             "--referer",
             `${origin}/`,
-            ...(range
+            ...(mode.kind === "prefix"
                 ? [
                       "--include",
                       "--range",
-                      `0-${range.size - 1}`,
+                      `0-${mode.range.size - 1}`,
                       "--max-filesize",
-                      String(range.size),
+                      String(mode.range.size),
                   ]
-                : method === "GET"
-                  ? ["--include"]
-                  : ["--head"]),
+                : mode.kind === "head"
+                  ? ["--head"]
+                  : ["--head", "--request", "GET"]),
             "--",
             url,
         ],
@@ -123,7 +129,7 @@ async function request(
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
         diagnostic = (diagnostic + chunk).slice(0, 512);
     });
-    const result = await captureResponse(child.stdout, range, method);
+    const result = await captureResponse(child.stdout, mode);
     if (result.stopped && child.exitCode === null) child.kill();
     const outcome = await exit;
     if ("error" in outcome) throw outcome.error;
@@ -136,19 +142,18 @@ type Capture = {
     bytesConsumed: number;
     stopped: boolean;
     head: ReturnType<typeof responseHead>;
-    failure: Failure | undefined;
+    failure: CurlFailure | undefined;
 };
 
 async function captureResponse(
     chunks: AsyncIterable<unknown>,
-    range: Range | undefined,
-    method: "HEAD" | "GET",
+    mode: RequestMode,
 ): Promise<Capture> {
-    const cap = range ? range.size + 1 : 0;
+    const cap = mode.kind === "prefix" ? mode.range.size + 1 : 0;
     const bytes = Buffer.alloc(headerLimit + cap);
     let length = 0;
     let head: ReturnType<typeof responseHead>;
-    let failure: Failure | undefined;
+    let failure: CurlFailure | undefined;
     let stopped = false;
 
     try {
@@ -157,7 +162,7 @@ async function captureResponse(
 
             if (!head) {
                 head = responseHead(bytes.subarray(0, length));
-                if (head) failure = rejectedHead(head, range, method);
+                if (head) failure = rejectedHead(head, mode);
             }
 
             stopped = stopReading(head, length, cap, failure);
@@ -201,34 +206,69 @@ function stopReading(
 
 function rejectedHead(
     { status, headers }: NonNullable<Capture["head"]>,
-    range: Range | undefined,
-    method: "HEAD" | "GET",
-): Failure | undefined {
-    if (!range && status >= 300 && status < 400 && headers.has("location")) {
+    mode: RequestMode,
+): CurlFailure | undefined {
+    if (
+        mode.kind !== "prefix" &&
+        status >= 300 &&
+        status < 400 &&
+        headers.has("location")
+    ) {
         return {
-            reason: `HTTP ${status} redirect requires Chromium ${method}`,
+            reason: `HTTP ${status} redirect requires Chromium ${requestMethod(mode)}`,
         };
     }
 
     const failed = statusFailure(status, headers.get("retry-after"));
     if (failed) return failed;
-    if (range && status !== 206)
+    if (mode.kind === "prefix" && status !== 206)
         return { reason: `Range GET returned HTTP ${status}, expected 206` };
 
-    return headerFailure(headers, range);
+    return headerFailure(headers, mode);
 }
 
-function headerFailure(headers: Headers, range?: Range): Failure | undefined {
+function headerFailure(
+    headers: Headers,
+    mode: RequestMode,
+): CurlFailure | undefined {
     const allowed = headers.get("access-control-allow-origin");
-    if (allowed !== "*" && allowed !== origin) return { reason: missingOrigin };
-    if (!range) return;
-    const expected = `bytes 0-${range.size - 1}/${range.total}`;
+    if (allowed !== "*" && allowed !== origin)
+        return {
+            reason: "Missing compatible Access-Control-Allow-Origin",
+            code: "missing-origin",
+        };
 
-    if (headers.get("content-range") !== expected || !identity(headers)) {
+    return mode.kind === "prefix"
+        ? prefixHeaderFailure(headers, mode.range)
+        : undefined;
+}
+
+function prefixHeaderFailure(
+    headers: Headers,
+    range: Range,
+): Failure | undefined {
+    const expected = `bytes 0-${range.size - 1}/${range.total}`;
+    const actual = parseContentRange(headers.get("content-range"));
+
+    if (
+        actual?.first !== 0 ||
+        actual.last !== range.size - 1 ||
+        actual.total !== range.total ||
+        !identity(headers)
+    ) {
         return {
             reason: `Expected identity encoding and Content-Range ${expected}`,
         };
     }
+
+    const exposed = (headers.get("access-control-expose-headers") ?? "")
+        .split(",")
+        .some((value) =>
+            ["content-range", "*"].includes(value.trim().toLowerCase()),
+        );
+
+    if (!exposed)
+        return { reason: "Content-Range is not exposed to browser reads" };
 
     return undefined;
 }
@@ -289,8 +329,8 @@ function requestFailure(result: CurlResult): Failure | undefined {
     return "failure" in result ? result.failure : undefined;
 }
 
-function shouldConfirmGet({ reason, status }: Failure): boolean {
-    return reason === missingOrigin || status === 405 || status === 501;
+function shouldConfirmGet({ code, status }: CurlFailure): boolean {
+    return code === "missing-origin" || status === 405 || status === 501;
 }
 
 function supportedCurl(deadlineMs: number): Promise<boolean> {
@@ -349,14 +389,17 @@ export const probeCurl: Prober = async (
     send,
     reportPrefix,
 ) => {
-    let method: "HEAD" | "GET" = "HEAD";
-    let metadata = await send(() => request(url, deadlineMs), requestFailure);
+    let mode: MetadataRequest = { kind: "head" };
+    let metadata = await send(
+        () => request(url, deadlineMs, mode),
+        requestFailure,
+    );
 
     // GET can work when HEAD is unsupported or omits CORS permission.
     if ("failure" in metadata && shouldConfirmGet(metadata.failure)) {
-        method = "GET";
+        mode = { kind: "get-headers" };
         metadata = await send(
-            () => request(url, deadlineMs, undefined, "GET"),
+            () => request(url, deadlineMs, mode),
             requestFailure,
         );
 
@@ -377,7 +420,13 @@ export const probeCurl: Prober = async (
             metadata.headers.get("content-length"),
         );
 
-    const range = await prefixRange(size, metadata.headers, deadlineMs, method);
+    const range = await prefixRange(
+        size,
+        metadata.headers,
+        deadlineMs,
+        requestMethod(mode),
+    );
+
     if ("reason" in range) return range;
 
     return probePrefix(url, kind, deadlineMs, range, send, reportPrefix);
@@ -393,7 +442,7 @@ async function probePrefix(
 ) {
     const started = performance.now();
     const result = await send(
-        () => request(url, deadlineMs, range),
+        () => request(url, deadlineMs, { kind: "prefix", range }),
         requestFailure,
     );
 

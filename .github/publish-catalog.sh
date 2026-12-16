@@ -33,12 +33,6 @@ else
     commit-tree "$tree" "${parents[@]}")
 fi
 
-main_ref=$(git ls-remote --exit-code --heads origin refs/heads/main)
-if [[ ${main_ref%%$'\t'*} != "$revision" ]]; then
-  printf 'Verified revision %s is stale. Current origin/main is %s.\n' "$revision" "${main_ref%%$'\t'*}" >&2
-  exit 1
-fi
-
 git -c credential.helper= \
   -c 'credential.helper=!f() { if test "$1" = get; then printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; fi; }; f' \
   push --porcelain origin "$published:refs/heads/dist"

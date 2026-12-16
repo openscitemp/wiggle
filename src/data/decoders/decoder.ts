@@ -1,5 +1,5 @@
 import { downloadByteLimit } from "../config.ts";
-import { readBody } from "../transport.ts";
+import { readBody } from "../access/transport.ts";
 import { byteStream, type ByteSource } from "../compression/stream.ts";
 
 export type Decoder<T extends object, Source = ByteSource> = (

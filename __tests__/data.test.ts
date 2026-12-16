@@ -3,21 +3,30 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import initFieldglass from "@fieldglass/wasm/full";
-import { parseCatalog } from "./catalog.ts";
+import { parseVerifiedCatalog } from "../src/data/catalog/index.ts";
 import {
     DataError,
     datasourceQueryLimit,
     entryPageLimit,
     resourceLimit,
-} from "./protocol.ts";
-import { DataSession } from "./session.ts";
-import { parseFeatures } from "./decoders/geojson.ts";
-import { parseTable } from "./decoders/delimited.ts";
-import { coverageValue, parseCoverage } from "./decoders/coveragejson.ts";
-import { geoMetSelection } from "./geomet.ts";
-import type { AccessResult } from "./resource-access.ts";
-import { tableSeries } from "./sdk.ts";
-import { jsonBytes, readBody, readRange, request } from "./transport.ts";
+    type AccessResult,
+} from "../src/data/protocol.ts";
+import { DataSession } from "../src/data/session.ts";
+import { resourceRoutes } from "../src/data/access/routes.ts";
+import { parseTable } from "../src/data/decoders/delimited.ts";
+import { parseFeatures } from "../src/data/decoders/geojson.ts";
+import {
+    coverageValue,
+    parseCoverage,
+} from "../src/data/decoders/coveragejson.ts";
+import { geoMetSelection } from "../src/data/access/geomet.ts";
+import { tableSeries } from "../src/data/sdk.ts";
+import {
+    jsonBytes,
+    readBody,
+    readRange,
+    request,
+} from "../src/data/access/transport.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
 
 const sourceSha256 = "a".repeat(64);
@@ -75,25 +84,25 @@ const catalog = { version: 2, sourceSha256, entries: [dataset, model] };
 const signal = () => new AbortController().signal;
 
 test("preserves verified catalog metadata and rejects invalid identities and bindings", () => {
-    const result = parseCatalog(catalog);
+    const result = parseVerifiedCatalog(catalog);
     assert.deepEqual(result.summary, {
         sourceSha256,
         datasets: 1,
         models: 1,
         resources: 3,
     });
-    assert.deepEqual(result.byId.get(dataset.id), dataset);
+    assert.equal(result.byId.get(dataset.id), dataset);
     assert.throws(
-        () => parseCatalog({ ...catalog, sourceSha256: "invalid" }),
+        () => parseVerifiedCatalog({ ...catalog, sourceSha256: "invalid" }),
         /sourceSha256/u,
     );
     assert.throws(
-        () => parseCatalog({ ...catalog, entries: [dataset, dataset] }),
+        () => parseVerifiedCatalog({ ...catalog, entries: [dataset, dataset] }),
         /duplicate/u,
     );
     assert.throws(
         () =>
-            parseCatalog({
+            parseVerifiedCatalog({
                 ...catalog,
                 entries: [{ ...dataset, id: "different" }, model],
             }),
@@ -101,7 +110,7 @@ test("preserves verified catalog metadata and rejects invalid identities and bin
     );
     assert.throws(
         () =>
-            parseCatalog({
+            parseVerifiedCatalog({
                 ...catalog,
                 entries: [dataset, { ...model, inputs: [{ id: "unbound" }] }],
             }),
@@ -109,7 +118,7 @@ test("preserves verified catalog metadata and rejects invalid identities and bin
     );
     assert.throws(
         () =>
-            parseCatalog({
+            parseVerifiedCatalog({
                 ...catalog,
                 entries: [
                     dataset,
@@ -120,7 +129,7 @@ test("preserves verified catalog metadata and rejects invalid identities and bin
     );
     assert.throws(
         () =>
-            parseCatalog({
+            parseVerifiedCatalog({
                 ...catalog,
                 entries: [
                     {
@@ -188,25 +197,33 @@ test("loads metadata once and reads only the specifically selected resource or p
     );
     assert.deepEqual(visits, [catalogUrl]);
 
-    const range = await session.execute(
-        {
-            kind: "read",
-            selection: {
-                kind: "range",
-                datasetId: dataset.id,
-                resourceIndex: 1,
-                first: 3,
-                last: 5,
-            },
-        },
-        signal(),
-    );
+    const selection = { datasetId: dataset.id, resourceIndex: 1 };
+    const request = { kind: "range", first: 3, last: 5 } as const;
+    const legacyRead = {
+        kind: "read",
+        selection: { ...selection, ...request },
+    } as const;
 
+    const accessRange = async () => {
+        const result = await session.execute(
+            { kind: "access", selection, request, cache: "default" },
+            signal(),
+        );
+
+        assert(result && "cached" in result);
+
+        return result;
+    };
+
+    const range = await session.execute(legacyRead, signal());
     assert(range && "kind" in range && range.kind === "range");
     assert.deepEqual(range.bytes, Uint8Array.of(3, 4, 5));
     assert.equal(range.verificationGroup, "archive");
     assert.equal(range.sourceSha256, sourceSha256);
     assert.equal(range.url, targetUrl);
+    assert.equal((await accessRange()).cached, false);
+    assert.deepEqual(await session.execute(legacyRead, signal()), range);
+    assert.equal((await accessRange()).cached, true);
     await assert.rejects(
         session.execute(
             {
@@ -236,7 +253,29 @@ test("loads metadata once and reads only the specifically selected resource or p
 
     assert(json && "kind" in json && json.kind === "json");
     assert.deepEqual(json.value, { features: [] });
-    assert.deepEqual(visits, [catalogUrl, targetUrl, itemsUrl]);
+    assert.deepEqual(visits, [
+        catalogUrl,
+        targetUrl,
+        targetUrl,
+        targetUrl,
+        itemsUrl,
+    ]);
+});
+
+test("offers one byte-range choice when a TIFF probe aliases the file URL", () => {
+    const resource = {
+        ...dataset.resources[1],
+        probes: [{ kind: "tiff", url: targetUrl }],
+    } as const;
+
+    const ranges = resourceRoutes(resource).filter(({ supports }) =>
+        supports.includes("range"),
+    );
+
+    assert.deepEqual(
+        ranges.map(({ url, probeIndex }) => [url, probeIndex]),
+        [[targetUrl, undefined]],
+    );
 });
 
 test("searches and pages datasource summaries in catalog order", async (t) => {

@@ -1,4 +1,9 @@
-import { DataError, resourceLimit } from "./protocol.ts";
+import {
+    isJsonMediaType,
+    mediaType,
+    parseContentRange,
+} from "../../common/http.ts";
+import { DataError, resourceLimit } from "../protocol.ts";
 
 function discard(response: Response): void {
     void response.body?.cancel().catch(() => {});
@@ -162,13 +167,9 @@ export async function jsonBytes(
     limit: number,
     signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
-    const type = mediaType(response);
+    const type = mediaType(response.headers.get("content-type"));
 
-    if (
-        response.status !== 200 ||
-        type === "application/problem+json" ||
-        (type !== "application/json" && !/^[^\s/]+\/[^\s/]+\+json$/u.test(type))
-    ) {
+    if (response.status !== 200 || !isJsonMediaType(type)) {
         discard(response);
         throw new DataError(
             "unsupported-response",
@@ -179,48 +180,19 @@ export async function jsonBytes(
     return readBody(response, limit, signal);
 }
 
-function mediaType(response: Response): string {
-    const [type = ""] = (response.headers.get("content-type") ?? "").split(
-        ";",
-        1,
-    );
-
-    return type.trim().toLowerCase();
-}
-
 function validContentRange(
     response: Response,
     first: number,
     last: number,
     expectedTotal?: number,
 ): boolean {
-    const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/u.exec(
-        response.headers.get("content-range") ?? "",
-    );
-
-    if (
-        response.status !== 206 ||
-        !range ||
-        Number(range[1]) !== first ||
-        Number(range[2]) !== last
-    )
-        return false;
-
-    return validRangeTotal(range[3], last, expectedTotal);
-}
-
-function validRangeTotal(
-    raw: string | undefined,
-    last: number,
-    expectedTotal?: number,
-): boolean {
-    if (raw === "*") return expectedTotal === undefined;
-    const total = Number(raw);
+    const range = parseContentRange(response.headers.get("content-range"));
 
     return (
-        Number.isSafeInteger(total) &&
-        total > last &&
-        (expectedTotal === undefined || total === expectedTotal)
+        response.status === 206 &&
+        range?.first === first &&
+        range.last === last &&
+        (expectedTotal === undefined || range.total === expectedTotal)
     );
 }
 
@@ -235,7 +207,7 @@ function checkRangeResponse(
             "text/html",
             "application/xhtml+xml",
             "application/problem+json",
-        ].includes(mediaType(response))
+        ].includes(mediaType(response.headers.get("content-type")))
     ) {
         discard(response);
         throw new DataError(

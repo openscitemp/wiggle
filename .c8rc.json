@@ -6,12 +6,7 @@
         "datasources/verification/**/*.ts",
         "vite.config.ts"
     ],
-    "exclude": [
-        "**/*.test.ts",
-        "**/zarr-fixture.ts",
-        "**/test-support/**",
-        "**/*.d.ts"
-    ],
+    "exclude": ["**/*.d.ts"],
     "reporter": ["text", "lcov"],
     "check-coverage": true,
     "lines": 85,

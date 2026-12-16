@@ -2,78 +2,25 @@ import {
     cachedCatalog,
     cacheVerifiedCatalog,
     catalogPath,
-} from "./catalog-cache.ts";
-import { parseCatalog, type Catalog } from "./catalog.ts";
-import { indexDatasources } from "./datasource-search.ts";
+} from "./catalog/cache.ts";
 import {
     catalogLimit,
+    parseVerifiedCatalog,
+    type Catalog,
+} from "./catalog/index.ts";
+import { indexDatasources } from "./catalog/search.ts";
+import {
     DataError,
     datasourceQueryLimit,
     entryPageLimit,
-    resourceLimit,
     type Operation,
-    type ResourceRead,
-    type ResourceResult,
+    type OperationExecutor,
+    type OperationKind,
     type Result,
 } from "./protocol.ts";
 import { decodeJson } from "./decoders/json.ts";
-import { jsonBytes, readRange, request } from "./transport.ts";
-import { resolveRoute, ResourceAccess } from "./resource-access.ts";
-
-async function readResource(
-    catalog: Catalog,
-    selection: ResourceRead,
-    signal: AbortSignal,
-): Promise<ResourceResult> {
-    const { datasetId, resourceIndex, probeIndex } = selection;
-    const { resource, route } = resolveRoute(catalog, selection);
-    const provenance = {
-        datasetId,
-        resourceIndex,
-        probeIndex,
-        sourceSha256: catalog.summary.sourceSha256,
-        provider: resource.provider,
-        url: route.url,
-        verificationGroup: resource.verificationGroup,
-    };
-
-    if (selection.kind === "range") {
-        if (
-            route.kind !== "file" &&
-            route.kind !== "range" &&
-            route.kind !== "tiff"
-        ) {
-            throw new DataError(
-                "invalid-selection",
-                "Select a file or range route for a byte read.",
-            );
-        }
-
-        const { first, last } = selection;
-        const bytes = await readRange(route.url, first, last, signal);
-
-        return { ...provenance, kind: "range", first, last, bytes };
-    }
-
-    if (selection.kind !== "json" || route.kind !== "json") {
-        throw new DataError(
-            "invalid-selection",
-            "Select a declared JSON route for a JSON read.",
-        );
-    }
-
-    const response = await request(route.url, signal, { cache: "no-store" });
-    const bytes = await jsonBytes(response, resourceLimit, signal);
-
-    try {
-        return { ...provenance, kind: "json", value: decodeJson(bytes) };
-    } catch {
-        throw new DataError(
-            "unsupported-response",
-            "Provider returned malformed JSON.",
-        );
-    }
-}
+import { jsonBytes, request } from "./access/transport.ts";
+import { ResourceAccess, type ResourceReader } from "./access/index.ts";
 
 function verifiedCatalogUrl(url: string, origin: string): URL {
     const address = URL.parse(url);
@@ -98,7 +45,7 @@ function verifiedCatalogUrl(url: string, origin: string): URL {
 
 function decodeCatalog(bytes: Uint8Array): Catalog {
     try {
-        return parseCatalog(decodeJson(bytes));
+        return parseVerifiedCatalog(decodeJson(bytes));
     } catch (error) {
         throw new DataError(
             "invalid-catalog",
@@ -152,10 +99,17 @@ function pageEntries(
     return { entries, total: matches.length };
 }
 
-export class DataSession {
+type OperationHandlers = {
+    [K in OperationKind]: (
+        operation: Operation<K>,
+        signal: AbortSignal,
+    ) => Result<K> | Promise<Result<K>>;
+};
+
+export class DataSession implements OperationExecutor {
     readonly #origin: string;
     readonly #cacheMetadata: boolean;
-    readonly #resources = new ResourceAccess();
+    readonly #resources: ResourceReader = new ResourceAccess();
     #catalog?: Catalog;
     #search?: ReturnType<typeof indexDatasources>;
     #url?: string;
@@ -166,7 +120,7 @@ export class DataSession {
         this.#cacheMetadata = cacheMetadata;
     }
 
-    async #load(url: string, signal: AbortSignal): Promise<Result> {
+    async #load(url: string, signal: AbortSignal): Promise<Result<"load">> {
         const address = verifiedCatalogUrl(url, this.#origin);
         if (this.#loading)
             throw new DataError(
@@ -228,10 +182,7 @@ export class DataSession {
         }
     }
 
-    #metadata(
-        catalog: Catalog,
-        operation: Extract<Operation, { kind: "page" | "datasources" }>,
-    ) {
+    #metadata(catalog: Catalog, operation: Operation<"page" | "datasources">) {
         const { offset, limit } = operation;
         validatePage(offset, limit);
         if (operation.kind === "page")
@@ -268,41 +219,42 @@ export class DataSession {
         return this.#catalog;
     }
 
-    async execute(operation: Operation, signal: AbortSignal): Promise<Result> {
-        signal.throwIfAborted();
-        if (operation.kind === "load") return this.#load(operation.url, signal);
-        const catalog = this.#loadedCatalog();
+    readonly #handlers: OperationHandlers = {
+        load: ({ url }, signal) => this.#load(url, signal),
+        entry: ({ entryId }) => this.#loadedCatalog().byId.get(entryId),
+        datasourceFacets: () => this.#datasources(this.#loadedCatalog()).facets,
+        page: (operation) => this.#metadata(this.#loadedCatalog(), operation),
+        datasources: (operation) =>
+            this.#metadata(this.#loadedCatalog(), operation),
+        read: ({ selection }, signal) =>
+            this.#resources.readUncached(
+                this.#loadedCatalog(),
+                selection,
+                signal,
+            ),
+        access: ({ selection, request, cache }, signal) =>
+            this.#resources.read(
+                this.#loadedCatalog(),
+                selection,
+                request,
+                cache,
+                signal,
+            ),
+        clearResourceCache: () => {
+            this.#loadedCatalog();
+            this.#resources.clear();
 
-        return this.#executeLoaded(catalog, operation, signal);
-    }
+            return undefined;
+        },
+    };
 
-    #executeLoaded(
-        catalog: Catalog,
-        operation: Exclude<Operation, { kind: "load" }>,
+    async execute<K extends OperationKind>(
+        operation: Operation<K>,
         signal: AbortSignal,
-    ): Result | Promise<Result> {
-        switch (operation.kind) {
-            case "entry":
-                return catalog.byId.get(operation.entryId);
-            case "datasourceFacets":
-                return this.#datasources(catalog).facets;
-            case "page":
-            case "datasources":
-                return this.#metadata(catalog, operation);
-            case "read":
-                return readResource(catalog, operation.selection, signal);
-            case "access":
-                return this.#resources.read(
-                    catalog,
-                    operation.selection,
-                    operation.request,
-                    operation.cache,
-                    signal,
-                );
-            case "clearResourceCache":
-                this.#resources.clear();
+    ): Promise<Result<K>> {
+        signal.throwIfAborted();
+        const kind: K = operation.kind;
 
-                return;
-        }
+        return this.#handlers[kind](operation, signal);
     }
 }

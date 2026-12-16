@@ -1,35 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
+import type { DeepReadonly } from "ts-essentials";
 import {
+    declaredResourceRoutes,
     sourceCatalogSchema,
     validateCatalog,
-} from "../../src/data/catalog-schema.ts";
+    type SourceCatalog,
+} from "../../src/data/catalog/index.ts";
 import { downloadExtension } from "../../src/common/download-format.ts";
 import type { Probe } from "./probe.ts";
 
-type Resource = {
-    readonly kind: "file" | "directory" | "service";
-    readonly url: string;
-    readonly probes?: readonly Probe[];
-    readonly verificationGroup?: string;
-    readonly canonicalProbe?: Probe;
-};
-type ModelProfile = {
-    readonly bindings: Readonly<Record<string, { readonly dataset: string }>>;
-};
-export type Entry =
-    | {
-          readonly kind: "dataset";
-          readonly id: string;
-          readonly resources: readonly Resource[];
-      }
-    | {
-          readonly kind: "model";
-          readonly id: string;
-          readonly profiles: readonly ModelProfile[];
-      };
-type Catalog = { readonly version: 2; readonly entries: readonly Entry[] };
+type Catalog = DeepReadonly<SourceCatalog>;
+export type Entry = Catalog["entries"][number];
+type Resource = Extract<Entry, { kind: "dataset" }>["resources"][number];
 export type Check = Probe & { readonly datasets: ReadonlySet<string> };
 type VerificationGroup = {
     readonly probe: Probe;
@@ -38,9 +22,8 @@ type VerificationGroup = {
 };
 
 export function parseCatalog(source: string): Catalog {
-    const value: unknown = JSON.parse(source);
-    validateCatalog(sourceCatalogSchema, value);
-    const catalog = value as Catalog;
+    const catalog: unknown = JSON.parse(source);
+    validateCatalog(sourceCatalogSchema, catalog);
     const ids = new Set<string>();
 
     for (const { id } of catalog.entries) {
@@ -51,24 +34,49 @@ export function parseCatalog(source: string): Catalog {
     return catalog;
 }
 
-function resourceProbes({ kind, url, probes }: Resource): readonly Probe[] {
+function representativeProbes({
+    kind,
+    url,
+    probes,
+}: Resource): readonly Probe[] {
     if (probes?.length) return probes;
     assert(kind !== "service", `Expected explicit probes for ${url}`);
 
     return [{ kind, url }];
 }
 
+function directProbes(resource: Resource): readonly Probe[] {
+    const routes = declaredResourceRoutes(resource);
+    const primaryUrl = new URL(resource.url).href;
+    const stricterPrimary =
+        resource.kind === "file" &&
+        resource.probes?.some(
+            ({ kind, url }) =>
+                (kind === "range" || kind === "tiff") &&
+                new URL(url).href === primaryUrl,
+        );
+
+    return (stricterPrimary ? routes.slice(1) : routes).map(
+        ({ kind, url }) => ({
+            kind,
+            url,
+        }),
+    );
+}
+
 function decoderEligibleResource(resource: Resource): Resource | undefined {
-    const original = resourceProbes(resource);
+    const original = resource.verificationGroup
+        ? representativeProbes(resource)
+        : directProbes(resource);
 
     const probes = original.filter((probe) =>
         downloadExtension(resource, probe),
     );
 
     if (!probes.length) return;
+    if (probes.length === original.length) return resource;
     if (resource.kind === "file" && !downloadExtension(resource, resource))
         return { ...resource, kind: "service", probes };
-    if (probes.length === original.length) return resource;
 
     return { ...resource, probes };
 }
@@ -94,7 +102,7 @@ export function decoderEligibleEntries(
         const resources = entry.resources.map((resource) => {
             const group = resource.verificationGroup;
             if (!group || canonicals.has(group)) return resource;
-            const [canonicalProbe] = resourceProbes(resource);
+            const [canonicalProbe] = representativeProbes(resource);
             assert(canonicalProbe);
             canonicals.add(group);
 
@@ -113,7 +121,7 @@ function verificationProbes(
     resource: Resource,
     groups: ReadonlyMap<string, VerificationGroup>,
 ): readonly Probe[] {
-    if (!resource.verificationGroup) return resourceProbes(resource);
+    if (!resource.verificationGroup) return directProbes(resource);
     const group = groups.get(resource.verificationGroup);
     assert(
         group,
@@ -136,7 +144,7 @@ function canonicalGroups(catalog: Catalog) {
                 verificationGroup && !groups.has(verificationGroup),
                 `Duplicate canonical probe for verification group ${verificationGroup}`,
             );
-            const [declared] = resourceProbes(resource);
+            const [declared] = representativeProbes(resource);
             assert(
                 declared && probeKey(canonicalProbe) === probeKey(declared),
                 `Canonical probe must match the resource probe for ${entry.id} in verification group ${verificationGroup}`,
@@ -159,7 +167,7 @@ function trackMember(
 ): void {
     if (!resource.verificationGroup) return;
     const group = groups.get(resource.verificationGroup);
-    const [member] = resourceProbes(resource);
+    const [member] = representativeProbes(resource);
     assert(
         group &&
             member &&

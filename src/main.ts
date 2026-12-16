@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import { catalogPath } from "./data/catalog-cache.ts";
+import { catalogPath } from "./data/catalog/cache.ts";
 import { createDataLayer } from "./data/client.ts";
 import { mountDatasourceSelector } from "./datasource-selector.ts";
 

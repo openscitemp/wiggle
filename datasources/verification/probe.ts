@@ -1,3 +1,5 @@
+import { isJsonMediaType, mediaType } from "../../src/common/http.ts";
+
 export const origin = "https://openscitemp.github.io";
 export const timeoutMs = 20_000;
 export const limits = {
@@ -84,14 +86,13 @@ export function checkMetadata(
 ): Failure | undefined {
     if (/^0+$/u.test(contentLength ?? ""))
         return { reason: "Response reports an empty representation" };
-    const [type = ""] = contentType.split(";", 1);
-    const mediaType = type.trim().toLowerCase();
+    const type = mediaType(contentType);
 
-    if (kind === "file" && !isDataMediaType(mediaType)) {
+    if (kind === "file" && !isDataMediaType(type)) {
         return { reason: "Expected an explicit data Content-Type" };
     }
 
-    if (kind === "json" && !isJsonMediaType(mediaType)) {
+    if (kind === "json" && !isJsonMediaType(type)) {
         return { reason: "Expected a JSON Content-Type" };
     }
 
@@ -103,14 +104,6 @@ function isDataMediaType(type: string): boolean {
         /^[^\s/]+\/[^\s/]+$/u.test(type) &&
         type !== "text/html" &&
         type !== "application/xhtml+xml"
-    );
-}
-
-function isJsonMediaType(type: string): boolean {
-    return (
-        (type === "application/json" ||
-            /^[^\s/]+\/[^\s/]+\+json$/u.test(type)) &&
-        type !== "application/problem+json"
     );
 }
 

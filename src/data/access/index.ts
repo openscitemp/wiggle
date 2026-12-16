@@ -1,177 +1,40 @@
 import { LRUCache } from "lru-cache";
-import { decodeJson } from "./decoders/json.ts";
-import type { Catalog, Probe, Resource } from "./catalog.ts";
-import { parseCoverage, type Coverage } from "./decoders/coveragejson.ts";
-import {
-    parseFeatures,
-    type Bounds,
-    type Features,
-} from "./decoders/geojson.ts";
-import { parseTable, type Table } from "./decoders/delimited.ts";
+import type { Catalog, Resource } from "../catalog/index.ts";
+import { parseCoverage } from "../decoders/coveragejson.ts";
+import { parseTable } from "../decoders/delimited.ts";
+import { parseFeatures, type Features } from "../decoders/geojson.ts";
+import { decodeJson } from "../decoders/json.ts";
+import { zarrRoot } from "../../common/download-format.ts";
 import { geoMetSelection, type GeoMetQuery } from "./geomet.ts";
 import {
     DataError,
+    isIndex,
     resourceLimit,
+    type AccessPayload,
+    type AccessResult,
+    type CachePolicy,
+    type ReadRequest,
+    type ResourceRead,
+    type ResourceResult,
     type ResourceSelection,
-} from "./protocol.ts";
+} from "../protocol.ts";
 import {
     jsonBytes,
     readProperPrefix,
     readRange,
     request,
 } from "./transport.ts";
-import { zarrRoot } from "../common/download-format.ts";
-import type {
-    GridMetadata,
-    GridSelection,
-    NumericGrid,
-} from "./decoders/zarr.ts";
+import {
+    isByteRoute,
+    resolveRoute,
+    routeCapabilities,
+    type Route,
+} from "./routes.ts";
 
-export type ReadRequest =
-    | Readonly<{ kind: "range"; first: number; last: number }>
-    | Readonly<{ kind: "json" }>
-    | Readonly<{ kind: "features"; bounds?: Bounds; limit?: number }>
-    | Readonly<{ kind: "coverage"; bounds?: Bounds }>
-    | Readonly<{ kind: "grid-metadata" }>
-    | (Readonly<{ kind: "grid" }> & GridSelection)
-    | Readonly<{ kind: "table"; maxBytes?: number; maxRows?: number }>;
-export type ReadOptions = Readonly<{
-    cache?: "default" | "reload" | "none";
-    signal?: AbortSignal;
-}>;
-export type AccessPayload =
-    | Readonly<{
-          kind: "range";
-          bytes: Uint8Array<ArrayBuffer>;
-          first: number;
-          last: number;
-      }>
-    | Readonly<{ kind: "json"; value: unknown }>
-    | Readonly<{ kind: "table"; value: Table }>
-    | Readonly<{ kind: "features"; value: Features }>
-    | Readonly<{ kind: "coverage"; value: Coverage }>
-    | ScientificPayload;
-type ScientificPayload =
-    | Readonly<{ kind: "grid-metadata"; value: GridMetadata }>
-    | Readonly<{ kind: "grid"; value: NumericGrid }>;
-/** @public */
-export type ReadProvenance = Readonly<{
-    sourceSha256: string;
-    datasetId: string;
-    provider: string;
-    url: string;
-    declaredUrl: string;
-    scope: "resource" | "declared-route";
-    verificationGroup?: string | undefined;
-}>;
-export type AccessResult = Readonly<{
-    data: AccessPayload;
-    provenance: ReadProvenance;
-    cached: boolean;
-}>;
-type Route = Readonly<{ url: string; kind: Resource["kind"] | Probe["kind"] }>;
-
-function isByteRoute(kind: Route["kind"]): boolean {
-    return kind === "file" || kind === "range" || kind === "tiff";
-}
-
-function isDelimitedFile(resource: Resource, route: Route): boolean {
-    const delimited =
-        resource.formats.includes("csv") !== resource.formats.includes("tsv");
-
-    const compressed =
-        resource.formats.some((format) =>
-            ["zip", "gzip", "gz", "bzip2", "tar"].includes(format),
-        ) || /\.(?:zip|gz|bz2|xz|zst|7z)$/iu.test(new URL(route.url).pathname);
-
-    return route.kind === "file" && delimited && !compressed;
-}
-
-function routeCapabilities(
-    resource: Resource,
-    route: Route,
-): readonly ReadRequest["kind"][] {
-    if (route.kind === "json") {
-        const supported: ReadRequest["kind"][] = ["json"];
-        if (resource.formats.includes("geojson")) supported.push("features");
-        if (resource.formats.includes("coveragejson"))
-            supported.push("coverage");
-
-        return supported;
-    }
-
-    if (!isByteRoute(route.kind)) return [];
-    if (zarrRoot(resource, route)) return ["range", "grid-metadata", "grid"];
-
-    return isDelimitedFile(resource, route) ? ["range", "table"] : ["range"];
-}
-
-export function resourceRoutes(resource: Resource) {
-    const candidates: { route: Probe; probeIndex: number | undefined }[] = (
-        resource.probes ?? []
-    ).map((route, probeIndex) => ({ route, probeIndex }));
-
-    if (resource.kind === "file")
-        candidates.unshift({
-            route: { kind: resource.kind, url: resource.url },
-            probeIndex: undefined,
-        });
-    const seen = new Set<string>();
-
-    return candidates.flatMap(({ route, probeIndex }) => {
-        const key = `${route.kind} ${route.url}`;
-        const supports = routeCapabilities(resource, route);
-        if (seen.has(key) || !supports.length) return [];
-        seen.add(key);
-
-        return [{ ...route, probeIndex, supports }];
-    });
-}
-
-function isIndex(value: unknown): value is number {
-    return (
-        typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    );
-}
-
-export function resolveRoute(
-    catalog: Catalog,
-    { datasetId, resourceIndex, probeIndex }: ResourceSelection,
-) {
-    const dataset = catalog.byId.get(datasetId);
-    const resource =
-        dataset?.kind === "dataset" && isIndex(resourceIndex)
-            ? dataset.resources[resourceIndex]
-            : undefined;
-
-    if (!resource)
-        throw new DataError(
-            "invalid-selection",
-            "Select a resource from a catalog dataset.",
-        );
-    const route = selectedRoute(resource, probeIndex);
-    if (!route)
-        throw new DataError(
-            "invalid-selection",
-            "Select a declared access route for this resource.",
-        );
-
-    return { resource, route };
-}
-
-function selectedRoute(
-    resource: Resource,
-    probeIndex: number | undefined,
-): Route | undefined {
-    const explicit = isIndex(probeIndex)
-        ? resource.probes?.[probeIndex]
-        : undefined;
-
-    return probeIndex === undefined && resource.kind === "file"
-        ? resource
-        : explicit;
-}
-
+type ScientificPayload = Extract<
+    AccessPayload,
+    { kind: "grid" | "grid-metadata" }
+>;
 const cacheBudget = 8 * 1024 * 1024;
 const cacheLifetime = 5 * 60 * 1000;
 const cacheEntries = 128;
@@ -246,9 +109,6 @@ function gridWindow(variable: unknown, bounds: unknown): boolean {
     );
 }
 
-type GridRequest = Extract<ReadRequest, { kind: "grid" | "grid-metadata" }>;
-type ByteRequest = Exclude<ReadRequest, GridRequest>;
-
 function planRead(resource: Resource, route: Route, spec: ReadRequest) {
     const query: GeoMetQuery =
         spec.kind === "features" || spec.kind === "coverage"
@@ -269,6 +129,9 @@ function planRead(resource: Resource, route: Route, spec: ReadRequest) {
             : spec.kind;
 
     return {
+        resource,
+        route,
+        spec,
         query,
         table,
         key: JSON.stringify([query.url, representation, options]),
@@ -304,6 +167,9 @@ function readKeyOptions(
     return [];
 }
 
+type GridRequest = Extract<ReadRequest, { kind: "grid" | "grid-metadata" }>;
+type ByteRequest = Exclude<ReadRequest, GridRequest>;
+
 async function readGrid(
     resource: Resource,
     route: Route,
@@ -316,7 +182,7 @@ async function readGrid(
             "invalid-selection",
             "Select a declared consolidated Zarr route.",
         );
-    const { readZarr } = await import("./decoders/zarr.ts");
+    const { readZarr } = await import("../decoders/zarr.ts");
     const value = await readZarr(
         root,
         signal,
@@ -412,11 +278,7 @@ function limitedFeatures(value: unknown, limit: number | undefined): Features {
 }
 
 async function loadPayload(
-    resource: Resource,
-    route: Route,
-    spec: ReadRequest,
-    query: GeoMetQuery,
-    table: ReturnType<typeof tableLimits> | undefined,
+    { resource, route, spec, query, table }: ReturnType<typeof planRead>,
     cached: CachedContent | undefined,
     signal: AbortSignal,
 ) {
@@ -447,7 +309,23 @@ async function loadPayload(
     };
 }
 
-export class ResourceAccess {
+export interface ResourceReader {
+    read(
+        catalog: Catalog,
+        selection: ResourceSelection,
+        request: ReadRequest,
+        cache: CachePolicy,
+        signal: AbortSignal,
+    ): Promise<AccessResult>;
+    readUncached(
+        catalog: Catalog,
+        selection: ResourceRead,
+        signal: AbortSignal,
+    ): Promise<ResourceResult>;
+    clear(): void;
+}
+
+export class ResourceAccess implements ResourceReader {
     readonly #cache = new LRUCache<string, CacheEntry>({
         max: cacheEntries,
         maxSize: cacheBudget,
@@ -461,10 +339,7 @@ export class ResourceAccess {
         this.#generation++;
     }
 
-    #lookup(
-        key: string,
-        policy: NonNullable<ReadOptions["cache"]>,
-    ): CacheEntry | undefined {
+    #lookup(key: string, policy: CachePolicy): CacheEntry | undefined {
         if (policy !== "default") return undefined;
         const entry = this.#cache.peek(key);
         if (!entry || entry.expires > Date.now()) return entry;
@@ -476,7 +351,7 @@ export class ResourceAccess {
     #retain(
         key: string,
         current: CacheEntry | undefined,
-        policy: NonNullable<ReadOptions["cache"]>,
+        policy: CachePolicy,
         generation: number,
         requestId: number,
         data: AccessPayload,
@@ -506,7 +381,7 @@ export class ResourceAccess {
         catalog: Catalog,
         selection: ResourceSelection,
         spec: ReadRequest,
-        policy: NonNullable<ReadOptions["cache"]>,
+        policy: CachePolicy,
         signal: AbortSignal,
     ): Promise<AccessResult> {
         signal.throwIfAborted();
@@ -521,24 +396,20 @@ export class ResourceAccess {
 
         if (policy !== "default" && policy !== "reload" && policy !== "none")
             throw new DataError("invalid-selection", "Unknown cache policy.");
-        const { query, table, key } = planRead(resource, route, spec);
+        const plan = planRead(resource, route, spec);
         const requestId = this.#nextRequest++;
         const generation = this.#generation;
-        const current = this.#lookup(key, policy);
+        const current = this.#lookup(plan.key, policy);
 
         const { data, content } = await loadPayload(
-            resource,
-            route,
-            spec,
-            query,
-            table,
+            plan,
             current?.content,
             signal,
         );
 
         signal.throwIfAborted();
         this.#retain(
-            key,
+            plan.key,
             current,
             policy,
             generation,
@@ -546,7 +417,6 @@ export class ResourceAccess {
             data,
             content,
         );
-        const { url: target } = query;
         const cached = current !== undefined;
 
         return {
@@ -556,7 +426,7 @@ export class ResourceAccess {
                 datasetId: selection.datasetId,
                 sourceSha256: catalog.summary.sourceSha256,
                 provider: resource.provider,
-                url: target,
+                url: plan.query.url,
                 declaredUrl: route.url,
                 scope:
                     selection.probeIndex === undefined
@@ -564,6 +434,48 @@ export class ResourceAccess {
                         : "declared-route",
                 verificationGroup: resource.verificationGroup,
             },
+        };
+    }
+
+    async readUncached(
+        catalog: Catalog,
+        selection: ResourceRead,
+        signal: AbortSignal,
+    ): Promise<ResourceResult> {
+        signal.throwIfAborted();
+        const { resource, route } = resolveRoute(catalog, selection);
+
+        if (selection.kind === "range") {
+            if (!isByteRoute(route.kind)) {
+                throw new DataError(
+                    "invalid-selection",
+                    "Select a file or range route for a byte read.",
+                );
+            }
+        } else if (selection.kind !== "json" || route.kind !== "json") {
+            throw new DataError(
+                "invalid-selection",
+                "Select a declared JSON route for a JSON read.",
+            );
+        }
+
+        const plan = planRead(resource, route, selection);
+        const { data } = await loadPayload(plan, undefined, signal);
+        if (data.kind !== "range" && data.kind !== "json")
+            throw new Error(
+                "An uncached resource read returned an unexpected kind.",
+            );
+        const { datasetId, resourceIndex, probeIndex } = selection;
+
+        return {
+            ...data,
+            datasetId,
+            resourceIndex,
+            probeIndex,
+            sourceSha256: catalog.summary.sourceSha256,
+            provider: resource.provider,
+            url: route.url,
+            verificationGroup: resource.verificationGroup,
         };
     }
 }

@@ -173,9 +173,7 @@ export async function captureBrowserCoverage(
                 "Missing browser SDK coverage",
             );
             assert(
-                result.some(({ url }) =>
-                    /\/assets\/worker-(?!optional-)/u.test(url),
-                ),
+                result.some(({ url }) => /\/assets\/data-worker-/u.test(url)),
                 "Missing data worker coverage",
             );
             assert(

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { cachedCatalog, catalogPath } from "./data/catalog-cache.ts";
+import { cachedCatalog, catalogPath } from "../data/catalog/cache.ts";
 
 declare const __WIGGLE_SHELL__: {
     readonly version: string;

@@ -8,12 +8,13 @@ import {
     type Prober,
     type SendRequest,
 } from "./probe.ts";
-import { HostBudgetError } from "./host-budget-error.ts";
 import { RequestScheduler } from "./scheduler.ts";
 
 const concurrency = Math.min(12, availableParallelism() * 4);
 const progressIntervalMs = 15_000;
 const workflowBudgetMs = 20 * 60 * 1000;
+class HostBudgetError extends Error {}
+
 type Browser = { probe: Prober; close: () => Promise<void> };
 type Progress = (message: string) => void;
 type Options = {

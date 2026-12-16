@@ -1,27 +1,36 @@
 import { createDataLayer } from "./client.ts";
-import { catalogPath } from "./catalog-cache.ts";
-import type { Dataset, EntrySummary, Model, Resource } from "./catalog.ts";
+import { catalogPath } from "./catalog/cache.ts";
+import type {
+    Dataset,
+    EntrySummary,
+    Model,
+    Resource,
+} from "./catalog/index.ts";
 import type { Table } from "./decoders/delimited.ts";
-import {
-    resourceRoutes,
-    type AccessPayload,
-    type AccessResult,
-    type ReadOptions,
-    type ReadRequest,
-} from "./resource-access.ts";
+import { resourceRoutes } from "./access/routes.ts";
 import {
     DataError,
+    type AccessPayload,
+    type AccessResult,
     type DatasourceFilters,
+    type ReadOptions,
+    type ReadRequest,
     type ResourceSelection,
 } from "./protocol.ts";
 
-export * from "./client.ts";
-export { loadDownload } from "./access/download.ts";
-export { downloadDecompressors } from "./compression/index.ts";
+export { createDataLayer, type DataLayer } from "./client.ts";
 export type { Decoder } from "./decoders/decoder.ts";
 export { downloadDecoders } from "./decoders/registry.ts";
-export type { Model } from "./catalog.ts";
-export { DataError } from "./protocol.ts";
+export { loadDownload } from "./access/download.ts";
+export { downloadDecompressors } from "./compression/index.ts";
+export type {
+    CatalogEntry,
+    CatalogSummary,
+    Dataset,
+    Model,
+    Resource,
+} from "./catalog/index.ts";
+export { DataError, type ReadRequest } from "./protocol.ts";
 export type {
     Bounds,
     Feature,
@@ -38,10 +47,13 @@ export {
 export type {
     AccessPayload,
     AccessResult,
+    DatasourceFilters,
+    EntryPage,
     ReadOptions,
     ReadProvenance,
-    ReadRequest,
-} from "./resource-access.ts";
+    ResourceRead,
+    ResourceResult,
+} from "./protocol.ts";
 export type {
     GridMetadata,
     GridSelection,
@@ -49,9 +61,17 @@ export type {
     NumericGrid,
 } from "./decoders/zarr.ts";
 
-type Read<T extends ReadRequest> = Omit<AccessResult, "data"> & {
-    readonly data: Extract<AccessPayload, { kind: T["kind"] }>;
-};
+type Read<T extends ReadRequest> = AccessResult<
+    Extract<AccessPayload, { kind: T["kind"] }>
+>;
+
+function matchesRead<T extends ReadRequest>(
+    result: AccessResult,
+    request: T,
+): result is Read<T> {
+    return result.data.kind === request.kind;
+}
+
 type ReadMethod = <T extends ReadRequest>(
     request: T,
     options?: ReadOptions,
@@ -130,13 +150,24 @@ export async function openDataCatalog(catalogUrl?: URL, signal?: AbortSignal) {
                             ? "resource"
                             : "declared-route",
                     supports,
-                    read: <T extends ReadRequest>(
+                    read: async <T extends ReadRequest>(
                         request: T,
                         options?: ReadOptions,
-                    ) =>
-                        client.access(selection, request, options) as Promise<
-                            Read<T>
-                        >,
+                    ) => {
+                        const result = await client.access(
+                            selection,
+                            request,
+                            options,
+                        );
+
+                        if (!matchesRead(result, request))
+                            throw new DataError(
+                                "worker",
+                                "Datasource worker returned a different representation.",
+                            );
+
+                        return result;
+                    },
                 };
             },
         );
@@ -238,9 +269,9 @@ export async function openDataCatalog(catalogUrl?: URL, signal?: AbortSignal) {
         summary,
         search,
         get,
-        facets: client.listDatasourceFacets,
-        clearCache: client.clearResourceCache,
-        close: client.close,
+        facets: client.listDatasourceFacets.bind(client),
+        clearCache: client.clearResourceCache.bind(client),
+        close: client.close.bind(client),
     };
 }
 

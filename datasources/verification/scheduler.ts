@@ -1,5 +1,3 @@
-import type { HostBudgetError } from "./host-budget-error.ts";
-
 type Pending = {
     readyAt: number;
     priority: number;
@@ -11,7 +9,7 @@ type Host = {
     active: number;
     blockedUntil: number;
     pending: Pending[];
-    error?: HostBudgetError;
+    error?: Error;
 };
 
 function readyAttempt(host: Host, now: number) {
@@ -52,7 +50,7 @@ export class RequestScheduler {
         if (host) host.blockedUntil = Math.max(host.blockedUntil, until);
     }
 
-    closeHost(hostname: string, error: HostBudgetError): void {
+    closeHost(hostname: string, error: Error): void {
         const host = this.hosts.get(hostname);
         if (!host || host.error) return;
         host.error = error;
@@ -60,7 +58,7 @@ export class RequestScheduler {
         host.pending.length = 0;
     }
 
-    hostError(hostname: string): HostBudgetError | undefined {
+    hostError(hostname: string): Error | undefined {
         return this.hosts.get(hostname)?.error;
     }
 

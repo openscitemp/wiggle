@@ -1,7 +1,11 @@
 import MiniSearch from "minisearch";
-import type { CatalogEntry } from "./catalog.ts";
-import type { DatasourceFacets, DatasourceFilters } from "./protocol.ts";
-import { resourceRoutes, type ReadRequest } from "./resource-access.ts";
+import type { CatalogEntry } from "./index.ts";
+import type {
+    DatasourceFacets,
+    DatasourceFilters,
+    ReadRequest,
+} from "../protocol.ts";
+import { resourceRoutes } from "../access/routes.ts";
 
 function years(label: string): [number, number][] {
     const match =

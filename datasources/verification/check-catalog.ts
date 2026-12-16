@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import {
-    parseCatalog,
-    readSubjectCatalogs,
-    sourceCatalogDigest,
-} from "./catalog.ts";
+import { parseVerifiedCatalog } from "../../src/data/catalog/index.ts";
+import { readSubjectCatalogs, sourceCatalogDigest } from "./catalog.ts";
 
 const [, , path, ...extra] = process.argv;
 assert(
@@ -12,15 +9,14 @@ assert(
     "Usage: node datasources/verification/check-catalog.ts <catalog.json>",
 );
 
+const { summary } = parseVerifiedCatalog(
+    JSON.parse(await readFile(path, "utf8")),
+);
+
 const parts = await readSubjectCatalogs();
-const catalog = parseCatalog(await readFile(path, "utf8"));
 const digest = sourceCatalogDigest(parts);
 assert(
-    catalog.entries.some((entry) => entry.kind === "dataset"),
-    "Verified catalog contains no datasets",
-);
-assert(
-    "sourceSha256" in catalog && catalog.sourceSha256 === digest,
+    summary.sourceSha256 === digest,
     `Verified catalog does not match the source catalog digest ${digest}`,
 );
 console.log(

@@ -1,0 +1,9 @@
+{
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "rootDir": "..",
+        "outDir": "../../node_modules/.cache/wiggle-types/common",
+        "types": []
+    },
+    "include": ["*.ts", "../data/catalog/index.ts"]
+}

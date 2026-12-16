@@ -8,7 +8,7 @@ import { boundedStream } from "../compression/stream.ts";
 import { downloadByteLimit } from "../config.ts";
 import { downloadDecoders } from "../decoders/registry.ts";
 import { DataError } from "../protocol.ts";
-import { request } from "../transport.ts";
+import { request } from "./transport.ts";
 
 type FileExtension = Exclude<DownloadExtension, ".zarr">;
 type Container<Extension extends FileExtension> = Awaited<

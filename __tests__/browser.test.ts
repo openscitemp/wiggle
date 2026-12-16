@@ -18,8 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import type { CatalogEntry } from "./catalog.ts";
-import { captureBrowserCoverage } from "./test-support/browser-coverage.ts";
+import type { CatalogEntry } from "../src/data/catalog/index.ts";
+import { captureBrowserCoverage } from "./browser-coverage.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
 
 type CoverageWindow = typeof window & { fixtureCoverage(): Promise<void> };
@@ -380,7 +380,7 @@ test(
         const sdkMetadata = await page.evaluate(async (id) => {
             const { openDataCatalog } = (await import(
                 new URL("../data.js", document.baseURI).href
-            )) as typeof import("./sdk.ts");
+            )) as typeof import("../src/data/sdk.ts");
 
             const catalog = await openDataCatalog();
 
@@ -533,7 +533,7 @@ test(
         const read = await page.evaluate(async () => {
             const { createDataLayer } = (await import(
                 new URL("data.js", document.baseURI).href
-            )) as typeof import("./client.ts");
+            )) as typeof import("../src/data/client.ts");
 
             const data = createDataLayer(
                 new URL("catalog.json", document.baseURI),
@@ -599,7 +599,7 @@ test(
         const product = await page.evaluate(async () => {
             const { openDataCatalog, tableSeries } = (await import(
                 new URL("data.js", document.baseURI).href
-            )) as typeof import("./sdk.ts");
+            )) as typeof import("../src/data/sdk.ts");
 
             const catalog = await openDataCatalog();
 

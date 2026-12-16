@@ -1,4 +1,5 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { parseVerifiedCatalog } from "../../src/data/catalog/index.ts";
 import {
     decoderEligibleEntries,
     planVerification,
@@ -68,17 +69,15 @@ try {
     console.log(
         `Admitted ${datasetCount}/${candidateDatasets} datasets after ${result.totalSeconds.toFixed(1)} s of verification. ${result.failures.length} endpoints failed.`,
     );
-    if (!datasetCount) throw new Error("No datasets qualified for the build");
+    const output = { ...catalog, entries };
+    parseVerifiedCatalog(output);
 
     const dist = new URL("dist/", root);
     await mkdir(dist, { recursive: true });
     const temporary = new URL(`catalog.${process.pid}.tmp`, dist);
 
     try {
-        await writeFile(
-            temporary,
-            JSON.stringify({ ...catalog, entries }, null, 2) + "\n",
-        );
+        await writeFile(temporary, JSON.stringify(output, null, 2) + "\n");
         await rename(temporary, new URL("catalog.json", dist));
     } finally {
         await rm(temporary, { force: true });

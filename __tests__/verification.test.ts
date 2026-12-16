@@ -9,15 +9,17 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { parseVerifiedCatalog } from "../src/data/catalog/index.ts";
 import {
     decoderEligibleEntries,
     parseCatalog,
     planVerification,
     probeKey,
     readSubjectCatalogs,
+    sourceCatalogDigest,
     verifiedEntries,
-} from "./catalog.ts";
-import { probeCurl, responseHead } from "./curl.ts";
+} from "../datasources/verification/catalog.ts";
+import { probeCurl, responseHead } from "../datasources/verification/curl.ts";
 import {
     checkMetadata,
     checkPrefix,
@@ -29,9 +31,9 @@ import {
     type Probe,
     type Prober,
     type SendRequest,
-} from "./probe.ts";
-import { RequestScheduler } from "./scheduler.ts";
-import { verify } from "./verify.ts";
+} from "../datasources/verification/probe.ts";
+import { RequestScheduler } from "../datasources/verification/scheduler.ts";
+import { verify } from "../datasources/verification/verify.ts";
 
 const stable = {
     kind: "file",
@@ -109,6 +111,15 @@ test("loads split catalogs in file order and rejects duplicate IDs across files"
             planVerification(catalog).groups,
         ),
         [dataset, model],
+    );
+    const publication = {
+        ...catalog,
+        sourceSha256: sourceCatalogDigest(parts),
+    };
+
+    assert.throws(
+        () => parseVerifiedCatalog(publication),
+        /entries\[0\]\.name/,
     );
 
     const duplicateFile = new URL("z models.catalog.json", directory);
@@ -248,6 +259,44 @@ test("skips downloads with no decoder and verifies a supported group representat
         published.map(({ id }) => id),
         ["supported"],
     );
+});
+
+test("checks distinct primary URLs and uses a stricter probe at the same URL", () => {
+    const strict = { ...stable, kind: "tiff" } as const;
+    const catalog = parseCatalog(
+        JSON.stringify({
+            version: 2,
+            entries: [
+                {
+                    kind: "dataset",
+                    id: "example",
+                    resources: [
+                        { ...stable, probes: [strict] },
+                        { ...fallback, probes: [flaky] },
+                    ],
+                },
+            ],
+        }),
+    );
+
+    const { checks, groups } = planVerification(catalog);
+    assert.deepEqual(
+        checks.map(probeKey),
+        [strict, fallback, flaky].map(probeKey),
+    );
+    const entries = verifiedEntries(
+        catalog,
+        new Set([probeKey(strict), probeKey(flaky)]),
+        groups,
+    );
+
+    assert.deepEqual(entries, [
+        {
+            kind: "dataset",
+            id: "example",
+            resources: [{ ...stable, probes: [strict] }],
+        },
+    ]);
 });
 
 test("rejects invalid delivery groups before verification", () => {
@@ -869,6 +918,8 @@ function replyToRange(path: string, response: ServerResponse): void {
         "Content-Range",
         path === "/different-total" ? "bytes 0-15/16" : "bytes 0-15/512",
     );
+    if (path !== "/hidden-content-range")
+        response.setHeader("Access-Control-Expose-Headers", "Content-Range");
     const prefix = Buffer.alloc(16);
     prefix.write("II*\0");
     response.writeHead(206).end(prefix);
@@ -1015,6 +1066,10 @@ test(
             );
             assert.equal(await range("/partial"), undefined);
             assert.match(
+                failureReason(await range("/hidden-content-range")),
+                /not exposed to browser reads/,
+            );
+            assert.match(
                 failureReason(await range("/ignored")),
                 /expected 206/,
             );
@@ -1045,6 +1100,7 @@ test(
                 ]),
                 ...[
                     "/partial",
+                    "/hidden-content-range",
                     "/ignored",
                     "/ignored-length",
                     "/different-total",

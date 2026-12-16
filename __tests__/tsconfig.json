@@ -1,0 +1,19 @@
+{
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "outDir": "../node_modules/.cache/wiggle-types/tests",
+        "types": ["node"]
+    },
+    "include": ["*.ts"],
+    "references": [
+        {
+            "path": "../src/common"
+        },
+        {
+            "path": "../src"
+        },
+        {
+            "path": "../datasources/verification"
+        }
+    ]
+}

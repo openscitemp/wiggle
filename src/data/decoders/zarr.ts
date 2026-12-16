@@ -9,7 +9,7 @@ import {
 } from "@fieldglass/wasm/full";
 import type { Bounds } from "./geojson.ts";
 import { DataError } from "../protocol.ts";
-import { readBody, request } from "../transport.ts";
+import { readBody, request } from "../access/transport.ts";
 import type { Decoder } from "./decoder.ts";
 import { initializeFieldglass } from "./fieldglass.ts";
 import { decodeJson } from "./json.ts";

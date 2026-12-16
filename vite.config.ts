@@ -27,7 +27,7 @@ export default defineConfig({
                 index: path("index.html"),
                 datasources: path("datasources.html"),
                 data: path("src/data/sdk.ts"),
-                "service-worker": path("src/service-worker.ts"),
+                "service-worker": path("src/workers/service-worker.ts"),
             },
             output: {
                 entryFileNames: (chunk) =>

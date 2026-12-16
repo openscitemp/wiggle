@@ -1,24 +1,26 @@
 {
-  "compilerOptions": {
-    "lib": ["ES2024", "DOM"],
-    "module": "NodeNext",
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "target": "ES2024",
-    "types": ["node"],
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "noUncheckedSideEffectImports": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "allowUnreachableCode": false,
-    "allowUnusedLabels": false
-  },
-  "include": ["**/*.ts"],
-  "exclude": ["node_modules", ".worktrees", "dist", "coverage"]
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "types": ["node"],
+        "incremental": true,
+        "tsBuildInfoFile": "./node_modules/.cache/wiggle-types/tools.tsbuildinfo",
+        "composite": false,
+        "emitDeclarationOnly": false
+    },
+    "include": ["eslint.config.ts", "vite.config.ts"],
+    "references": [
+        {
+            "path": "./src/common"
+        },
+        {
+            "path": "./src"
+        },
+        {
+            "path": "./datasources/verification"
+        },
+        {
+            "path": "./__tests__"
+        }
+    ]
 }

@@ -5,10 +5,10 @@ import { gzipSync } from "node:zlib";
 import initFieldglass from "@fieldglass/wasm/full";
 import { zipSync } from "fflate";
 import { writeArrayBuffer } from "geotiff";
-import { loadDownload } from "./access/download.ts";
-import { downloadDecompressors } from "./compression/index.ts";
-import { downloadByteLimit } from "./config.ts";
-import { downloadDecoders } from "./decoders/registry.ts";
+import { loadDownload } from "../src/data/access/download.ts";
+import { downloadDecompressors } from "../src/data/compression/index.ts";
+import { downloadByteLimit } from "../src/data/config.ts";
+import { downloadDecoders } from "../src/data/decoders/registry.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
 
 test("reads JSON and JSON Lines into object containers", async () => {

@@ -1,44 +1,85 @@
-import type { CatalogEntry, CatalogSummary, EntrySummary } from "./catalog.ts";
 import type {
-    AccessResult,
-    ReadOptions,
-    ReadRequest,
-} from "./resource-access.ts";
+    CatalogEntry,
+    CatalogSummary,
+    EntrySummary,
+} from "./catalog/index.ts";
+import type { Coverage } from "./decoders/coveragejson.ts";
+import type { Table } from "./decoders/delimited.ts";
+import type { Bounds, Features } from "./decoders/geojson.ts";
+import type {
+    GridMetadata,
+    GridSelection,
+    NumericGrid,
+} from "./decoders/zarr.ts";
 
-export const catalogLimit = 32 * 1024 * 1024;
 export const resourceLimit = 1024 * 1024;
 export const requestLimit = 4;
 export const requestTimeoutMs = 15_000;
 export const entryPageLimit = 100;
 export const datasourceQueryLimit = 120;
 
+export function isIndex(value: unknown): value is number {
+    return (
+        typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    );
+}
+
+export type ReadRequest =
+    | Readonly<{ kind: "range"; first: number; last: number }>
+    | Readonly<{ kind: "json" }>
+    | Readonly<{ kind: "features"; bounds?: Bounds; limit?: number }>
+    | Readonly<{ kind: "coverage"; bounds?: Bounds }>
+    | Readonly<{ kind: "grid-metadata" }>
+    | (Readonly<{ kind: "grid" }> & GridSelection)
+    | Readonly<{ kind: "table"; maxBytes?: number; maxRows?: number }>;
+
 export type ResourceSelection = Readonly<{
     datasetId: string;
     resourceIndex: number;
     probeIndex?: number | undefined;
 }>;
-export type ResourceRead = ResourceSelection &
-    (
-        | Readonly<{ kind: "range"; first: number; last: number }>
-        | Readonly<{ kind: "json" }>
-    );
-type ReadProvenance = ResourceSelection &
+export type CachePolicy = "default" | "reload" | "none";
+export type ReadOptions = Readonly<{
+    cache?: CachePolicy;
+    signal?: AbortSignal;
+}>;
+export type AccessPayload =
+    | Readonly<{
+          kind: "range";
+          bytes: Uint8Array<ArrayBuffer>;
+          first: number;
+          last: number;
+      }>
+    | Readonly<{ kind: "json"; value: unknown }>
+    | Readonly<{ kind: "table"; value: Table }>
+    | Readonly<{ kind: "features"; value: Features }>
+    | Readonly<{ kind: "coverage"; value: Coverage }>
+    | Readonly<{ kind: "grid-metadata"; value: GridMetadata }>
+    | Readonly<{ kind: "grid"; value: NumericGrid }>;
+/** @public */
+export type ReadProvenance = Readonly<{
+    sourceSha256: string;
+    datasetId: string;
+    provider: string;
+    url: string;
+    declaredUrl: string;
+    scope: "resource" | "declared-route";
+    verificationGroup?: string | undefined;
+}>;
+export type AccessResult<Payload extends AccessPayload = AccessPayload> =
     Readonly<{
-        sourceSha256: string;
-        provider: string;
-        url: string;
-        verificationGroup?: string | undefined;
+        data: Payload;
+        provenance: ReadProvenance;
+        cached: boolean;
     }>;
-export type ResourceResult = ReadProvenance &
-    (
-        | Readonly<{
-              kind: "range";
-              bytes: Uint8Array<ArrayBuffer>;
-              first: number;
-              last: number;
-          }>
-        | Readonly<{ kind: "json"; value: unknown }>
-    );
+export type ResourceRead = ResourceSelection &
+    Extract<ReadRequest, { kind: "range" | "json" }>;
+export type ResourceResult = ResourceSelection &
+    Pick<
+        ReadProvenance,
+        "sourceSha256" | "provider" | "url" | "verificationGroup"
+    > &
+    Extract<AccessPayload, { kind: "range" | "json" }>;
 export type EntryPage = Readonly<{
     entries: readonly EntrySummary[];
     total: number;
@@ -61,26 +102,46 @@ export type DatasourceFacets = Readonly<{
         datasets: number;
     }>[];
 }>;
-export type Operation =
-    | Readonly<{ kind: "load"; url: string }>
-    | Readonly<{ kind: "entry"; entryId: string }>
-    | Readonly<{ kind: "page"; offset: number; limit: number }>
-    | Readonly<{ kind: "datasourceFacets" }>
-    | Readonly<{
-          kind: "datasources";
-          query: string;
-          offset: number;
-          limit: number;
-          filters?: DatasourceFilters | undefined;
-      }>
-    | Readonly<{
-          kind: "access";
-          selection: ResourceSelection;
-          request: ReadRequest;
-          cache: NonNullable<ReadOptions["cache"]>;
-      }>
-    | Readonly<{ kind: "clearResourceCache" }>
-    | Readonly<{ kind: "read"; selection: ResourceRead }>;
+type Operations = {
+    load: [input: { url: string }, output: CatalogSummary];
+    entry: [input: { entryId: string }, output: CatalogEntry | undefined];
+    page: [input: { offset: number; limit: number }, output: EntryPage];
+    datasourceFacets: [input: Record<never, never>, output: DatasourceFacets];
+    datasources: [
+        input: {
+            query: string;
+            offset: number;
+            limit: number;
+            filters?: DatasourceFilters | undefined;
+        },
+        output: EntryPage,
+    ];
+    access: [
+        input: {
+            selection: ResourceSelection;
+            request: ReadRequest;
+            cache: CachePolicy;
+        },
+        output: AccessResult,
+    ];
+    read: [input: { selection: ResourceRead }, output: ResourceResult];
+    clearResourceCache: [input: Record<never, never>, output: undefined];
+};
+export type OperationKind = keyof Operations;
+type OperationByKind = {
+    [K in OperationKind]: Readonly<{ kind: K } & Operations[K][0]>;
+};
+export type Operation<K extends OperationKind = OperationKind> =
+    OperationByKind[K];
+export type Result<K extends OperationKind = OperationKind> = Operations[K][1];
+
+export interface OperationExecutor {
+    execute<K extends OperationKind>(
+        operation: Operation<K>,
+        signal: AbortSignal,
+    ): Promise<Result<K>>;
+}
+
 export type Command = Readonly<{ id: number }> &
     (Operation | Readonly<{ kind: "cancel" }>);
 export type ErrorCode =
@@ -94,19 +155,21 @@ export type ErrorCode =
     | "byte-limit"
     | "capacity"
     | "worker";
-export type Result =
-    | CatalogSummary
-    | CatalogEntry
-    | EntryPage
-    | DatasourceFacets
-    | ResourceResult
-    | AccessResult
-    | undefined;
-export type Reply = Readonly<{ id: number }> &
+export type Reply<K extends OperationKind = OperationKind> = Readonly<{
+    id: number;
+    kind: K;
+}> &
     (
-        | Readonly<{ ok: true; value: Result }>
+        | Readonly<{ ok: true; value: Result<K> }>
         | Readonly<{ ok: false; code: ErrorCode; message: string }>
     );
+
+export function replyMatches<K extends OperationKind>(
+    reply: Reply,
+    kind: K,
+): reply is Reply<K> {
+    return reply.kind === kind;
+}
 
 export class DataError extends Error {
     readonly code: ErrorCode;

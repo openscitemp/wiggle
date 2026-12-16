@@ -1,10 +1,9 @@
-import type {
-    createDataLayer,
-    Dataset,
-    DatasourceFilters,
-    Resource,
-} from "./data/client.ts";
-import { datasourceQueryLimit } from "./data/protocol.ts";
+import type { Dataset, Resource } from "./data/catalog/index.ts";
+import type { DataLayer } from "./data/client.ts";
+import {
+    datasourceQueryLimit,
+    type DatasourceFilters,
+} from "./data/protocol.ts";
 
 type Field = readonly [label: string, value: string | Node];
 const numbers = new Intl.NumberFormat();
@@ -74,9 +73,7 @@ function message(error: unknown, fallback: string): string {
     return error instanceof Error ? error.message : fallback;
 }
 
-export async function mountDatasourceSelector(
-    data: ReturnType<typeof createDataLayer>,
-): Promise<void> {
+export async function mountDatasourceSelector(data: DataLayer): Promise<void> {
     const controls = element("datasource-controls");
     const search = element<HTMLFormElement>("datasource-search");
     const input = element<HTMLInputElement>("datasource-query");
