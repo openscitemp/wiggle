@@ -26,13 +26,11 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin refs/heads/dist
           catalog_commit=$(git rev-parse FETCH_HEAD)
-          source_trailer=$(git show -s --format=%B "$catalog_commit" | git interpret-trailers --parse | \
-            awk 'tolower($1) == "source-revision:" { print "Source-Revision:" substr($0, index($0, ":") + 1) }')
-          if [[ ! "$source_trailer" =~ ^Source-Revision:\ ([0-9a-f]{64})$ ]]; then
+          revision=$(git show -s --format='%(trailers:key=Source-Revision,valueonly,unfold)' "$catalog_commit")
+          if [[ ! "$revision" =~ ^[0-9a-f]{64}$ ]]; then
             echo '::error::The dist commit must have exactly one full Source-Revision trailer.'
             exit 1
           fi
-          revision=${BASH_REMATCH[1]}
           comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$revision...$GITHUB_SHA?per_page=1" --jq '[.status, .merge_base_commit.sha] | @tsv')
           if [[ "$comparison" != "ahead"$'\t'"$revision" && "$comparison" != "identical"$'\t'"$revision" ]]; then
             echo '::error::The catalog source revision must be an ancestor of the requested release revision or the same commit.'
@@ -41,7 +39,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$revision" "$GITHUB_SHA"
           # Keep these paths aligned with Data Verification's push filters.
           if ! git diff --quiet "$revision" "$GITHUB_SHA" -- \
-            .github/workflows/data.yml .github/publish-catalog.sh datasources/ package-lock.json tsconfig.json; then
+            .github/workflows/data.yml .github/publish-catalog.sh datasources/ src/data/catalog-schema.ts package-lock.json tsconfig.json; then
             echo '::error::Data Verification inputs changed. Publish a new verified catalog before deploying.'
             exit 1
           fi
@@ -66,11 +64,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: npm ci --ignore-scripts
       - name: Validate the dist catalog against the requested revision
         run: |
           node datasources/verification/check-catalog.ts "$RUNNER_TEMP/catalog.json"
           cp "$RUNNER_TEMP/catalog.json" catalog.json
-      - run: npm ci --ignore-scripts
       - run: npm test
       - run: cp catalog.json dist/catalog.json
       - uses: actions/upload-pages-artifact@v5

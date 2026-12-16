@@ -30,7 +30,10 @@
   },
   "dependencies": {
     "@fieldglass/wasm": "^0.6.2",
-    "minisearch": "7.2.0"
+    "csv-parse": "^7.0.3",
+    "lru-cache": "^11.6.0",
+    "minisearch": "7.2.0",
+    "valibot": "^1.6.0"
   },
   "version": "2.0.0"
 }

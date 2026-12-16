@@ -1,3 +1,4 @@
+import { CsvError, parse } from "csv-parse/browser/esm/sync";
 import { DataError } from "./protocol.ts";
 
 export type Table = Readonly<{
@@ -50,58 +51,39 @@ function tableRecords(
   complete: boolean,
   delimiter: "," | "\t",
   limit: number,
-) {
+): string[][] {
   const records: string[][] = [];
-  let fields: string[] = [];
-  let field = "";
-  let state: "start" | "plain" | "quoted" | "closed" = "start";
-  function endField() {
-    fields.push(field);
-    field = "";
-    state = "start";
+  const previewFull = new Error("Table preview is full.");
+  try {
+    parse(text, {
+      delimiter,
+      record_delimiter: ["\r\n", "\n", "\r"],
+      relax_column_count: true,
+      raw: true,
+      on_record(value: unknown) {
+        const { record, raw } = value as { record: string[]; raw: string };
+        if (
+          (complete || /[\r\n]$/u.test(raw)) &&
+          (record.length !== 1 || record[0] !== "")
+        ) {
+          records.push(record);
+          if (records.length > limit + 1) throw previewFull;
+        }
+        return null;
+      },
+    });
+  } catch (error) {
+    if (error !== previewFull) checkTableError(error, complete);
   }
-  function endRecord() {
-    endField();
-    if (fields.length !== 1 || fields[0] !== "") records.push(fields);
-    fields = [];
+  return records;
+}
+
+function checkTableError(error: unknown, complete: boolean): void {
+  if (error instanceof CsvError && error.code === "CSV_QUOTE_NOT_CLOSED") {
+    if (complete) invalid("The delimited table ends inside a quoted field.");
+    return;
   }
-  let consumed = 0;
-  function quoted(character: string, next: string) {
-    if (character !== '"') field += character;
-    else if (next === '"') {
-      field += '"';
-      consumed++;
-    } else state = "closed";
-  }
-  function separator(character: string, next: string): boolean {
-    if (character === delimiter) endField();
-    else if (character === "\r" || character === "\n") {
-      endRecord();
-      if (character === "\r" && next === "\n") consumed++;
-    } else return false;
-    return true;
-  }
-  function readCharacter(character: string, next: string) {
-    if (state === "quoted") quoted(character, next);
-    else if (separator(character, next)) return;
-    else if (character === '"' && state === "start") state = "quoted";
-    else {
-      if (state === "closed" || character === '"')
-        invalid("Invalid quoting in the delimited table.");
-      state = "plain";
-      field += character;
-    }
-  }
-  for (; consumed < text.length && records.length <= limit + 1; consumed++) {
-    readCharacter(text.charAt(consumed), text.charAt(consumed + 1));
-  }
-  function finishRecord() {
-    if (state === "quoted")
-      invalid("The delimited table ends inside a quoted field.");
-    if (state !== "start" || fields.length) endRecord();
-  }
-  if (complete && consumed === text.length) finishRecord();
-  return { records, consumed };
+  invalid("Invalid quoting in the delimited table.");
 }
 
 export function parseTable(
@@ -118,8 +100,11 @@ export function parseTable(
   } catch {
     return invalid("The delimited table is not UTF-8 text.");
   }
-  const { records, consumed } = tableRecords(text, complete, delimiter, limit);
-  return tablePreview(records, limit, !complete || consumed < text.length);
+  return tablePreview(
+    tableRecords(text, complete, delimiter, limit),
+    limit,
+    !complete,
+  );
 }
 
 function tablePreview(

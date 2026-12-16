@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
-import { limits, type Probe } from "./probe.ts";
+import {
+  sourceCatalogSchema,
+  validateCatalog,
+} from "../../src/data/catalog-schema.ts";
+import type { Probe } from "./probe.ts";
 
 type Resource = {
   readonly kind: "file" | "directory" | "service";
@@ -32,118 +36,16 @@ type VerificationGroup = {
   members: number;
 };
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  assert(
-    value && typeof value === "object" && !Array.isArray(value),
-    `Expected an object at ${path}`,
-  );
-  return value as Record<string, unknown>;
-}
-
-function publicUrl(value: unknown, path: string): void {
-  const url = typeof value === "string" ? URL.parse(value) : null;
-  assert(
-    url?.protocol === "https:" && !url.username && !url.password,
-    `Expected anonymous HTTPS at ${path}`,
-  );
-}
-
-function validateProbe(value: unknown, path: string): void {
-  const { kind, url } = record(value, path);
-  assert(
-    typeof kind === "string" && Object.hasOwn(limits, kind),
-    `Unknown probe kind at ${path}`,
-  );
-  publicUrl(url, path);
-}
-
-function validateProfiles(profiles: unknown, id: string): void {
-  assert(Array.isArray(profiles), `Expected model profiles for ${id}`);
-  for (const profile of profiles) {
-    const bindings = record(record(profile, id).bindings, `${id}.bindings`);
-    for (const binding of Object.values(bindings)) {
-      const { dataset } = record(binding, `${id}.binding`);
-      assert(
-        typeof dataset === "string" && dataset,
-        `Missing dataset binding for ${id}`,
-      );
-    }
-  }
-}
-
-function validateResource(value: unknown, id: string): void {
-  const { kind, url, probes, verificationGroup, canonicalProbe } = record(
-    value,
-    `${id}.resource`,
-  );
-  assert(
-    kind === "file" || kind === "directory" || kind === "service",
-    `Unknown resource kind for ${id}`,
-  );
-  publicUrl(url, `${id}.resource`);
-  assert(
-    probes === undefined || Array.isArray(probes),
-    `Invalid probes for ${id}`,
-  );
-  if (kind === "service")
-    assert(probes?.length, `Expected explicit service probes for ${id}`);
-  const checks = probes ?? [];
-  for (const probe of checks) validateProbe(probe, `${id}.probe`);
-  validateGroup(verificationGroup, canonicalProbe, checks.length, id);
-}
-
-function validateGroup(
-  group: unknown,
-  canonicalProbe: unknown,
-  probes: number,
-  id: string,
-): void {
-  if (group !== undefined) {
-    assert(
-      typeof group === "string" && group && group === group.trim(),
-      `Invalid verificationGroup for ${id}`,
-    );
-    assert(probes <= 1, `Expected one probe for grouped resource in ${id}`);
-  }
-  if (canonicalProbe !== undefined) {
-    assert(group, `canonicalProbe requires a verificationGroup for ${id}`);
-    validateProbe(canonicalProbe, `${id}.canonicalProbe`);
-  }
-}
-
-function validateEntries(entries: readonly unknown[]): void {
-  const ids = new Set<string>();
-  for (const [index, value] of entries.entries()) {
-    const entry = record(value, `entries[${index}]`);
-    const { id } = entry;
-    assert(
-      typeof id === "string" && id.trim() && !ids.has(id),
-      `Missing or duplicate entry ID at entries[${index}]`,
-    );
-    ids.add(id);
-    if (entry.kind === "model") {
-      validateProfiles(entry.profiles, id);
-      continue;
-    }
-
-    assert(
-      entry.kind === "dataset" &&
-        Array.isArray(entry.resources) &&
-        entry.resources.length,
-      `Expected dataset resources for ${id}`,
-    );
-    for (const resource of entry.resources) validateResource(resource, id);
-  }
-}
-
 export function parseCatalog(source: string): Catalog {
-  const catalog = record(JSON.parse(source), "catalog");
-  assert(
-    catalog.version === 2 && Array.isArray(catalog.entries),
-    "Expected a version 2 catalog with entries",
-  );
-  validateEntries(catalog.entries);
-  return catalog as unknown as Catalog;
+  const value: unknown = JSON.parse(source);
+  validateCatalog(sourceCatalogSchema, value);
+  const catalog = value as Catalog;
+  const ids = new Set<string>();
+  for (const { id } of catalog.entries) {
+    assert(!ids.has(id), `Duplicate entry ID ${id}`);
+    ids.add(id);
+  }
+  return catalog;
 }
 
 function resourceProbes({ kind, url, probes }: Resource): readonly Probe[] {

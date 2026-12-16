@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { availableParallelism, tmpdir } from "node:os";
@@ -65,10 +65,11 @@ function simulate(
     );
 }
 
-test("loads split catalogs in file order and rejects duplicate IDs across files", async (t) => {
-  const path = await mkdtemp(join(tmpdir(), "wiggle-catalog-"));
-  t.after(() => rm(path, { recursive: true, force: true }));
-  const directory = pathToFileURL(path + sep);
+test("loads split catalogs in file order and rejects duplicate IDs across files", async () => {
+  await using temporary = await mkdtempDisposable(
+    join(tmpdir(), "wiggle-catalog-"),
+  );
+  const directory = pathToFileURL(temporary.path + sep);
   const dataset = { kind: "dataset", id: "dataset", resources: [stable] };
   const model = {
     kind: "model",
@@ -728,8 +729,9 @@ test(
   "curl uses HEAD first and limits Range GET to eligible prefixes",
   { timeout: 8_000 },
   async (t) => {
-    const directory = await mkdtemp(join(tmpdir(), "wiggle-curl-"));
-    t.after(() => rm(directory, { recursive: true, force: true }));
+    const temporary = await mkdtempDisposable(join(tmpdir(), "wiggle-curl-"));
+    t.after(() => temporary.remove());
+    const directory = temporary.path;
     const cert = join(directory, "certificate.pem");
     const key = join(directory, "key.pem");
     execFileSync(

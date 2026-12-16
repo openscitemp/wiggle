@@ -1,3 +1,4 @@
+import { LRUCache } from "lru-cache";
 import type { Catalog, Probe, Resource } from "./catalog.ts";
 import { parseCoverage, type Coverage } from "./coverage.ts";
 import {
@@ -160,7 +161,6 @@ const cacheEntries = 128;
 type CachedContent = Uint8Array<ArrayBuffer> | ScientificPayload;
 type CacheEntry = Readonly<{
   content: CachedContent;
-  size: number;
   expires: number;
   requestId: number;
 }>;
@@ -410,21 +410,17 @@ async function loadPayload(
 }
 
 export class ResourceAccess {
-  readonly #cache = new Map<string, CacheEntry>();
-  #size = 0;
+  readonly #cache = new LRUCache<string, CacheEntry>({
+    max: cacheEntries,
+    maxSize: cacheBudget,
+    sizeCalculation: ({ content }) => retainedSize(content),
+  });
   #generation = 0;
   #nextRequest = 0;
 
   clear(): void {
     this.#cache.clear();
-    this.#size = 0;
     this.#generation++;
-  }
-
-  #remove(key: string): void {
-    const entry = this.#cache.get(key);
-    if (entry) this.#size -= entry.size;
-    this.#cache.delete(key);
   }
 
   #lookup(
@@ -432,9 +428,9 @@ export class ResourceAccess {
     policy: NonNullable<ReadOptions["cache"]>,
   ): CacheEntry | undefined {
     if (policy !== "default") return undefined;
-    const entry = this.#cache.get(key);
+    const entry = this.#cache.peek(key);
     if (!entry || entry.expires > Date.now()) return entry;
-    this.#remove(key);
+    this.#cache.delete(key);
     return undefined;
   }
 
@@ -448,36 +444,21 @@ export class ResourceAccess {
     contents: CachedContent,
   ): void {
     if (current) {
-      if (this.#cache.get(key) === current) {
-        this.#cache.delete(key);
-        this.#cache.set(key, current);
-      }
+      if (this.#cache.peek(key) === current) this.#cache.get(key);
       return;
     }
     if (
       policy === "none" ||
       generation !== this.#generation ||
-      (this.#cache.get(key)?.requestId ?? -1) >= requestId
+      (this.#cache.peek(key)?.requestId ?? -1) >= requestId
     )
       return;
-    this.#remove(key);
-    const size = retainedSize(contents);
     const content = retainableContent(data, contents);
     this.#cache.set(key, {
       content,
-      size,
       expires: Date.now() + cacheLifetime,
       requestId,
     });
-    this.#size += size;
-    this.#evict();
-  }
-
-  #evict(): void {
-    for (const key of this.#cache.keys()) {
-      if (this.#size <= cacheBudget && this.#cache.size <= cacheEntries) break;
-      this.#remove(key);
-    }
   }
 
   async read(
