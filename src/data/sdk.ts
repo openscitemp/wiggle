@@ -1,7 +1,7 @@
 import { createDataLayer } from "./client.ts";
 import { catalogPath } from "./catalog-cache.ts";
 import type { Dataset, EntrySummary, Model, Resource } from "./catalog.ts";
-import type { Table } from "./formats.ts";
+import type { Table } from "./decoders/delimited.ts";
 import {
     resourceRoutes,
     type AccessPayload,
@@ -16,15 +16,25 @@ import {
 } from "./protocol.ts";
 
 export * from "./client.ts";
+export { loadDownload } from "./access/download.ts";
+export { downloadDecompressors } from "./compression/index.ts";
+export type { Decoder } from "./decoders/decoder.ts";
+export { downloadDecoders } from "./decoders/registry.ts";
 export type { Model } from "./catalog.ts";
 export { DataError } from "./protocol.ts";
-export type { Bounds, Feature, Features, Geometry, Table } from "./formats.ts";
+export type {
+    Bounds,
+    Feature,
+    Features,
+    Geometry,
+} from "./decoders/geojson.ts";
+export type { Table } from "./decoders/delimited.ts";
 export {
     coverageValue,
     type Coverage,
     type CoverageAxis,
     type CoverageRange,
-} from "./coverage.ts";
+} from "./decoders/coveragejson.ts";
 export type {
     AccessPayload,
     AccessResult,
@@ -37,7 +47,7 @@ export type {
     GridSelection,
     GridVariable,
     NumericGrid,
-} from "./zarr.ts";
+} from "./decoders/zarr.ts";
 
 type Read<T extends ReadRequest> = Omit<AccessResult, "data"> & {
     readonly data: Extract<AccessPayload, { kind: T["kind"] }>;

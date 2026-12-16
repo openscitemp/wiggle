@@ -1,4 +1,4 @@
-import initFieldglass, {
+import {
     openStore,
     type ChunkRef,
     type Georef,
@@ -7,9 +7,12 @@ import initFieldglass, {
     type WindowPlan,
     type WindowRequest,
 } from "@fieldglass/wasm/full";
-import type { Bounds } from "./formats.ts";
-import { DataError } from "./protocol.ts";
-import { decodeJson, readBody, request } from "./transport.ts";
+import type { Bounds } from "./geojson.ts";
+import { DataError } from "../protocol.ts";
+import { readBody, request } from "../transport.ts";
+import type { Decoder } from "./decoder.ts";
+import { initializeFieldglass } from "./fieldglass.ts";
+import { decodeJson } from "./json.ts";
 
 export type GridSelection = Readonly<{
     variable: string;
@@ -55,7 +58,6 @@ const chunkLimit = 2 * 1024 * 1024;
 const objectLimit = 32;
 const cellLimit = 65_536;
 const planningLimit = 16_384;
-let wasm: ReturnType<typeof initFieldglass> | undefined;
 
 function unsupported(message: string): never {
     throw new DataError("unsupported-response", message);
@@ -752,10 +754,7 @@ export async function readZarr(
 ): Promise<GridMetadata | NumericGrid> {
     const objects = new WindowObjects(root, signal);
     const layouts = await objects.metadata();
-    await (wasm ??= initFieldglass().catch((error) => {
-        wasm = undefined;
-        throw error;
-    }));
+    await initializeFieldglass();
     signal.throwIfAborted();
 
     try {
@@ -774,3 +773,13 @@ export async function readZarr(
         );
     }
 }
+
+export const decode: Decoder<Handle, Parameters<typeof openStore>[0]> = async (
+    objects,
+    signal,
+) => {
+    await initializeFieldglass();
+    signal?.throwIfAborted();
+
+    return openStore(objects);
+};

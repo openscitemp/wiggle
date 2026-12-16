@@ -1,5 +1,6 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import {
+    decoderEligibleEntries,
     planVerification,
     probeKey,
     readSubjectCatalogs,
@@ -20,7 +21,9 @@ try {
     const catalog = {
         version: 2 as const,
         sourceSha256,
-        entries: parts.flatMap((part) => part.catalog.entries),
+        entries: decoderEligibleEntries(
+            parts.flatMap((part) => part.catalog.entries),
+        ),
     };
 
     const { checks, groups, directCheckCount } = planVerification(catalog);

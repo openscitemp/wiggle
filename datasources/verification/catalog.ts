@@ -5,6 +5,7 @@ import {
     sourceCatalogSchema,
     validateCatalog,
 } from "../../src/data/catalog-schema.ts";
+import { downloadExtension } from "../../src/common/download-format.ts";
 import type { Probe } from "./probe.ts";
 
 type Resource = {
@@ -55,6 +56,53 @@ function resourceProbes({ kind, url, probes }: Resource): readonly Probe[] {
     assert(kind !== "service", `Expected explicit probes for ${url}`);
 
     return [{ kind, url }];
+}
+
+function decoderEligibleResource(resource: Resource): Resource | undefined {
+    const original = resourceProbes(resource);
+
+    const probes = original.filter((probe) =>
+        downloadExtension(resource, probe),
+    );
+
+    if (!probes.length) return;
+    if (resource.kind === "file" && !downloadExtension(resource, resource))
+        return { ...resource, kind: "service", probes };
+    if (probes.length === original.length) return resource;
+
+    return { ...resource, probes };
+}
+
+export function decoderEligibleEntries(
+    entries: readonly Entry[],
+): readonly Entry[] {
+    const eligible = entries.flatMap((entry): Entry[] => {
+        if (entry.kind === "model") return [entry];
+        const resources = entry.resources
+            .map(decoderEligibleResource)
+            .filter((resource) => resource !== undefined);
+
+        return resources.length ? [{ ...entry, resources }] : [];
+    });
+
+    const canonicals = new Set(
+        canonicalGroups({ version: 2, entries: eligible }).keys(),
+    );
+
+    return eligible.map((entry) => {
+        if (entry.kind === "model") return entry;
+        const resources = entry.resources.map((resource) => {
+            const group = resource.verificationGroup;
+            if (!group || canonicals.has(group)) return resource;
+            const [canonicalProbe] = resourceProbes(resource);
+            assert(canonicalProbe);
+            canonicals.add(group);
+
+            return { ...resource, canonicalProbe };
+        });
+
+        return { ...entry, resources };
+    });
 }
 
 export function probeKey({ kind, url }: Probe): string {

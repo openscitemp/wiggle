@@ -179,10 +179,6 @@ export async function jsonBytes(
     return readBody(response, limit, signal);
 }
 
-export function decodeJson(bytes: Uint8Array): unknown {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-}
-
 function mediaType(response: Response): string {
     const [type = ""] = (response.headers.get("content-type") ?? "").split(
         ";",

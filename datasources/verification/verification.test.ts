@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
+    decoderEligibleEntries,
     parseCatalog,
     planVerification,
     probeKey,
@@ -180,6 +181,72 @@ test("plans one canonical probe for delivery resources split across catalogs", (
             groups,
         ),
         [{ kind: "dataset", id: "member", resources: [fallback] }],
+    );
+});
+
+test("skips downloads with no decoder and verifies a supported group representative", () => {
+    const archive = {
+        kind: "file",
+        url: "https://archive.example.test/ocean.7z",
+    };
+
+    const sample = {
+        kind: "file",
+        url: "https://archive.example.test/ocean.nc.gz",
+    };
+
+    const sibling = {
+        kind: "file",
+        url: "https://archive.example.test/ocean-2.nc.gz",
+    };
+
+    const verificationGroup = "ocean";
+    const input = parseCatalog(
+        JSON.stringify({
+            version: 2,
+            entries: [
+                {
+                    kind: "dataset",
+                    id: "unsupported",
+                    resources: [
+                        {
+                            ...archive,
+                            verificationGroup,
+                            canonicalProbe: archive,
+                        },
+                    ],
+                },
+                {
+                    kind: "dataset",
+                    id: "supported",
+                    resources: [
+                        { ...sample, verificationGroup },
+                        { ...sibling, verificationGroup },
+                        archive,
+                    ],
+                },
+            ],
+        }),
+    );
+
+    const catalog = {
+        ...input,
+        entries: decoderEligibleEntries(input.entries),
+    };
+
+    const { checks, groups } = planVerification(catalog);
+    assert.deepEqual(checks, [{ ...sample, datasets: new Set(["supported"]) }]);
+    assert.equal(groups.get(verificationGroup)?.members, 2);
+    const published = verifiedEntries(
+        catalog,
+        new Set([probeKey(checks[0]!)]),
+        groups,
+    );
+
+    assert.deepEqual(published, catalog.entries);
+    assert.deepEqual(
+        published.map(({ id }) => id),
+        ["supported"],
     );
 });
 

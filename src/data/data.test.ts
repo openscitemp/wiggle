@@ -11,8 +11,9 @@ import {
     resourceLimit,
 } from "./protocol.ts";
 import { DataSession } from "./session.ts";
-import { parseFeatures, parseTable } from "./formats.ts";
-import { coverageValue, parseCoverage } from "./coverage.ts";
+import { parseFeatures } from "./decoders/geojson.ts";
+import { parseTable } from "./decoders/delimited.ts";
+import { coverageValue, parseCoverage } from "./decoders/coveragejson.ts";
 import { geoMetSelection } from "./geomet.ts";
 import type { AccessResult } from "./resource-access.ts";
 import { tableSeries } from "./sdk.ts";

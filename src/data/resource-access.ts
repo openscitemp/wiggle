@@ -1,13 +1,13 @@
 import { LRUCache } from "lru-cache";
+import { decodeJson } from "./decoders/json.ts";
 import type { Catalog, Probe, Resource } from "./catalog.ts";
-import { parseCoverage, type Coverage } from "./coverage.ts";
+import { parseCoverage, type Coverage } from "./decoders/coveragejson.ts";
 import {
     parseFeatures,
-    parseTable,
     type Bounds,
     type Features,
-    type Table,
-} from "./formats.ts";
+} from "./decoders/geojson.ts";
+import { parseTable, type Table } from "./decoders/delimited.ts";
 import { geoMetSelection, type GeoMetQuery } from "./geomet.ts";
 import {
     DataError,
@@ -15,14 +15,17 @@ import {
     type ResourceSelection,
 } from "./protocol.ts";
 import {
-    decodeJson,
     jsonBytes,
     readProperPrefix,
     readRange,
     request,
 } from "./transport.ts";
-import { zarrRoot } from "./zarr-route.ts";
-import type { GridMetadata, GridSelection, NumericGrid } from "./zarr.ts";
+import { zarrRoot } from "../common/download-format.ts";
+import type {
+    GridMetadata,
+    GridSelection,
+    NumericGrid,
+} from "./decoders/zarr.ts";
 
 export type ReadRequest =
     | Readonly<{ kind: "range"; first: number; last: number }>
@@ -313,7 +316,7 @@ async function readGrid(
             "invalid-selection",
             "Select a declared consolidated Zarr route.",
         );
-    const { readZarr } = await import("./zarr.ts");
+    const { readZarr } = await import("./decoders/zarr.ts");
     const value = await readZarr(
         root,
         signal,

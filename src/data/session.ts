@@ -16,7 +16,8 @@ import {
     type ResourceResult,
     type Result,
 } from "./protocol.ts";
-import { decodeJson, jsonBytes, readRange, request } from "./transport.ts";
+import { decodeJson } from "./decoders/json.ts";
+import { jsonBytes, readRange, request } from "./transport.ts";
 import { resolveRoute, ResourceAccess } from "./resource-access.ts";
 
 async function readResource(

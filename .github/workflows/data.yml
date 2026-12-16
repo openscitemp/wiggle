@@ -8,6 +8,9 @@ on:
             - .github/publish-catalog.sh
             - datasources/**
             - src/data/catalog-schema.ts
+            - src/common/download-format.ts
+            - src/data/decoders/registry.ts
+            - src/data/compression/index.ts
             - package-lock.json
             - tsconfig.json
     workflow_dispatch:

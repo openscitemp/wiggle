@@ -1,5 +1,5 @@
 import type { Resource } from "./catalog.ts";
-import type { Bounds } from "./formats.ts";
+import type { Bounds } from "./decoders/geojson.ts";
 import { DataError } from "./protocol.ts";
 
 export type GeoMetQuery = {

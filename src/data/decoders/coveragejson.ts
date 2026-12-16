@@ -1,4 +1,4 @@
-import { DataError } from "./protocol.ts";
+import { DataError } from "../protocol.ts";
 
 /** @public */
 export type CoverageAxis =
