@@ -1,4 +1,9 @@
-import type { createDataLayer, Dataset, DatasourceFilters, Resource } from "./data/client.ts";
+import type {
+  createDataLayer,
+  Dataset,
+  DatasourceFilters,
+  Resource,
+} from "./data/client.ts";
 import { datasourceQueryLimit } from "./data/protocol.ts";
 
 type Field = readonly [label: string, value: string | Node];
@@ -10,13 +15,15 @@ function element<T extends HTMLElement>(id: string): T {
 }
 
 function fields(target: HTMLElement, values: readonly Field[]): void {
-  target.replaceChildren(...values.flatMap(([label, value]) => {
-    const term = document.createElement("dt");
-    const definition = document.createElement("dd");
-    term.textContent = label;
-    definition.append(value);
-    return [term, definition];
-  }));
+  target.replaceChildren(
+    ...values.flatMap(([label, value]) => {
+      const term = document.createElement("dt");
+      const definition = document.createElement("dd");
+      term.textContent = label;
+      definition.append(value);
+      return [term, definition];
+    }),
+  );
 }
 
 function list(values: readonly string[]): HTMLElement {
@@ -31,13 +38,30 @@ function list(values: readonly string[]): HTMLElement {
 
 function resourceFields(resource: Resource): Field[] {
   const values: Field[] = [
-    ["Provider", resource.provider], ["Kind", resource.kind], ["Formats", resource.formats.join(", ")], ["URL", resource.url],
+    ["Provider", resource.provider],
+    ["Kind", resource.kind],
+    ["Formats", resource.formats.join(", ")],
+    ["URL", resource.url],
   ];
-  if (resource.references.length) values.push(["References", list(resource.references)]);
-  if (resource.verificationGroup) values.push(["Verification group", resource.verificationGroup]);
-  if (resource.canonicalProbe) values.push(["Group canonical probe", `${resource.canonicalProbe.kind} ${resource.canonicalProbe.url}`]);
-  if (resource.probes?.length) values.push(["Declared probes", list(resource.probes.map(probe => `${probe.kind} ${probe.url}`))]);
-  if (resource.metadata) values.push(["Resource metadata", JSON.stringify(resource.metadata, null, 2)]);
+  if (resource.references.length)
+    values.push(["References", list(resource.references)]);
+  if (resource.verificationGroup)
+    values.push(["Verification group", resource.verificationGroup]);
+  if (resource.canonicalProbe)
+    values.push([
+      "Group canonical probe",
+      `${resource.canonicalProbe.kind} ${resource.canonicalProbe.url}`,
+    ]);
+  if (resource.probes?.length)
+    values.push([
+      "Declared probes",
+      list(resource.probes.map((probe) => `${probe.kind} ${probe.url}`)),
+    ]);
+  if (resource.metadata)
+    values.push([
+      "Resource metadata",
+      JSON.stringify(resource.metadata, null, 2),
+    ]);
   return values;
 }
 
@@ -45,7 +69,9 @@ function message(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export async function mountDatasourceSelector(data: ReturnType<typeof createDataLayer>): Promise<void> {
+export async function mountDatasourceSelector(
+  data: ReturnType<typeof createDataLayer>,
+): Promise<void> {
   const controls = element("datasource-controls");
   const search = element<HTMLFormElement>("datasource-search");
   const input = element<HTMLInputElement>("datasource-query");
@@ -78,20 +104,33 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
   function showDataset(dataset: Dataset): void {
     name.textContent = dataset.name;
     const values: Field[] = [
-      ["ID", dataset.id], ["Categories", dataset.categories.map(path => path.join(" › ")).join(", ")],
+      ["ID", dataset.id],
+      [
+        "Categories",
+        dataset.categories.map((path) => path.join(" › ")).join(", "),
+      ],
       ["Resources", numbers.format(dataset.resources.length)],
     ];
-    if (typeof dataset.description === "string" && dataset.description) values.push(["Description", dataset.description]);
-    if (typeof dataset.status === "string" && dataset.status) values.push(["Status", dataset.status]);
-    if (dataset.selection) values.push(["Selection metadata", JSON.stringify(dataset.selection)]);
+    if (typeof dataset.description === "string" && dataset.description)
+      values.push(["Description", dataset.description]);
+    if (typeof dataset.status === "string" && dataset.status)
+      values.push(["Status", dataset.status]);
+    if (dataset.selection)
+      values.push(["Selection metadata", JSON.stringify(dataset.selection)]);
     fields(datasetFields, values);
-    resources.replaceChildren(...dataset.resources.map((resource, index) => {
-      const { pathname, hostname } = new URL(resource.url);
-      const leaf = pathname.split("/").filter(Boolean).at(-1) ?? hostname;
-      return new Option(`${index + 1}. ${leaf} (${resource.provider})`, String(index));
-    }));
+    resources.replaceChildren(
+      ...dataset.resources.map((resource, index) => {
+        const { pathname, hostname } = new URL(resource.url);
+        const leaf = pathname.split("/").filter(Boolean).at(-1) ?? hostname;
+        return new Option(
+          `${index + 1}. ${leaf} (${resource.provider})`,
+          String(index),
+        );
+      }),
+    );
     function showResource() {
-      fields(resourceDetails, resourceFields(dataset.resources[resources.selectedIndex]));
+      const resource = dataset.resources[resources.selectedIndex];
+      fields(resourceDetails, resource ? resourceFields(resource) : []);
     }
     resources.onchange = showResource;
     showResource();
@@ -101,7 +140,7 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
   async function select(id: string): Promise<void> {
     clearDetails();
     if (!id) return;
-    const request = detailRequest = new AbortController();
+    const request = (detailRequest = new AbortController());
     detailStatus.textContent = "Loading datasource information…";
     try {
       const entry = await data.getEntry(id, request.signal);
@@ -113,19 +152,33 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
       showDataset(entry);
       detailStatus.textContent = "";
     } catch (error) {
-      if (!request.signal.aborted) detailStatus.textContent = message(error, "Unable to load datasource information.");
+      if (!request.signal.aborted)
+        detailStatus.textContent = message(
+          error,
+          "Unable to load datasource information.",
+        );
     }
   }
 
-  async function loadPage(nextQuery: string, nextOffset: number, nextFilters: DatasourceFilters): Promise<void> {
+  async function loadPage(
+    nextQuery: string,
+    nextOffset: number,
+    nextFilters: DatasourceFilters,
+  ): Promise<void> {
     pageRequest?.abort();
-    const request = pageRequest = new AbortController();
+    const request = (pageRequest = new AbortController());
     clearDetails();
     selector.replaceChildren(new Option("Select a datasource", ""));
     selector.disabled = previous.disabled = next.disabled = true;
     results.textContent = "Loading datasources…";
     try {
-      const page = await data.searchDatasources(nextQuery, nextOffset, pageSize, request.signal, nextFilters);
+      const page = await data.searchDatasources(
+        nextQuery,
+        nextOffset,
+        pageSize,
+        request.signal,
+        nextFilters,
+      );
       if (request.signal.aborted) return;
       query = nextQuery;
       offset = nextOffset;
@@ -134,32 +187,57 @@ export async function mountDatasourceSelector(data: ReturnType<typeof createData
         results.textContent = "No matching datasources.";
         return;
       }
-      selector.append(...page.entries.map(entry => new Option(`${entry.name} (${entry.id})`, entry.id)));
+      selector.append(
+        ...page.entries.map(
+          (entry) => new Option(`${entry.name} (${entry.id})`, entry.id),
+        ),
+      );
       selector.disabled = false;
       const end = offset + page.entries.length;
       previous.disabled = offset === 0;
       next.disabled = end >= page.total;
       results.textContent = `Showing ${numbers.format(offset + 1)}–${numbers.format(end)} of ${numbers.format(page.total)} datasources.`;
     } catch (error) {
-      if (!request.signal.aborted) results.textContent = message(error, "Unable to find datasources.");
+      if (!request.signal.aborted)
+        results.textContent = message(error, "Unable to find datasources.");
     }
   }
 
   const facets = await data.listDatasourceFacets();
-  subject.replaceChildren(new Option("All subjects", ""), ...facets.subjects.map(value => new Option(value, value)));
-  institution.replaceChildren(new Option("All institutions", ""), ...facets.institutions.map(value => new Option(value, value)));
-  year.replaceChildren(new Option("All years", ""), ...facets.years.map(value => new Option(String(value), String(value))));
+  subject.replaceChildren(
+    new Option("All subjects", ""),
+    ...facets.subjects.map((value) => new Option(value, value)),
+  );
+  institution.replaceChildren(
+    new Option("All institutions", ""),
+    ...facets.institutions.map((value) => new Option(value, value)),
+  );
+  year.replaceChildren(
+    new Option("All years", ""),
+    ...facets.years.map((value) => new Option(String(value), String(value))),
+  );
   if (facets.hasUndated) year.append(new Option("No calendar date", "undated"));
   input.maxLength = datasourceQueryLimit;
-  search.addEventListener("submit", event => {
+  search.addEventListener("submit", (event) => {
     event.preventDefault();
     const value = year.value;
-    const selectedYear = value === "undated" ? value : value ? Number(value) : undefined;
-    void loadPage(input.value.trim(), 0, { subject: subject.value, institution: institution.value, year: selectedYear });
+    const selectedYear =
+      value === "undated" ? value : value ? Number(value) : undefined;
+    void loadPage(input.value.trim(), 0, {
+      subject: subject.value,
+      institution: institution.value,
+      year: selectedYear,
+    });
   });
-  selector.addEventListener("change", () => { void select(selector.value); });
-  previous.addEventListener("click", () => { void loadPage(query, offset - pageSize, filters); });
-  next.addEventListener("click", () => { void loadPage(query, offset + pageSize, filters); });
+  selector.addEventListener("change", () => {
+    void select(selector.value);
+  });
+  previous.addEventListener("click", () => {
+    void loadPage(query, offset - pageSize, filters);
+  });
+  next.addEventListener("click", () => {
+    void loadPage(query, offset + pageSize, filters);
+  });
   controls.hidden = false;
   await loadPage("", 0, {});
 }

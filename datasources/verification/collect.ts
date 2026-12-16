@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { catalogDirectory, formatCatalog, parseCatalog, readSubjectCatalogs, subjectFile, type Entry } from "./catalog.ts";
+import {
+  catalogDirectory,
+  formatCatalog,
+  parseCatalog,
+  readSubjectCatalogs,
+  subjectFile,
+  type Entry,
+} from "./catalog.ts";
 
 const [batchPath] = process.argv.slice(2);
-assert(batchPath && process.argv.length === 3, "Usage: node datasources/verification/collect.ts <candidate-batch.json>");
+assert(
+  batchPath && process.argv.length === 3,
+  "Usage: node datasources/verification/collect.ts <candidate-batch.json>",
+);
 const batch = parseCatalog(await readFile(batchPath, "utf8"));
-assert(batch.entries.length && batch.entries.every(entry => entry.kind === "dataset"),
-  "Expected a nonempty batch of candidate datasets");
+assert(
+  batch.entries.length &&
+    batch.entries.every((entry) => entry.kind === "dataset"),
+  "Expected a nonempty batch of candidate datasets",
+);
 
 function resourceKey({ kind, url }: { kind: string; url: string }): string {
   return kind + " " + url;
@@ -19,7 +32,10 @@ try {
   const catalogs = new Map<string, Map<string, Entry>>();
   const locations = new Map<string, string>();
   for (const { filename, catalog } of await readSubjectCatalogs()) {
-    catalogs.set(filename, new Map(catalog.entries.map(entry => [entry.id, entry])));
+    catalogs.set(
+      filename,
+      new Map(catalog.entries.map((entry) => [entry.id, entry])),
+    );
     for (const { id } of catalog.entries) locations.set(id, filename);
   }
 
@@ -29,7 +45,8 @@ try {
     const filename = locations.get(entry.id) ?? subjectFile(entry);
     const entries = catalogs.get(filename) ?? new Map<string, Entry>();
     const existing = entries.get(entry.id);
-    if (existing?.kind === "model") throw new Error(`Candidate ID belongs to a model: ${entry.id}`);
+    if (existing?.kind === "model")
+      throw new Error(`Candidate ID belongs to a model: ${entry.id}`);
     const resources = [...(existing?.resources ?? [])];
     const known = new Set(resources.map(resourceKey));
     const start = resources.length;
@@ -51,9 +68,14 @@ try {
     const entries = catalogs.get(filename);
     assert(entries);
     const target = new URL(filename, catalogDirectory);
-    const temporary = new URL(`.${filename}.${process.pid}.tmp`, catalogDirectory);
+    const temporary = new URL(
+      `.${filename}.${process.pid}.tmp`,
+      catalogDirectory,
+    );
     try {
-      await writeFile(temporary, formatCatalog([...entries.values()]), { flag: "wx" });
+      await writeFile(temporary, formatCatalog([...entries.values()]), {
+        flag: "wx",
+      });
       await rename(temporary, target);
     } finally {
       await rm(temporary, { force: true });

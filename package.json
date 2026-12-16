@@ -3,7 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc",
+    "check": "npm run typecheck && npm run lint && npm run check:dead-code && npm run format:check",
+    "typecheck": "tsc",
+    "lint": "eslint . --max-warnings=0",
+    "check:dead-code": "knip",
+    "format": "prettier --write \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json \".github/workflows/*.yml\"",
+    "format:check": "prettier --check \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json \".github/workflows/*.yml\"",
     "test:data-access": "node datasources/verification/run.ts",
     "test:data-verification": "node --test datasources/verification/*.test.ts",
     "test:data-layer": "node --test src/data/data.test.ts",
@@ -12,16 +17,20 @@
     "test": "npm run check && npm run build && npm run test:data-verification && npm run test:data-layer"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "jiti": "^2.7.0",
+    "knip": "^6.56.2",
     "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
     "vite": "^8.4.3"
   },
   "dependencies": {
     "@fieldglass/wasm": "^0.6.2",
-    "geotiff": "^3.1.0-beta.0",
-    "minisearch": "7.2.0",
-    "ol": "^10.11.0"
+    "minisearch": "7.2.0"
   },
   "version": "2.0.0"
 }

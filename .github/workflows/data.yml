@@ -32,12 +32,9 @@ jobs:
       PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
 
     steps:
-      - name: Check out the SHA-256 repository
-        run: |
-          git init --object-format=sha256
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
-          git checkout --detach FETCH_HEAD
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -51,5 +48,5 @@ jobs:
       - name: Publish catalog.json to origin/dist
         env:
           GH_TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: '0'
+          GIT_TERMINAL_PROMPT: "0"
         run: bash .github/publish-catalog.sh "$GITHUB_SHA"
