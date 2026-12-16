@@ -9,6 +9,7 @@ export * from "./client.ts";
 export type { Bounds, Feature, Features, Geometry, Table } from "./formats.ts";
 export { coverageValue, type Coverage, type CoverageAxis, type CoverageRange } from "./coverage.ts";
 export type { AccessPayload, AccessResult, ReadOptions, ReadProvenance, ReadRequest } from "./resource-access.ts";
+export type { GridMetadata, GridSelection, GridVariable, NumericGrid } from "./zarr.ts";
 
 type Read<T extends ReadRequest> = Omit<AccessResult, "data"> & {
   readonly data: Extract<AccessPayload, { kind: T["kind"] }>;

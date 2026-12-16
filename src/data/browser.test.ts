@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import type { CatalogEntry } from "./catalog.ts";
+import { zarrFixture } from "./zarr-fixture.ts";
 
 test("selects datasources in the built loader and preserves worker reads and offline metadata under /wiggle/", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "wiggle-browser-"));
@@ -41,6 +42,9 @@ test("selects datasources in the built loader and preserves worker reads and off
     } else if (request.url === "/items?limit=1") {
       response.writeHead(200, { "Content-Type": "application/geo+json", "Access-Control-Allow-Origin": "*" });
       response.end(JSON.stringify({ type: "Feature", geometry: { type: "Point", coordinates: [-75, 40] }, properties: { value: 2 } }));
+    } else if (request.url?.startsWith("/wind.zarr/")) {
+      const bytes = zarrFixture.get(request.url.slice("/wind.zarr/".length));
+      response.writeHead(bytes ? 200 : 404, { "Content-Type": "binary/octet-stream", "Access-Control-Allow-Origin": "*" }).end(bytes);
     } else {
       response.writeHead(404).end();
     }
@@ -61,6 +65,8 @@ test("selects datasources in the built loader and preserves worker reads and off
       { ...file, url: `${providerOrigin}/series.csv`, verificationGroup: undefined, formats: ["csv"] },
       { ...file, kind: "service", url: `${providerOrigin}/collection`, verificationGroup: undefined, formats: ["geojson"],
         probes: [{ kind: "json", url: `${providerOrigin}/items?limit=1` }] },
+      { ...file, kind: "service", url: `${providerOrigin}/wind.zarr`, verificationGroup: undefined, formats: ["zarr"],
+        probes: [{ kind: "file", url: `${providerOrigin}/wind.zarr/.zmetadata` }] },
     ] },
     { kind: "dataset", id: "alternate", name: "Other fixture", categories: [["fixture"]], resources: [
       { ...file, url: `${providerOrigin}/other`, provider: "Second repository", verificationGroup: undefined },
@@ -71,7 +77,7 @@ test("selects datasources in the built loader and preserves worker reads and off
   ] }));
   let catalog = process.env.WIGGLE_TEST_CATALOG ? await readFile(process.env.WIGGLE_TEST_CATALOG) : fixtures;
   const expected = JSON.parse(catalog.toString("utf8")) as { sourceSha256: string; entries: CatalogEntry[] };
-  const files = new Set((await readdir(root, { recursive: true })).filter(path => /\.(?:js|html)$/u.test(path)));
+  const files = new Set((await readdir(root, { recursive: true })).filter(path => /\.(?:js|html|wasm)$/u.test(path)));
   const app = httpServer((request, response) => {
     const path = request.url?.replace(/^\/wiggle\//u, "") || "index.html";
     if (path === "catalog.json") {
@@ -79,7 +85,7 @@ test("selects datasources in the built loader and preserves worker reads and off
     } else if (files.has(path) || path === "nested/consumer.html") {
       const file = path === "nested/consumer.html" ? "index.html" : path;
       void readFile(join(root, file)).then(bytes => response.writeHead(200, {
-        "Content-Type": path.endsWith(".js") ? "text/javascript" : "text/html",
+        "Content-Type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".wasm") ? "application/wasm" : "text/html",
       }).end(bytes), () => response.writeHead(500).end());
     } else response.writeHead(404).end();
   });
@@ -92,7 +98,12 @@ test("selects datasources in the built loader and preserves worker reads and off
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
   const origins = new Set<string>();
-  context.on("request", request => origins.add(new URL(request.url()).origin));
+  const decoderRequests: string[] = [];
+  context.on("request", request => {
+    const url = new URL(request.url());
+    origins.add(url.origin);
+    if (url.pathname.endsWith(".wasm")) decoderRequests.push(url.pathname);
+  });
   await page.exposeFunction("fixtureReadStarted", () => stalled.promise);
   const first = expected.entries.find(entry => entry.kind === "dataset");
   assert(first);
@@ -162,6 +173,7 @@ test("selects datasources in the built loader and preserves worker reads and off
   await page.getByText("No matching datasources.", { exact: true }).waitFor();
   assert.equal(await details.isHidden(), true);
   assert.deepEqual(requests, []);
+  assert.deepEqual(decoderRequests, []);
 
   const read = await page.evaluate(async () => {
     const { createDataLayer } = await import(new URL("data.js", document.baseURI).href) as typeof import("./client.ts");
@@ -179,7 +191,7 @@ test("selects datasources in the built loader and preserves worker reads and off
       return { summary, url: result.url, bytes: [...result.bytes], aborted: await aborted };
     } finally { data.close(); }
   });
-  assert.deepEqual(read, { summary: { sourceSha256, datasets: 2, models: 1, resources: 5 }, url: selected, bytes: [2, 3, 4], aborted: true });
+  assert.deepEqual(read, { summary: { sourceSha256, datasets: 2, models: 1, resources: 6 }, url: selected, bytes: [2, 3, 4], aborted: true });
   assert.deepEqual(requests, ["/selected bytes=2-4", "/selected bytes=5-7"]);
 
   const product = await page.evaluate(async () => {
@@ -195,21 +207,32 @@ test("selects datasources in the built loader and preserves worker reads and off
       const table = await dataset.resources[2].read({ kind: "table" });
       const repeated = await dataset.resources[2].read({ kind: "table" });
       const features = await dataset.resources[3].read({ kind: "features" });
+      const variables = await dataset.resources[4].read({ kind: "grid-metadata" });
+      const window = { kind: "grid", variable: "wind", bounds: [-40, 45, -39, 46], indices: { time: 1 } } as const;
+      const grid = await dataset.resources[4].read(window);
+      const again = await dataset.resources[4].read(window);
       await catalog.clearCache();
       const refreshed = await dataset.resources[3].read({ kind: "features" }, { cache: "reload" });
       return { pages: [...first.entries, ...second?.entries ?? []].map(entry => entry.id), filtered: filtered.total,
         dataset: dataset.info.id, series: tableSeries(table.data.value, { x: "date", y: "value", xType: "date" }),
         bounds: features.data.value.bounds, scope: features.provenance.scope, route: features.provenance.url,
-        repeated: repeated.cached, refreshed: refreshed.cached };
+        repeated: repeated.cached, refreshed: refreshed.cached,
+        variable: variables.data.value.variables[0].name, shape: [grid.data.value.rows, grid.data.value.columns],
+        gridValues: [...grid.data.value.values].filter((_, i) => grid.data.value.mask[i]),
+        gridCache: again.cached, gridMask: [...again.data.value.mask] };
     } finally { catalog.close(); }
   });
   assert.deepEqual(product, { pages: ["fixture", "alternate"], filtered: 1, dataset: "fixture", series: { points: [
     { x: Date.UTC(2024, 0, 2), y: 1.5 }, { x: Date.UTC(2024, 0, 3), y: 2.5 },
   ], omittedRows: 0, truncated: true }, bounds: [-75, 40, -75, 40], scope: "declared-route",
-  route: `${providerOrigin}/items?limit=1`, repeated: true, refreshed: false });
+  route: `${providerOrigin}/items?limit=1`, repeated: true, refreshed: false, variable: "wind", shape: [2, 2],
+  gridValues: [10, 12, 14], gridCache: true, gridMask: [1, 1, 0, 1] });
   const expectedRequests = ["/selected bytes=2-4", "/selected bytes=5-7", "/series.csv undefined", `/series.csv ${prefix}`,
-    "/items?limit=1 undefined", "/items?limit=1 undefined"];
+    "/items?limit=1 undefined", "/wind.zarr/.zmetadata undefined", "/wind.zarr/.zmetadata undefined",
+    "/wind.zarr/time/0 undefined", "/wind.zarr/latitude/0 undefined", "/wind.zarr/longitude/0 undefined",
+    "/wind.zarr/wind/1.0.0 undefined", "/items?limit=1 undefined"];
   assert.deepEqual(requests, expectedRequests);
+  assert.equal(decoderRequests.length, 1);
 
   catalog = Buffer.from(JSON.stringify({ version: 2, sourceSha256, entries: [] }));
   await page.reload();

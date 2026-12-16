@@ -27,7 +27,7 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function request(url: string, signal: AbortSignal, init: RequestInit): Promise<Response> {
+export async function request(url: string, signal: AbortSignal, init: RequestInit, allowMissing = false): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     let response: Response;
@@ -38,7 +38,7 @@ export async function request(url: string, signal: AbortSignal, init: RequestIni
       if (error instanceof TypeError) throw new DataError("network", "Datasource request failed. Check the connection and provider CORS policy.");
       throw error;
     }
-    if (response.ok) return response;
+    if (response.ok || (allowMissing && response.status === 404)) return response;
     discard(response);
     const wait = retryDelay(response);
     if (attempt || ![408, 425, 429, 500, 502, 503, 504].includes(response.status) || wait > 2_000) {

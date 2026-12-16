@@ -26,7 +26,10 @@ worker.addEventListener("message", ({ data }: MessageEvent<Command>) => {
   void session.execute(data, signal).then(value => {
     signal.throwIfAborted();
     const payload = data.kind === "access" ? (value as AccessResult).data : value;
-    const transfer = payload && "kind" in payload && payload.kind === "range" ? [payload.bytes.buffer] : [];
+    const transfer = payload && "kind" in payload
+      ? payload.kind === "range" ? [payload.bytes.buffer]
+        : payload.kind === "grid" ? [payload.value.values.buffer, payload.value.mask.buffer] : []
+      : [];
     worker.postMessage({ id, ok: true, value } satisfies Reply, transfer);
   }).catch((cause: unknown) => {
     const { code, message } = operationError(cause);

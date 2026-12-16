@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { readFile } from "node:fs/promises";
+import initFieldglass from "@fieldglass/wasm/full";
 import { parseCatalog } from "./catalog.ts";
 import { DataError, datasourceQueryLimit, entryPageLimit, resourceLimit } from "./protocol.ts";
 import { DataSession } from "./session.ts";
@@ -10,6 +12,7 @@ import { geoMetSelection } from "./geomet.ts";
 import type { AccessResult } from "./resource-access.ts";
 import { tableSeries } from "./sdk.ts";
 import { jsonBytes, readBody, readRange, request } from "./transport.ts";
+import { zarrFixture } from "./zarr-fixture.ts";
 
 const sourceSha256 = "a".repeat(64);
 const catalogUrl = "https://app.example.test/wiggle/catalog.json";
@@ -366,4 +369,71 @@ test("selected reads honor freshness, LRU, reload and cache bypass", async t => 
   assert.equal(await read(0), true);
   assert.equal(await read(1), false);
   assert.equal(fetch.mock.callCount(), 134);
+});
+
+test("decodes a selected Zarr grid and caches the numeric result independently of transferred arrays", async t => {
+  await initFieldglass({ module_or_path: await readFile(new URL(import.meta.resolve("@fieldglass/wasm/full/fieldglass_wasm_bg.wasm"))) });
+  const root = "https://archive.example.test/wind.zarr/";
+  const resource = { kind: "service", url: root, provider: "Fixture archive", formats: ["zarr"], references: [],
+    probes: [{ kind: "file", url: root + ".zmetadata" }] };
+  const visits: string[] = [];
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url === catalogUrl) return Response.json({ ...catalog, entries: [{ ...dataset, resources: [resource] }] });
+    assert.equal(init.redirect, "error");
+    assert(url.startsWith(root));
+    const key = url.slice(root.length);
+    visits.push(key);
+    const bytes = zarrFixture.get(key);
+    return bytes ? new Response(bytes, { headers: { "Content-Type": "binary/octet-stream" } }) : new Response(null, { status: 404 });
+  });
+  const session = new DataSession(new URL(catalogUrl).origin, false);
+  await session.execute({ kind: "load", url: catalogUrl }, signal());
+  const target = { datasetId: dataset.id, resourceIndex: 0, probeIndex: 0 };
+  const describe = await session.execute({ kind: "access", selection: target, request: { kind: "grid-metadata" }, cache: "default" }, signal()) as AccessResult;
+  assert(describe.data.kind === "grid-metadata");
+  assert.deepEqual(describe.data.value.variables.map(variable => variable.name), ["wind"]);
+  assert.deepEqual(visits, [".zmetadata"]);
+  const operation = { kind: "access", selection: target, request: {
+    kind: "grid", variable: "wind", bounds: [-40, 45, -39, 46], indices: { time: 1 },
+  }, cache: "default" } as const;
+  const decoded = await session.execute(operation, signal()) as AccessResult;
+  assert(decoded.data.kind === "grid");
+  const grid = decoded.data.value;
+  assert.deepEqual([grid.rows, grid.columns, grid.units], [2, 2, "m s-1"]);
+  assert.deepEqual(grid.bounds, [-40, 45, -39, 46]);
+  assert.deepEqual([...grid.mask], [1, 1, 0, 1]);
+  assert.deepEqual([...grid.values].filter((_, index) => grid.mask[index]), [10, 12, 14]);
+  assert.equal(decoded.provenance.declaredUrl, root + ".zmetadata");
+  assert.deepEqual(visits, [".zmetadata", ".zmetadata", "time/0", "latitude/0", "longitude/0", "wind/1.0.0"]);
+  structuredClone(grid, { transfer: [grid.values.buffer, grid.mask.buffer] });
+  const reused = await session.execute(operation, signal()) as AccessResult;
+  assert(reused.cached && reused.data.kind === "grid");
+  assert.deepEqual([...reused.data.value.mask], [1, 1, 0, 1]);
+  assert.equal(fetch.mock.callCount(), 7);
+
+  const absent = await session.execute({ ...operation, request: { ...operation.request, indices: { time: 0 } } }, signal()) as AccessResult;
+  assert(absent.data.kind === "grid");
+  assert.deepEqual([...absent.data.value.mask], [0, 0, 0, 0]);
+  await assert.rejects(session.execute({ ...operation, request: { ...operation.request, indices: { time: 2 } } }, signal()), { code: "invalid-selection" });
+
+  const invalid = new Map(zarrFixture);
+  const compressed = JSON.parse(new TextDecoder().decode(invalid.get(".zmetadata")));
+  compressed.metadata["wind/.zarray"].compressor = { id: "blosc", cname: "lz4", shuffle: 1 };
+  invalid.set(".zmetadata", new TextEncoder().encode(JSON.stringify(compressed)));
+  const header = Uint8Array.of(2, 1, 33, 2, 255, 255, 255, 255, 8, 0, 0, 0, 16, 0, 0, 0);
+  invalid.set("wind/1.0.0", header);
+  fetch.mock.mockImplementation(async (url: string) => new Response(invalid.get(url.slice(root.length))));
+  await assert.rejects(session.execute({ ...operation, cache: "reload" }, signal()), /Blosc\/LZ4 chunk header/);
+
+  const wide = JSON.parse(new TextDecoder().decode(zarrFixture.get(".zmetadata")));
+  wide.metadata["wind/.zarray"].dtype = "<u8";
+  wide.metadata["wind/.zarray"].fill_value = 0;
+  wide.metadata["wind/.zattrs"] = { _ARRAY_DIMENSIONS: ["time", "latitude", "longitude"], units: "m s-1" };
+  fetch.mock.mockImplementation(async (url: string) => {
+    assert.equal(url, root + ".zmetadata");
+    return Response.json(wide);
+  });
+  const exact = await session.execute({ kind: "access", selection: target, request: { kind: "grid-metadata" }, cache: "reload" }, signal()) as AccessResult;
+  assert.deepEqual(exact.data, { kind: "grid-metadata", value: { variables: [] } });
+  await assert.rejects(session.execute({ ...operation, cache: "reload" }, signal()), { code: "invalid-selection" });
 });

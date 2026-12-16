@@ -7,7 +7,12 @@ const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.u
 export default defineConfig({
   base: "./",
   publicDir: false,
-  worker: { format: "es" },
+  worker: {
+    format: "es",
+    rolldownOptions: { output: {
+      chunkFileNames: "assets/worker-optional-[name]-[hash].js",
+    } },
+  },
   build: {
     rolldownOptions: {
       preserveEntrySignatures: "strict",
@@ -31,9 +36,10 @@ export default defineConfig({
       handler(_options, bundle) {
         const worker = bundle["service-worker.js"];
         if (!worker || worker.type !== "chunk") throw new Error("Missing root service-worker.js bundle.");
-        const paths = Object.keys(bundle).filter(name => name !== worker.fileName).sort();
+        const files = Object.keys(bundle).filter(name => name !== worker.fileName).sort();
+        const paths = files.filter(name => !name.startsWith("assets/worker-optional-") && !name.endsWith(".wasm"));
         const hash = createHash("sha256");
-        for (const name of [...paths, worker.fileName]) {
+        for (const name of [...files, worker.fileName]) {
           const asset = bundle[name];
           hash.update(name).update("\0").update(asset.type === "chunk" ? asset.code : asset.source).update("\0");
         }
