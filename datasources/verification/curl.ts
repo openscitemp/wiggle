@@ -254,6 +254,10 @@ function requestFailure(result: CurlResult): Failure | undefined {
   return "failure" in result ? result.failure : undefined;
 }
 
+function shouldConfirmGet({ reason, status }: Failure): boolean {
+  return reason === missingOrigin || status === 405 || status === 501;
+}
+
 function supportedCurl(deadlineMs: number): Promise<boolean> {
   // Streaming --max-filesize enforcement was added in curl 8.4.
   return (rangeLimitSupported ??= promisify(execFile)(
@@ -307,8 +311,8 @@ export const probeCurl: Prober = async (
 ) => {
   let method: "HEAD" | "GET" = "HEAD";
   let metadata = await send(() => request(url, deadlineMs), requestFailure);
-  // A provider can allow GET to cross origins while omitting CORS on HEAD.
-  if ("failure" in metadata && metadata.failure.reason === missingOrigin) {
+  // GET can work when HEAD is unsupported or omits CORS permission.
+  if ("failure" in metadata && shouldConfirmGet(metadata.failure)) {
     method = "GET";
     metadata = await send(
       () => request(url, deadlineMs, undefined, "GET"),

@@ -827,7 +827,10 @@ test(
         /redirect requires Chromium HEAD/,
       );
       assert.deepEqual(await file("/timeout"), requestTimeout(400));
-      assert.equal(failureReason(await range("/head-405")), "HTTP 405");
+      assert.match(
+        failureReason(await range("/head-405")),
+        /GET must advertise identity encoding and byte ranges/,
+      );
       assert.match(failureReason(await range("/unknown")), /HEAD size/);
       assert.match(failureReason(await range("/tiny")), /HEAD size/);
       assert.match(failureReason(await range("/no-ranges")), /byte ranges/);
@@ -851,14 +854,15 @@ test(
         ["GET", "/no-cors", undefined],
         ["HEAD", "/get-only", undefined],
         ["GET", "/get-only", undefined],
-        ...[
-          "/redirect",
-          "/timeout",
-          "/head-405",
-          "/unknown",
-          "/tiny",
-          "/no-ranges",
-        ].map((path) => ["HEAD", path, undefined]),
+        ["HEAD", "/redirect", undefined],
+        ["HEAD", "/timeout", undefined],
+        ["HEAD", "/head-405", undefined],
+        ["GET", "/head-405", undefined],
+        ...["/unknown", "/tiny", "/no-ranges"].map((path) => [
+          "HEAD",
+          path,
+          undefined,
+        ]),
         ...[
           "/partial",
           "/ignored",
