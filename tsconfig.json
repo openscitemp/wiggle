@@ -10,5 +10,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["*.ts", "datasources/verification/**/*.ts"]
+  "include": ["*.ts", "src/**/*.ts", "datasources/verification/**/*.ts"]
 }

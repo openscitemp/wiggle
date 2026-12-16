@@ -6,8 +6,10 @@
     "check": "tsc",
     "test:data-access": "node datasources/verification/run.ts",
     "test:data-verification": "node --test datasources/verification/*.test.ts",
+    "test:data-layer": "node --test src/data/data.test.ts",
+    "test:data-browser": "node --test src/data/browser.test.ts",
     "build": "vite build",
-    "test": "npm run check && npm run build && npm run test:data-verification"
+    "test": "npm run check && npm run build && npm run test:data-verification && npm run test:data-layer"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
