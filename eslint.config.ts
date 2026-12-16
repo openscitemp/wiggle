@@ -55,7 +55,12 @@ export default defineConfig(
         },
         {
           selector:
-            "CallExpression[callee.name=/^(test|it|describe|suite)$/]:has(ArrowFunctionExpression.arguments > BlockStatement[body.length=0])",
+            ":matches(CallExpression[callee.name=/^(test|it|describe|suite)$/], CallExpression[callee.object.name='t'][callee.property.name='test']) > :matches(ArrowFunctionExpression, FunctionExpression).arguments > BlockStatement[body.length=0]",
+          message: "A test needs an implementation.",
+        },
+        {
+          selector:
+            ":matches(CallExpression[callee.name=/^(test|it|describe|suite)$/], CallExpression[callee.object.name='t'][callee.property.name='test']) > :matches(Literal, TemplateLiteral, ObjectExpression).arguments:last-child",
           message: "A test needs an implementation.",
         },
       ],

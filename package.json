@@ -7,18 +7,20 @@
     "typecheck": "tsc",
     "lint": "eslint . --max-warnings=0",
     "check:dead-code": "knip",
-    "format": "prettier --write \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json \".github/workflows/*.yml\"",
-    "format:check": "prettier --check \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json \".github/workflows/*.yml\"",
+    "format": "prettier --write \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json .c8rc.json \".github/workflows/*.yml\"",
+    "format:check": "prettier --check \"{src,datasources/verification}/**/*.ts\" \"*.{ts,html,jsonc}\" package.json tsconfig.json .c8rc.json \".github/workflows/*.yml\"",
     "test:data-access": "node datasources/verification/run.ts",
     "test:data-verification": "node --test datasources/verification/*.test.ts",
     "test:data-layer": "node --test src/data/data.test.ts",
     "test:data-browser": "node --test src/data/browser.test.ts",
     "build": "vite build",
-    "test": "npm run check && npm run build && npm run test:data-verification && npm run test:data-layer"
+    "test": "npm run check && npm run build && npm run test:coverage",
+    "test:coverage": "c8 node --test \"datasources/verification/**/*.test.ts\" \"src/**/*.test.ts\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "c8": "^12.0.0",
     "eslint": "^10.17.0",
     "jiti": "^2.7.0",
     "knip": "^6.56.2",

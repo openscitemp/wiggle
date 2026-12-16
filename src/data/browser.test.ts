@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdtempDisposable,
+  readFile,
+  readdir,
+} from "node:fs/promises";
 import {
   createServer as httpServer,
   type IncomingMessage,
@@ -14,7 +19,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import type { CatalogEntry } from "./catalog.ts";
+import { captureBrowserCoverage } from "./test-support/browser-coverage.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
+
+type CoverageWindow = typeof window & { fixtureCoverage(): Promise<void> };
 
 function replyToSeries(
   request: IncomingMessage,
@@ -76,23 +84,47 @@ function launchBrowser() {
   });
 }
 
+async function buildApplication(
+  fixtureRoot: string,
+  directory?: string,
+): Promise<string> {
+  // c8 needs the bundle and its source maps after this test exits.
+  const root = directory
+    ? await mkdtemp(join(directory, "browser-"))
+    : join(fixtureRoot, "app");
+  execFileSync(process.execPath, [
+    "node_modules/vite/bin/vite.js",
+    "build",
+    "--outDir",
+    root,
+    "--logLevel",
+    "error",
+    ...(directory
+      ? [
+          "--sourcemap",
+          "inline",
+          "--minify",
+          "false",
+          "--configLoader",
+          "native",
+        ]
+      : []),
+  ]);
+  return root;
+}
+
 test(
   "selects datasources in the built loader and preserves worker reads and offline metadata under /wiggle/",
   { timeout: 30_000 },
   async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "wiggle-browser-"));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    execFileSync(process.execPath, [
-      "node_modules/vite/bin/vite.js",
-      "build",
-      "--outDir",
-      root,
-      "--logLevel",
-      "error",
-    ]);
+    await using fixture = await mkdtempDisposable(
+      join(tmpdir(), "wiggle-browser-"),
+    );
+    const directory = process.env.NODE_V8_COVERAGE;
+    const root = await buildApplication(fixture.path, directory);
 
-    const cert = join(root, "fixture.crt");
-    const key = join(root, "fixture.key");
+    const cert = join(fixture.path, "fixture.crt");
+    const key = join(fixture.path, "fixture.key");
     execFileSync(
       "openssl",
       [
@@ -292,6 +324,12 @@ test(
     t.after(() => browser.close());
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
+    const coverage = await captureBrowserCoverage(page, {
+      directory,
+      root,
+      origin: appOrigin,
+    });
+    await page.exposeFunction("fixtureCoverage", coverage.workers);
     const origins = new Set<string>();
     const decoderRequests: string[] = [];
     context.on("request", (request) => {
@@ -315,6 +353,7 @@ test(
         if (dataset?.kind !== "dataset")
           throw new Error("SDK did not resolve the dataset.");
         const page = await catalog.search({ text: id });
+        await (window as CoverageWindow).fixtureCoverage();
         return {
           sourceSha256: catalog.summary.sourceSha256,
           found: page.entries.some((entry) => entry.id === id),
@@ -332,6 +371,7 @@ test(
       url: firstResource.url,
     });
     const loadStarted = performance.now();
+    await coverage.beforeNavigation();
     await page.goto(`${appOrigin}/wiggle/datasources.html`);
     await page.waitForFunction(
       () =>
@@ -386,6 +426,7 @@ test(
     assert.deepEqual([...origins], [appOrigin]);
 
     catalog = fixtures;
+    await coverage.beforeNavigation();
     await page.reload();
     await datasource.selectOption("fixture");
     await details.waitFor({ state: "visible" });
@@ -460,11 +501,13 @@ test(
           }
         ).fixtureReadStarted();
         controller.abort();
+        const cancelled = await aborted;
+        await (window as CoverageWindow).fixtureCoverage();
         return {
           summary,
           url: result.url,
           bytes: [...result.bytes],
-          aborted: await aborted,
+          aborted: cancelled,
         };
       } finally {
         data.close();
@@ -511,19 +554,20 @@ test(
         const repeated = await series.read({ kind: "table" });
         const features = await collection.read({ kind: "features" });
         const variables = await scientific.read({ kind: "grid-metadata" });
-        const window = {
+        const selection = {
           kind: "grid",
           variable: "wind",
           bounds: [-40, 45, -39, 46],
           indices: { time: 1 },
         } as const;
-        const grid = await scientific.read(window);
-        const again = await scientific.read(window);
+        const grid = await scientific.read(selection);
+        const again = await scientific.read(selection);
         await catalog.clearCache();
         const refreshed = await collection.read(
           { kind: "features" },
           { cache: "reload" },
         );
+        await (window as CoverageWindow).fixtureCoverage();
         return {
           pages: [...first.entries, ...(second?.entries ?? [])].map(
             (entry) => entry.id,
@@ -595,6 +639,7 @@ test(
     catalog = Buffer.from(
       JSON.stringify({ version: 2, sourceSha256, entries: [] }),
     );
+    await coverage.beforeNavigation();
     await page.reload();
     await page.waitForFunction(() =>
       document
@@ -603,6 +648,7 @@ test(
     );
     assert.equal(await page.locator("#metadata").isHidden(), true);
     await context.setOffline(true);
+    await coverage.beforeNavigation();
     await page.reload();
     await page.waitForFunction(
       () =>
@@ -628,5 +674,6 @@ test(
     });
     assert(cached.includes(`${appOrigin}/wiggle/catalog.json`));
     assert(cached.every((url) => url.startsWith(`${appOrigin}/wiggle/`)));
+    await coverage.write();
   },
 );

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
@@ -13,6 +14,9 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         chunkFileNames: "assets/worker-optional-[name]-[hash].js",
+        // Worker maps use the worker build's directory before Vite relocates the chunks.
+        sourcemapPathTransform: (source, mapPath) =>
+          resolve(dirname(mapPath), source),
       },
     },
   },
@@ -66,6 +70,7 @@ export default defineConfig({
             paths: ["./", ...paths],
           };
           worker.code = `const __WIGGLE_SHELL__ = ${JSON.stringify(manifest)};\n${worker.code}`;
+          if (worker.map) worker.map.mappings = `;${worker.map.mappings}`;
         },
       },
     },

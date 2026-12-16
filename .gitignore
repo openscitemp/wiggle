@@ -5,4 +5,5 @@ __pycache__/
 /coverage/
 **/*.md
 **/*.json
+!/.c8rc.json
 !datasources/*.json
