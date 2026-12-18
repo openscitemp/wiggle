@@ -155,7 +155,7 @@ export type ErrorCode =
     | "byte-limit"
     | "capacity"
     | "worker";
-export type Reply<K extends OperationKind = OperationKind> = Readonly<{
+export type ReplyFor<K extends OperationKind> = Readonly<{
     id: number;
     kind: K;
 }> &
@@ -163,11 +163,12 @@ export type Reply<K extends OperationKind = OperationKind> = Readonly<{
         | Readonly<{ ok: true; value: Result<K> }>
         | Readonly<{ ok: false; code: ErrorCode; message: string }>
     );
+export type Reply = { [K in OperationKind]: ReplyFor<K> }[OperationKind];
 
 export function replyMatches<K extends OperationKind>(
     reply: Reply,
     kind: K,
-): reply is Reply<K> {
+): reply is Reply & ReplyFor<K> {
     return reply.kind === kind;
 }
 

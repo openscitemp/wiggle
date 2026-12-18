@@ -34,19 +34,13 @@ export function parseCatalog(source: string): Catalog {
     return catalog;
 }
 
-function representativeProbes({
-    kind,
-    url,
-    probes,
-}: Resource): readonly Probe[] {
-    if (probes?.length) return probes;
-    assert(kind !== "service", `Expected explicit probes for ${url}`);
-
-    return [{ kind, url }];
-}
-
-function directProbes(resource: Resource): readonly Probe[] {
+function candidateRoutes(resource: Resource) {
     const routes = declaredResourceRoutes(resource);
+    if (resource.verificationGroup)
+        return resource.probes?.length
+            ? routes.filter(({ probeIndex }) => probeIndex !== undefined)
+            : routes;
+
     const primaryUrl = new URL(resource.url).href;
     const stricterPrimary =
         resource.kind === "file" &&
@@ -56,25 +50,25 @@ function directProbes(resource: Resource): readonly Probe[] {
                 new URL(url).href === primaryUrl,
         );
 
-    return (stricterPrimary ? routes.slice(1) : routes).map(
-        ({ kind, url }) => ({
-            kind,
-            url,
-        }),
-    );
+    return stricterPrimary
+        ? routes.filter(({ probeIndex }) => probeIndex !== undefined)
+        : routes;
+}
+
+function resourceProbes(resource: Resource): readonly Probe[] {
+    return candidateRoutes(resource).map(({ kind, url }) => ({ kind, url }));
 }
 
 function decoderEligibleResource(resource: Resource): Resource | undefined {
-    const original = resource.verificationGroup
-        ? representativeProbes(resource)
-        : directProbes(resource);
-
-    const probes = original.filter((probe) =>
+    const original = candidateRoutes(resource);
+    const eligible = original.filter((probe) =>
         downloadExtension(resource, probe),
     );
 
-    if (!probes.length) return;
-    if (probes.length === original.length) return resource;
+    if (!eligible.length) return;
+    if (eligible.length === original.length) return resource;
+    const kept = new Set(eligible.map(({ probeIndex }) => probeIndex));
+    const probes = resource.probes?.filter((_, index) => kept.has(index)) ?? [];
     if (resource.kind === "file" && !downloadExtension(resource, resource))
         return { ...resource, kind: "service", probes };
 
@@ -102,7 +96,7 @@ export function decoderEligibleEntries(
         const resources = entry.resources.map((resource) => {
             const group = resource.verificationGroup;
             if (!group || canonicals.has(group)) return resource;
-            const [canonicalProbe] = representativeProbes(resource);
+            const [canonicalProbe] = resourceProbes(resource);
             assert(canonicalProbe);
             canonicals.add(group);
 
@@ -121,7 +115,7 @@ function verificationProbes(
     resource: Resource,
     groups: ReadonlyMap<string, VerificationGroup>,
 ): readonly Probe[] {
-    if (!resource.verificationGroup) return directProbes(resource);
+    if (!resource.verificationGroup) return resourceProbes(resource);
     const group = groups.get(resource.verificationGroup);
     assert(
         group,
@@ -144,7 +138,7 @@ function canonicalGroups(catalog: Catalog) {
                 verificationGroup && !groups.has(verificationGroup),
                 `Duplicate canonical probe for verification group ${verificationGroup}`,
             );
-            const [declared] = representativeProbes(resource);
+            const [declared] = resourceProbes(resource);
             assert(
                 declared && probeKey(canonicalProbe) === probeKey(declared),
                 `Canonical probe must match the resource probe for ${entry.id} in verification group ${verificationGroup}`,
@@ -167,7 +161,7 @@ function trackMember(
 ): void {
     if (!resource.verificationGroup) return;
     const group = groups.get(resource.verificationGroup);
-    const [member] = representativeProbes(resource);
+    const [member] = resourceProbes(resource);
     assert(
         group &&
             member &&

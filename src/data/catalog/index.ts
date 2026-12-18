@@ -165,8 +165,7 @@ export function validateCatalog<T extends v.GenericSchema>(
 }
 
 type ObjectRecord = Readonly<Record<string, unknown>>;
-type ProbeKind = "file" | "directory" | "json" | "range" | "tiff";
-export type Probe = Readonly<{ kind: ProbeKind; url: string }>;
+export type Probe = Readonly<Pick<v.InferInput<typeof probe>, "kind" | "url">>;
 export type Resource = ObjectRecord &
     Readonly<{
         kind: "file" | "directory" | "service";

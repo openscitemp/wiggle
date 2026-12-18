@@ -21,6 +21,13 @@ export function isByteRoute(kind: Route["kind"]): boolean {
     return kind === "file" || kind === "range" || kind === "tiff";
 }
 
+export function normalizedRouteUrl(value: string): string {
+    const url = new URL(value);
+    url.hash = "";
+
+    return url.href;
+}
+
 function isDelimitedFile(resource: Resource, route: Route): boolean {
     const delimited =
         resource.formats.includes("csv") !== resource.formats.includes("tsv");
@@ -56,10 +63,9 @@ export function resourceRoutes(resource: Resource) {
     const seen = new Set<string>();
 
     return declaredResourceRoutes(resource).flatMap((route) => {
-        const url = new URL(route.url);
-        url.hash = "";
+        const url = normalizedRouteUrl(route.url);
         const supports = routeCapabilities(resource, route).filter((kind) => {
-            const key = `${url.href} ${kind}`;
+            const key = `${url} ${kind}`;
             if (seen.has(key)) return false;
             seen.add(key);
 

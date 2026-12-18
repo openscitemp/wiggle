@@ -3,12 +3,12 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import initFieldglass from "@fieldglass/wasm/full";
-import { zipSync } from "fflate";
 import { writeArrayBuffer } from "geotiff";
 import { loadDownload } from "../src/data/access/download.ts";
 import { downloadDecompressors } from "../src/data/compression/index.ts";
 import { downloadByteLimit } from "../src/data/config.ts";
 import { downloadDecoders } from "../src/data/decoders/registry.ts";
+import { zippedPoint } from "./shapefile-fixture.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
 
 test("reads JSON and JSON Lines into object containers", async () => {
@@ -92,22 +92,9 @@ test("opens TIFF pixels and zipped Shapefile geometry as library containers", as
         await file.close();
     }
 
-    const point = new Uint8Array(128);
-    const header = new DataView(point.buffer);
-    header.setInt32(0, 9994);
-    header.setInt32(24, 64);
-    header.setInt32(28, 1000, true);
-    header.setInt32(32, 1, true);
-    header.setInt32(100, 1);
-    header.setInt32(104, 10);
-    header.setInt32(108, 1, true);
-    header.setFloat64(112, 12, true);
-    header.setFloat64(120, 45, true);
     const unzip = await downloadDecompressors[".zip"]();
     const shapefile = await downloadDecoders[".shp"]();
-    const result = await shapefile(
-        await unzip(zipSync({ "sample.shp": point })),
-    );
+    const result = await shapefile(await unzip(zippedPoint()));
 
     assert(Array.isArray(result));
     assert.deepEqual(result[0]?.features[0]?.geometry, {

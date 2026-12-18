@@ -1,4 +1,7 @@
 import { isJsonMediaType, mediaType } from "../../src/common/http.ts";
+import type { Probe } from "../../src/data/catalog/index.ts";
+
+export type { Probe } from "../../src/data/catalog/index.ts";
 
 export const origin = "https://openscitemp.github.io";
 export const timeoutMs = 20_000;
@@ -8,10 +11,9 @@ export const limits = {
     json: 0,
     range: 16,
     tiff: 16,
-} as const;
+} as const satisfies Record<Probe["kind"], number>;
 
-export type ProbeKind = keyof typeof limits;
-export type Probe = { readonly url: string; readonly kind: ProbeKind };
+export type ProbeKind = Probe["kind"];
 export type Failure = {
     readonly reason: string;
     readonly status?: number;

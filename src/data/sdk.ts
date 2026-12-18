@@ -1,4 +1,6 @@
 import { createDataLayer } from "./client.ts";
+import { downloadExtension } from "../common/download-format.ts";
+import { loadDownload } from "./access/download.ts";
 import { catalogPath } from "./catalog/cache.ts";
 import type {
     Dataset,
@@ -7,7 +9,11 @@ import type {
     Resource,
 } from "./catalog/index.ts";
 import type { Table } from "./decoders/delimited.ts";
-import { resourceRoutes } from "./access/routes.ts";
+import {
+    normalizedRouteUrl,
+    resourceRoutes,
+    type Route,
+} from "./access/routes.ts";
 import {
     DataError,
     type AccessPayload,
@@ -21,7 +27,7 @@ import {
 export { createDataLayer, type DataLayer } from "./client.ts";
 export type { Decoder } from "./decoders/decoder.ts";
 export { downloadDecoders } from "./decoders/registry.ts";
-export { loadDownload } from "./access/download.ts";
+export { loadDownload };
 export { downloadDecompressors } from "./compression/index.ts";
 export type {
     CatalogEntry,
@@ -76,13 +82,35 @@ type ReadMethod = <T extends ReadRequest>(
     request: T,
     options?: ReadOptions,
 ) => Promise<Read<T>>;
+type DownloadMethod = (
+    options?: Pick<ReadOptions, "signal">,
+) => Promise<object>;
 type AccessRoute = Readonly<{
     kind: Resource["kind"] | NonNullable<Resource["probes"]>[number]["kind"];
     scope: "resource" | "declared-route";
     url: string;
     supports: readonly ReadRequest["kind"][];
     read: ReadMethod;
+    download?: DownloadMethod;
 }>;
+
+function downloadFor(
+    resource: Resource,
+    route: Route,
+): DownloadMethod | undefined {
+    const url = normalizedRouteUrl(route.url);
+    const extension =
+        downloadExtension(resource, route) ??
+        resource.probes
+            ?.filter((probe) => normalizedRouteUrl(probe.url) === url)
+            .map((probe) => downloadExtension(resource, probe))
+            .find((format) => format !== undefined);
+
+    if (!extension || extension === ".zarr") return undefined;
+
+    return (options) => loadDownload(route.url, { ...options, extension });
+}
+
 export type ResourceHandle = Readonly<{
     info: Resource;
     routes: readonly AccessRoute[];
@@ -142,6 +170,8 @@ export async function openDataCatalog(catalogUrl?: URL, signal?: AbortSignal) {
                     probeIndex,
                 };
 
+                const download = downloadFor(info, { kind, url });
+
                 return {
                     kind,
                     url,
@@ -150,6 +180,7 @@ export async function openDataCatalog(catalogUrl?: URL, signal?: AbortSignal) {
                             ? "resource"
                             : "declared-route",
                     supports,
+                    ...(download ? { download } : {}),
                     read: async <T extends ReadRequest>(
                         request: T,
                         options?: ReadOptions,

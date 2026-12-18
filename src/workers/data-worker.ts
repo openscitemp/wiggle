@@ -3,7 +3,6 @@
 
 import {
     operationError,
-    replyMatches,
     requestLimit,
     requestTimeoutMs,
     type AccessPayload,
@@ -11,7 +10,8 @@ import {
     type Operation,
     type OperationExecutor,
     type OperationKind,
-    type Reply,
+    type ReplyFor,
+    type Result,
 } from "../data/protocol.ts";
 import { DataSession } from "../data/session.ts";
 
@@ -23,14 +23,12 @@ function payloadTransfers(payload: AccessPayload): ArrayBuffer[] {
     return [];
 }
 
-function replyTransfers(reply: Reply): ArrayBuffer[] {
-    if (replyMatches(reply, "access") && reply.ok)
-        return payloadTransfers(reply.value.data);
-    if (replyMatches(reply, "read") && reply.ok)
-        return payloadTransfers(reply.value);
-
-    return [];
-}
+const transfers: Partial<{
+    [K in OperationKind]: (value: Result<K>) => ArrayBuffer[];
+}> = {
+    access: ({ data }) => payloadTransfers(data),
+    read: payloadTransfers,
+};
 
 interface WorkerDispatcher {
     receive(command: Command): void;
@@ -64,7 +62,7 @@ class DataWorker implements WorkerDispatcher {
                 ok: false,
                 code: "capacity",
                 message: "Datasource worker is at capacity.",
-            } satisfies Reply);
+            } satisfies ReplyFor<typeof kind>);
 
             return;
         }
@@ -78,7 +76,8 @@ class DataWorker implements WorkerDispatcher {
         command: Operation<K> & { id: number },
         cancellation: AbortSignal,
     ): Promise<void> {
-        const { id, kind } = command;
+        const { id } = command;
+        const kind: K = command.kind;
         const signal = AbortSignal.any([
             cancellation,
             AbortSignal.timeout(requestTimeoutMs),
@@ -87,8 +86,8 @@ class DataWorker implements WorkerDispatcher {
         try {
             const value = await this.#session.execute<K>(command, signal);
             signal.throwIfAborted();
-            const reply: Reply<K> = { id, kind, ok: true, value };
-            this.#port.postMessage(reply, replyTransfers(reply));
+            const reply: ReplyFor<K> = { id, kind, ok: true, value };
+            this.#port.postMessage(reply, transfers[kind]?.(value) ?? []);
         } catch (cause) {
             const { code, message } = operationError(cause);
             this.#port.postMessage({
@@ -97,7 +96,7 @@ class DataWorker implements WorkerDispatcher {
                 ok: false,
                 code,
                 message,
-            } satisfies Reply);
+            } satisfies ReplyFor<K>);
         } finally {
             this.#pending.delete(id);
         }

@@ -261,6 +261,44 @@ test("skips downloads with no decoder and verifies a supported group representat
     );
 });
 
+test("filters an unsupported explicit probe without writing the primary as a probe", () => {
+    const catalog = parseCatalog(
+        JSON.stringify({
+            version: 2,
+            entries: [
+                {
+                    kind: "dataset",
+                    id: "dataset",
+                    resources: [
+                        {
+                            ...stable,
+                            probes: [
+                                {
+                                    kind: "directory",
+                                    url: "https://example.test/browse/",
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+
+    const entries = decoderEligibleEntries(catalog.entries);
+    assert.deepEqual(entries, [
+        {
+            kind: "dataset",
+            id: "dataset",
+            resources: [{ ...stable, probes: [] }],
+        },
+    ]);
+    assert.deepEqual(
+        planVerification({ ...catalog, entries }).checks.map(probeKey),
+        [probeKey(stable)],
+    );
+});
+
 test("checks distinct primary URLs and uses a stricter probe at the same URL", () => {
     const strict = { ...stable, kind: "tiff" } as const;
     const catalog = parseCatalog(

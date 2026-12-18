@@ -21,6 +21,7 @@ import { chromium } from "playwright";
 import type { CatalogEntry } from "../src/data/catalog/index.ts";
 import { captureBrowserCoverage } from "./browser-coverage.ts";
 import { zarrFixture } from "./zarr-fixture.ts";
+import { zippedPoint } from "./shapefile-fixture.ts";
 
 type CoverageWindow = typeof window & { fixtureCoverage(): Promise<void> };
 
@@ -159,6 +160,14 @@ test(
             (request, response) => {
                 requests.push(`${request.url} ${request.headers.range}`);
 
+                if (request.url === "/geometry.zip") {
+                    response
+                        .writeHead(200, { "Access-Control-Allow-Origin": "*" })
+                        .end(zippedPoint());
+
+                    return;
+                }
+
                 if (request.url === "/selected") {
                     if (request.headers.range === "bytes=5-7")
                         stalled.resolve();
@@ -260,6 +269,12 @@ test(
                                         url: `${providerOrigin}/wind.zarr/.zmetadata`,
                                     },
                                 ],
+                            },
+                            {
+                                ...file,
+                                url: `${providerOrigin}/geometry.zip`,
+                                verificationGroup: undefined,
+                                formats: ["shapefile", "zip"],
                             },
                         ],
                     },
@@ -586,7 +601,7 @@ test(
         });
 
         assert.deepEqual(read, {
-            summary: { sourceSha256, datasets: 2, models: 1, resources: 6 },
+            summary: { sourceSha256, datasets: 2, models: 1, resources: 7 },
             url: selected,
             bytes: [2, 3, 4],
             aborted: true,
@@ -728,6 +743,45 @@ test(
 
         assert.deepEqual(requests, expectedRequests);
         assert.equal(decoderRequests.length, 1);
+
+        const download = await page.evaluate(async () => {
+            const { openDataCatalog } = (await import(
+                new URL("data.js", document.baseURI).href
+            )) as typeof import("../src/data/sdk.ts");
+
+            const catalog = await openDataCatalog();
+
+            try {
+                const dataset = await catalog.get("fixture");
+                if (dataset?.kind !== "dataset")
+                    throw new Error("Missing fixture dataset.");
+                const optional = [1, 4].every(
+                    (index) =>
+                        !dataset.resources[index]?.routes.some(
+                            (route) => route.download,
+                        ),
+                );
+
+                const read = dataset.resources[5]?.routes[0]?.download;
+                if (!read) throw new Error("Missing catalog download.");
+                const layers = (await read()) as readonly {
+                    features: readonly { geometry: unknown }[];
+                }[];
+
+                await (window as CoverageWindow).fixtureCoverage();
+
+                return { optional, geometry: layers[0]?.features[0]?.geometry };
+            } finally {
+                catalog.close();
+            }
+        });
+
+        assert.deepEqual(download, {
+            optional: true,
+            geometry: { type: "Point", coordinates: [12, 45] },
+        });
+        expectedRequests.push("/geometry.zip undefined");
+        assert.deepEqual(requests, expectedRequests);
 
         catalog = Buffer.from(
             JSON.stringify({ version: 2, sourceSha256, entries: [] }),
